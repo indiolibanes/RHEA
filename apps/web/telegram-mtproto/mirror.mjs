@@ -4,17 +4,38 @@ import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
-import { rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { organizationInput, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
 import { MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
+const rebuildBatchSize = 8;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const idsOf = unit => unit.map(post => post.id);
 const fingerprint = posts => posts.map(({ id, parent, album, contents }) => [id, parent, album, contents]);
 
 export function telegramWaitSeconds(error) {
-  const seconds = Number(error?.seconds ?? /^FLOOD_WAIT_(\d+)$/.exec(error?.errorMessage ?? '')?.[1]);
+  const match = /^(?:FLOOD(?:_PREMIUM)?_WAIT|SLOWMODE_WAIT)_(\d+)$/.exec(error?.errorMessage ?? '');
+  const seconds = Number(error instanceof FloodWaitError || error instanceof SlowModeWaitError ? error.seconds : match?.[1]);
   return Number.isInteger(seconds) && seconds > 0 && seconds <= 2_147_483_647 ? seconds : 0;
+}
+
+const rebuildJournalPath = file => join(dirname(file), 'letter-rebuild-pilot.jsonl');
+
+export async function approvedRebuild(file) {
+  let handle;
+  try {
+    handle = await open(rebuildJournalPath(file), 'r');
+    const buffer = Buffer.alloc(16384);
+    const { bytesRead } = await handle.read(buffer);
+    const line = buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
+    const header = JSON.parse(line);
+    const selection = organizationInput('rebuildstatus', header.selection);
+    if (header.type === 'approved' && header.batch === true && selection?.order) return selection;
+  } catch {
+    // Missing or unreadable journals have no runnable job.
+  } finally {
+    await handle?.close();
+  }
 }
 
 function readLog(lines, scope, dual, ordered, limit) {
@@ -31,7 +52,19 @@ function readLog(lines, scope, dual, ordered, limit) {
   let intent;
   let receipt;
   let retryAt = 0;
+  let validated = 0;
+  let blocked;
   for (const event of events) {
+    if (blocked) return null;
+    if (header.selection && event?.type === 'blocked' && event.step === step) {
+      blocked = { state: 'mirror_changed', issue: event.issue };
+      continue;
+    }
+    if (header.batch === true && event?.type === 'validated' && event.step === step &&
+        step > validated && (!intent || retryAt)) {
+      validated = step;
+      continue;
+    }
     const local = dual && step < header.units.length;
     const unit = header.units[dual && !local ? step - header.units.length : step];
     if (!unit || event?.step !== step) return null;
@@ -49,16 +82,17 @@ function readLog(lines, scope, dual, ordered, limit) {
     } else if (event.type === 'receipt' && intent && !receipt && !retryAt && Array.isArray(event.ids) && event.ids.length === unit.length &&
         event.ids.every((id, i) => forumId(id) && id > (i ? event.ids[i - 1] : last))) {
       receipt = event;
-    } else if (event.type === 'verified' && receipt) {
+    } else if ((event.type === 'verified' || (header.batch === true && event.type === 'sent')) && receipt) {
       targetCopies.push(...receipt.ids.map((id, i) => ({ sourceId: unit[i], destinationId: id })));
       step++;
+      if (event.type === 'verified') validated = step;
       intent = receipt = undefined;
       retryAt = 0;
     } else {
       return null;
     }
   }
-  return { ...header, total: ids.length, step, copies, localCopies, intent, receipt, retryAt };
+  return { ...header, total: ids.length, step, copies, localCopies, intent, receipt, retryAt, validated, blocked };
 }
 
 async function append(handle, event) {
@@ -94,8 +128,8 @@ export function mirrorControl(config, now = Date.now) {
   const scope = digest([config.actor, config.ownerId, source.channelId, source.topicId, target, ...(local ? [local.topicId] : []),
     ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
     ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : [])]);
-  const journal = join(dirname(config.file), rebuild ? 'letter-rebuild-pilot.jsonl' :
-    ordered ? 'organization-pilot.jsonl' : 'mirror-' + target + '.jsonl');
+  const journal = rebuild ? rebuildJournalPath(config.file) :
+    join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + target + '.jsonl');
   const archive = scope => join(dirname(journal), 'letter-rebuild-' + scope + '.jsonl');
   let pending;
   let active = false;
@@ -111,7 +145,8 @@ export function mirrorControl(config, now = Date.now) {
       const lines = contents.trimEnd().split('\n').map(line => JSON.parse(line));
       const recordedScope = lines[0]?.scope;
       if (!/^[a-f0-9]{64}$/.test(recordedScope ?? '')) return false;
-      return readLog(lines, expectedScope ?? recordedScope, Boolean(local), Boolean(ordered), limit) ?? false;
+      const dual = lines[0].selection ? lines[0].selection.backupTopicId !== undefined : Boolean(local);
+      return readLog(lines, expectedScope ?? recordedScope, dual, Boolean(ordered), limit) ?? false;
     } catch (error) {
       return error.code === 'ENOENT' ? null : false;
     } finally {
@@ -131,12 +166,19 @@ export function mirrorControl(config, now = Date.now) {
   function status(log) {
     if (log === null) return { state: 'mirror_idle' };
     if (!log) return { state: 'mirror_recovery' };
-    const state = log.copies.length === log.total ? 'mirror_done' :
+    if (log.blocked) return log.blocked;
+    const state = log.copies.length === log.total && (!log.batch || log.step === log.validated) ? 'mirror_done' :
       log.intent && !log.receipt && !log.retryAt ? 'mirror_recovery' : 'mirror_progress';
     return progress(state, log);
   }
 
   function progress(state, log) {
+    if (log.batch) {
+      const localTotal = local ? log.units.length : 0;
+      const postsThrough = end => log.units.slice(0, end).reduce((count, unit) => count + unit.length, 0);
+      return { state, mirror: { total: log.total, copies: log.copies.slice(0, postsThrough(Math.max(0, log.validated - localTotal))),
+        ...(local && { localCopies: log.localCopies.slice(0, postsThrough(Math.min(localTotal, log.validated))) }) } };
+    }
     return { state, mirror: { total: log.total, copies: log.copies, ...(local && { localCopies: log.localCopies }) } };
   }
 
@@ -167,7 +209,7 @@ export function mirrorControl(config, now = Date.now) {
       }
       file = await open(journal, 'wx', 0o600);
       await append(file, { type: 'approved', scope, evidence: plan.evidence, units: plan.units.map(idsOf), at: now(),
-        approval: digest(preview.approval) });
+        approval: digest(preview.approval), ...(rebuild?.order && { batch: true }), ...(rebuild?.selection && { selection: rebuild.selection }) });
       const directory = await open(dirname(journal), 'r');
       try { await directory.sync(); } finally { await directory.close(); }
       return progress('mirror_progress', { total: plan.posts.length, copies: [], localCopies: [] });
@@ -175,6 +217,91 @@ export function mirrorControl(config, now = Date.now) {
       return { state: 'mirror_recovery' };
     } finally {
       await file?.close();
+    }
+  }
+
+  async function send(file, step, unit, mappings, copy, intent) {
+    const parent = unit[0].parent === null ? null : mappings.find(item => item.sourceId === unit[0].parent)?.destinationId;
+    if (parent === undefined) return { state: 'mirror_changed' };
+    const ids = intent ? intent.ids.map(id => BigInt(id)) : unit.map(() => (randomBytes(8).readBigUInt64BE() >> 1n) || 1n);
+    await append(file, { type: 'intent', step, ids: ids.map(String) });
+    let receipt;
+    try {
+      receipt = await copy(unit, ids, parent);
+    } catch (error) {
+      const wait = telegramWaitSeconds(error);
+      // Only an explicit rejection permits reusing the same Telegram random IDs.
+      if (wait) await append(file, { type: 'deferred', step, until: now() + wait * 1000 });
+      throw error;
+    }
+    const last = mappings.at(-1)?.destinationId ?? 0;
+    if (!Array.isArray(receipt) || receipt.length !== unit.length ||
+        receipt.some((id, i) => !forumId(id) || id <= (i ? receipt[i - 1] : last))) return { state: 'mirror_recovery' };
+    await append(file, { type: 'receipt', step, ids: receipt });
+    return { receipt };
+  }
+
+  async function nextBatch(log, plan) {
+    const { posts, units, transport } = plan;
+    const matches = async () =>
+      verifyDestination(posts, await transport.readDestination(), log.copies) &&
+      (!local || verifyDestination(posts, await transport.local.read(), log.localCopies));
+    const lastStep = units.length * (local ? 2 : 1);
+    const file = await open(journal, 'a');
+    try {
+      // A lost response is recoverable only if the exact outgoing unit is in the expected destination.
+      if (log.intent && !log.receipt && !log.retryAt) {
+        const onLocal = local && log.step < units.length;
+        const unit = units[onLocal || !local ? log.step : log.step - units.length];
+        const mappings = onLocal ? log.localCopies : log.copies;
+        const history = await (onLocal ? transport.local.read() : transport.readDestination());
+        const suffix = history?.slice(mappings.length);
+        if (suffix?.length !== unit.length || !suffix.every(post => post.message?.out === true) ||
+            !verifyDestination(posts, history, [...mappings, ...suffix.map((post, index) =>
+              ({ sourceId: unit[index].id, destinationId: post.id }))])) return status(log);
+        const ids = suffix.map(post => post.id);
+        await append(file, { type: 'receipt', step: log.step, ids });
+        log.receipt = { ids };
+      }
+      // A crash can leave a durable receipt between its send and its inclusion in the batch.
+      if (log.receipt) {
+        const onLocal = local && log.step < units.length;
+        const unit = units[onLocal || !local ? log.step : log.step - units.length];
+        const mappings = onLocal ? log.localCopies : log.copies;
+        mappings.push(...log.receipt.ids.map((id, index) => ({ sourceId: unit[index].id, destinationId: id })));
+        await append(file, { type: 'sent', step: log.step++ });
+        log.intent = log.receipt = undefined;
+      }
+      if (!await matches()) return { state: 'mirror_changed' };
+      if (log.step > log.validated) {
+        await append(file, { type: 'validated', step: log.step });
+        log.validated = log.step;
+      }
+      if (log.step === lastStep) return status(log);
+
+      const onLocal = local && log.step < units.length;
+      const target = onLocal ? transport.local : transport;
+      const mappings = onLocal ? log.localCopies : log.copies;
+      const end = Math.min(log.step + rebuildBatchSize, onLocal ? units.length : lastStep);
+      for (; log.step < end; log.step++) {
+        const unit = units[local && !onLocal ? log.step - units.length : log.step];
+        const sent = await send(file, log.step, unit, mappings, target.copy, log.intent);
+        if (!sent.receipt) return sent.state === 'mirror_recovery' ? progress(sent.state, log) : sent;
+        await append(file, { type: 'sent', step: log.step });
+        mappings.push(...sent.receipt.map((id, index) => ({ sourceId: unit[index].id, destinationId: id })));
+        log.intent = undefined;
+      }
+      if (!await matches()) return { state: 'mirror_changed' };
+      if (log.step === lastStep) {
+        const latest = await transport.readSource();
+        if (!latest || digest(fingerprint(latest)) !== digest(fingerprint(posts)) ||
+            digest(transport.sourceRevision) !== digest(plan.revision)) return { state: 'mirror_changed' };
+      }
+      await append(file, { type: 'validated', step: log.step });
+      log.validated = log.step;
+      return status(log);
+    } finally {
+      await file.close();
     }
   }
 
@@ -211,61 +338,55 @@ export function mirrorControl(config, now = Date.now) {
         await append(file, { type: 'verified', step });
         return status({ ...log, intent: undefined, receipt: undefined, ...(onLocal ? { localCopies: mappings } : { copies: mappings }) });
       }
-      const targetParent = unit[0].parent === null ? null : verified.find(item => item.sourceId === unit[0].parent)?.destinationId;
-      if (targetParent === undefined) return { state: 'mirror_changed' };
-      const ids = log.intent ? log.intent.ids.map(id => BigInt(id)) : unit.map(() => (randomBytes(8).readBigUInt64BE() >> 1n) || 1n);
-      await append(file, { type: 'intent', step, ids: ids.map(String) });
-      let receipt;
-      try {
-        receipt = await copy(unit, ids, targetParent);
-      } catch (error) {
-        // An explicit RPC rejection permits a retry with the same Telegram random IDs.
-        // A missing response leaves the intent pending for manual recovery.
-        if ((error instanceof FloodWaitError || error instanceof SlowModeWaitError) &&
-            Number.isInteger(error.seconds) && error.seconds > 0) {
-          await append(file, { type: 'deferred', step, until: now() + error.seconds * 1000 });
-        }
-        throw error;
-      }
-      const last = verified.at(-1)?.destinationId ?? 0;
-      if (!Array.isArray(receipt) || receipt.length !== unit.length ||
-          receipt.some((id, i) => !forumId(id) || id <= (i ? receipt[i - 1] : last))) {
-        return progress('mirror_recovery', log);
-      }
-      await append(file, { type: 'receipt', step, ids: receipt });
+      const sent = await send(file, step, unit, verified, copy, log.intent);
+      if (!sent.receipt) return sent.state === 'mirror_recovery' ? progress(sent.state, log) : sent;
       return status(log);
     } finally {
       await file.close();
     }
   }
 
+  async function block(result) {
+    if (!rebuild?.selection) return result;
+    const log = await readJournal();
+    if (status(log).state !== 'mirror_progress') return result;
+    const file = await open(journal, 'a');
+    try { await append(file, { type: 'blocked', step: log.step, issue: result.issue }); }
+    finally { await file.close(); }
+    return result;
+  }
+
   async function handle(operation, input, client) {
     if (active) return { state: 'busy' };
     active = true;
     let advancing = false;
+    let approval;
     try {
       const previous = await readJournal();
       const result = status(previous);
       const retryAt = previous?.retryAt;
       const time = now();
-      if ((operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {
+      if (result.state === 'mirror_progress' && (operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {
         return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
       }
-      if (operation === 'mirrorstatus' || !['mirror_idle', 'mirror_progress'].includes(result.state)) return result;
+      const recoverable = operation === 'mirrornext' && previous?.batch && !previous.blocked && result.state === 'mirror_recovery';
+      if (operation === 'mirrorstatus' || (!recoverable && !['mirror_idle', 'mirror_progress'].includes(result.state))) return result;
       if (operation === 'mirrornext') {
         if (!previous) return result;
         advancing = Boolean(ordered);
         const plan = await inspect(client);
         if (plan.evidence !== previous.evidence ||
-            digest(plan.units.map(idsOf)) !== digest(previous.units)) return { state: 'mirror_changed' };
-        return await next(previous, plan);
+            digest(plan.units.map(idsOf)) !== digest(previous.units)) return await block({ state: 'mirror_changed' });
+        const nextResult = await (previous.batch ? nextBatch(previous, plan) : next(previous, plan));
+        return nextResult.state === 'mirror_changed' ? await block(nextResult) : nextResult;
       }
       if (previous) return result;
 
-      const approval = pending;
+      approval = pending;
       pending = undefined;
       if (operation === 'mirrorapprove' && (!approval || input.confirm !== true ||
-          approval.approval !== input.approval || approval.expiresAt <= now())) return { state: 'mirror_changed' };
+          approval.approval !== input.approval || (!approval.authorized && approval.expiresAt <= now()))) return { state: 'mirror_changed' };
+      if (operation === 'mirrorapprove' && rebuild?.order) approval.authorized = true;
       const plan = await inspect(client);
       const target = await plan.transport.readDestination({ requireEmpty: true });
       if (!target) throw new MirrorPreflightError('destination', 'history_unverified');
@@ -276,7 +397,7 @@ export function mirrorControl(config, now = Date.now) {
         if (organized.length) throw new MirrorPreflightError('local', 'destination_not_empty');
       }
       if (operation === 'mirrorapprove') {
-        return plan.evidence === approval.evidence && approval.expiresAt > now()
+        return plan.evidence === approval.evidence && (approval.authorized || approval.expiresAt > now())
           ? await approve(approval, plan) : { state: 'mirror_changed' };
       }
       pending = { approval: randomBytes(32).toString('base64url'), expiresAt: now() + approvalTtl, evidence: plan.evidence };
@@ -290,7 +411,11 @@ export function mirrorControl(config, now = Date.now) {
       if (advancing && seconds) {
         const latest = await readJournal();
         const checkpoint = status(latest);
-        if (checkpoint.state !== 'mirror_progress') return checkpoint;
+        if (!['mirror_progress', 'mirror_recovery'].includes(checkpoint.state)) return checkpoint;
+        // A wait while reading an ambiguous send must not turn it into a retryable send.
+        if (checkpoint.state === 'mirror_recovery') {
+          return { state: 'rate_limited', retryAt: now() + seconds * 1000, retryAfter: seconds };
+        }
         const time = now();
         const retryAt = latest.retryAt > time ? latest.retryAt : time + seconds * 1000;
         if (retryAt !== latest.retryAt) {
@@ -300,8 +425,10 @@ export function mirrorControl(config, now = Date.now) {
         }
         return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
       }
+      if (seconds && operation === 'mirrorapprove' && approval?.authorized) pending = approval;
       if (!(error instanceof MirrorPreflightError)) throw error;
-      return { state: operation === 'mirrorpreview' ? 'mirror_ineligible' : 'mirror_changed', issue: error.issue };
+      const result = { state: operation === 'mirrorpreview' ? 'mirror_ineligible' : 'mirror_changed', issue: error.issue };
+      return advancing ? await block(result) : result;
     } finally {
       active = false;
     }

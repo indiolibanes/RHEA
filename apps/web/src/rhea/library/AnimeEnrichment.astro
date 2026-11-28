@@ -6,13 +6,14 @@
   </div>
   <section id="enrich-letter-plans" hidden aria-labelledby="enrich-letter-title">
     <h3 id="enrich-letter-title" tabindex="-1">Planos por letra</h3>
-    <p class="library-note">Para letras que já têm conteúdo, revise a letra inteira aqui: a RHEA monta o tópico [NEW] com o que já existe mais as séries de Requests. A busca por obra, abaixo, serve para conferir uma série de cada vez.</p>
+    <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
     <p id="enrich-letter-status" role="status"></p>
     <ul id="enrich-letter-options" class="library-letter-plans"></ul>
     <div class="library-actions">
       <button id="enrich-refresh-letters" class="editorial-action" type="button">Atualizar tópicos</button>
     </div>
   </section>
+  <div id="enrich-work-tools">
   <ol class="library-steps" id="enrich-steps" aria-label="Etapas da organização" hidden>
     <li data-step="search">Consultar metadados</li>
     <li data-step="confirm">Confirmar obra</li>
@@ -85,6 +86,7 @@
       <details open><summary>Ordem por episódio</summary><ol id="enrich-sorted" class="library-order"></ol></details>
     </div>
   </div>
+  </div>
   <section id="enrich-rebuild" hidden>
     <h3 id="enrich-rebuild-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
     <p id="enrich-rebuild-targets"></p>
@@ -94,41 +96,10 @@
     </div>
     <p id="enrich-current-inventory" role="status"></p>
     <p id="enrich-rebuild-requests" role="status"></p>
-    <fieldset id="enrich-rebuild-picks">
-      <legend id="enrich-rebuild-legend">Séries para incluir</legend>
-      <div class="library-actions">
-        <button id="enrich-rebuild-select-all" class="editorial-action" type="button">Marcar todas</button>
-        <button id="enrich-rebuild-select-none" class="editorial-action" type="button">Limpar seleção</button>
-      </div>
-      <div id="enrich-rebuild-options"></div>
-    </fieldset>
-    <p id="enrich-rebuild-count" role="status"></p>
-    <div class="library-form library-provider">
-      <label>Fonte dos metadados <select id="enrich-rebuild-provider"><option value="anilist">AniList</option><option value="mal">MyAnimeList</option></select></label>
-      <p id="enrich-rebuild-lookup" role="status"></p>
-      <div class="library-actions" id="enrich-rebuild-lookup-actions"></div>
-    </div>
-    <fieldset id="enrich-backup" class="library-backup" hidden>
-      <legend>Cópia no backup</legend>
-      <label><input type="checkbox" id="enrich-backup-include" checked> <span>Copiar a letra reconstruída também para o backup</span></label>
-      <p id="enrich-backup-status" role="status"></p>
-      <div class="library-actions"><button id="enrich-backup-retry" class="editorial-action" type="button" hidden>Conferir o backup novamente</button></div>
-    </fieldset>
+    <p id="enrich-backup" hidden><span id="enrich-backup-status" role="status"></span></p>
+    <p id="enrich-rebuild-summary" hidden></p>
     <p id="enrich-rebuild-status" role="status"></p>
     <div class="library-actions"><button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button></div>
-    <ul class="library-chips" id="enrich-rebuild-summary" aria-label="Resumo da letra" hidden></ul>
-    <dl class="library-limits" id="enrich-rebuild-limits" aria-label="Limites do piloto" hidden>
-      <div><dt>Requests nesta reconstrução</dt><dd id="enrich-limit-intake"></dd></div>
-      <div><dt>Letra combinada</dt><dd id="enrich-limit-total"></dd></div>
-    </dl>
-    <section id="enrich-position" class="library-position" aria-labelledby="enrich-position-title" hidden>
-      <h4 id="enrich-position-title">Organização da nova letra</h4>
-      <p id="enrich-position-reasons"></p>
-    </section>
-    <details class="library-rebuild-order">
-      <summary>Agrupamento por obra</summary>
-      <ol class="library-order" id="enrich-rebuild-items"></ol>
-    </details>
   </section>
   <div id="enrich-publish" hidden>
     <div class="library-actions">
@@ -141,13 +112,13 @@
       <li><span>Mesmo grupo</span><progress id="enrich-progress-local" max="1" value="0"></progress><strong id="enrich-progress-local-text"></strong></li>
       <li><span>Backup</span><progress id="enrich-progress-backup" max="1" value="0"></progress><strong id="enrich-progress-backup-text"></strong></li>
     </ul>
-    <p id="enrich-publish-status" role="status"></p>
+    <p id="enrich-publish-status" role="status" tabindex="-1"></p>
+    <p id="enrich-publish-wait" class="library-wait" role="timer" hidden></p>
   </div>
 </details>
 <dialog id="enrich-publish-dialog" aria-labelledby="enrich-publish-title">
   <h3 id="enrich-publish-title">Aprovar cópia para os dois tópicos</h3>
   <p id="enrich-publish-targets"></p>
-  <p id="enrich-publish-summary" hidden></p>
   <details id="enrich-publish-details" open>
     <summary>Ver ordem das publicações</summary>
     <ol id="enrich-publish-files" class="library-order"></ol>

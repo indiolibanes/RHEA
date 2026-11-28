@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Api } from 'teleproto';
 import { FloodWaitError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
@@ -30,7 +31,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   const store = { 8: old, 1: intake, 9: [], 18: [] };
   const sends = { 9: [], 18: [] };
   const reads = { count: 0 };
-  const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false };
+  const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false, pauseAfter: -1, loseReceipt: false, readFlood: 0 };
   const names = { 8: 'Letter K', 9: 'Letter K [NEW]', 18: 'Letter K', ...titles };
   const provider = () => ({ connect: async () => {}, destroy: async () => {}, updateManager: { stop() {} },
     async invoke({ query }) {
@@ -49,6 +50,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       }
       if (query instanceof Api.messages.GetReplies) {
         reads.count++;
+        if (fault.readFlood) { const seconds = fault.readFlood; fault.readFlood = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
         const backup = query.peer.channelId.toString() === '22222';
         const all = store[backup ? 18 : query.msgId];
         const sorted = [...all].reverse().filter(item => !query.offsetId || item.id < query.offsetId);
@@ -57,6 +59,10 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const backup = query.peer.channelId.toString() === '22222';
       const topic = backup ? 18 : 9;
       const flood = backup ? 'backupSendFlood' : 'sendFlood';
+      if (!backup && sends[9].length === fault.pauseAfter) {
+        fault.pauseAfter = -1;
+        throw new FloodWaitError({ capture: 1800, request: query });
+      }
       if (fault[flood]) { const seconds = fault[flood]; fault[flood] = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
       const items = query instanceof Api.messages.SendMultiMedia ? query.multiMedia : [query];
       const everything = [...old, ...intake];
@@ -65,11 +71,12 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         const original = everything.find(post => post.media.document.id.toString() === (item.media.id.id).toString());
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
-        store[topic].push({ ...original, id, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
+        store[topic].push({ ...original, id, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
           ...(items.length > 1 ? { groupedId: 777n + BigInt(store[topic].length > 0 ? 0 : 0) } : { groupedId: undefined }) });
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
       }
+      if (fault.loseReceipt) { fault.loseReceipt = false; throw new Error('Connection dropped after send'); }
       return { updates };
     } });
   const transport = telegramClient(config, provider);
@@ -79,7 +86,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   const call = async (operation, body) => (await adapter(new Request('https://adapter.example/v1/rebuild' + operation, { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
-  return { plan, call, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, advance: ms => { clock += ms; },
+  return { plan, call, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
@@ -107,9 +114,10 @@ test('case K, 243 publications: one approval and one run complete both destinati
     result = await w.call('next', plan);
     steps++;
     // The tab can close at any point: a fresh adapter process continues from the durable journal.
-    if (steps === 111 && !restarted) { restarted = true; w.restart(); }
+    if (steps === 12 && !restarted) { restarted = true; w.restart(); }
   } while (result.state === 'mirror_progress' && steps < 1200);
   assert.equal(result.state, 'mirror_done', JSON.stringify(result));
+  assert.ok(restarted && steps < 70 && w.reads.count < 1800, JSON.stringify({ restarted, steps, reads: w.reads.count }));
   assert.deepEqual(w.sends[9], sequence);
   assert.deepEqual(w.sends[18], sequence);
   assert.equal(new Set(w.sends[9]).size, 243);
@@ -201,4 +209,61 @@ test('an album at a unit boundary stays whole in both destinations', async t => 
   assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
   const bad = await w.call('preview', { ...w.plan, beforeId: 1101 });
   assert.deepEqual(bad.issue, { side: 'source', code: 'insertion_splits_album', postId: 1101 });
+});
+
+
+test('one authorization starts the server queue, verifies a partial batch after a wait and resumes after restart', async t => {
+  const w = await world(t, { current: 8, selected: 1, requests: 20 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  w.fault.pauseAfter = 3;
+  const approval = await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  assert.equal(approval.queued, true);
+  const waitFor = async expected => {
+    for (let i = 0; i < 100; i++) {
+      const result = await w.call('status', plan);
+      if (result.state === expected) return result;
+      await delay(60);
+    }
+    assert.fail('The queued rebuild never reported ' + expected);
+  };
+  const wait = await waitFor('rate_limited');
+  assert.equal(wait.retryAfter, 1800);
+  assert.deepEqual(w.sends[9], plan.order.slice(0, 3));
+  assert.deepEqual(w.sends[18], []);
+  w.restart();
+  await w.enableQueue();
+  assert.equal((await w.call('status', plan)).state, 'rate_limited');
+  w.advance(1_801_000);
+  const done = await waitFor('mirror_done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+  assert.equal(done.mirror.localCopies.length, plan.order.length);
+  assert.equal(done.mirror.copies.length, plan.order.length);
+});
+
+test('a lost send receipt is reconciled against matching outgoing history without sending a duplicate', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  w.fault.loseReceipt = true;
+  assert.equal((await w.call('next', plan)).state, 'unavailable');
+  w.restart();
+  assert.equal((await w.call('status', plan)).state, 'mirror_recovery');
+  assert.equal((await w.call('next', plan)).state, 'mirror_progress');
+  assert.equal((await w.call('next', plan)).state, 'mirror_done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('an authorization accepted before the Telegram read wait survives beyond the original preview expiry', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  const approval = { ...plan, confirm: true, approval: preview.mirror.approval };
+  w.fault.readFlood = 600;
+  assert.equal((await w.call('approve', approval)).state, 'rate_limited');
+  w.advance(601_000);
+  assert.equal((await w.call('approve', approval)).state, 'mirror_progress');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
 });
