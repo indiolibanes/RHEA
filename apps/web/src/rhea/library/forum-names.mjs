@@ -6,6 +6,7 @@ const knownFansub = /^(Infinite[ ._]+Fansub)[ ._-]+(?=\S)/iu;
 const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*\[[^\[\]]+\]$/u;
 const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
+const collectionHeading = /^(?:animes?|(?:(?:letter|letra)\s+)?[a-z])$/iu;
 
 // Only prefixes present in the reference or known release names are stripped from unbracketed text.
 export function stripFansubPrefix(filename, reference) {
@@ -31,7 +32,7 @@ export function filenameReference(markdown) {
       const ordinal = seasonHeading.exec(title);
       const seasonSection = marks.length === 2 && parent && ordinal;
       if (marks.length === 2 && !seasonSection) {
-        parent = /^[a-z]$|^(?:Letter|Letra)\s+[a-z]$/iu.test(title) ? '' : title;
+        parent = collectionHeading.test(title) ? '' : title;
         series = parent;
         section = '';
       }
