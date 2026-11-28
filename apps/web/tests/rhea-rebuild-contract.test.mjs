@@ -30,7 +30,7 @@ test('exposes the backup configuration and scan budget issues without leaking de
 
 test('accepts a bounded full order and rejects duplicates, missing intake IDs and mixed insertion modes', () => {
   const order = Array.from({ length: rebuildLimit }, (_, i) => 2_147_483_647 - i);
-  const body = { ...plan, ids: order.slice(0, rebuildIntakeLimit), order, backupTopicId: 18,
+  const body = { ...plan, ids: [...order], order, backupTopicId: 18,
     approval: 'a'.repeat(43), confirm: true };
   assert.ok(Buffer.byteLength(JSON.stringify(body)) <= rebuildRequestLimit);
   assert.deepEqual(organizationInput('rebuildapprove', body), body);

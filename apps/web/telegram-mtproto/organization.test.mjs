@@ -316,10 +316,15 @@ test('rebuilds a paginated letter with all unclassified posts and preserves the 
   old.at(-1).message = 'Original caption 163';
   assert.equal((await invoke('next')).state, 'mirror_progress');
   adapter = start();
-  assert.equal((await invoke('next')).mirror.copies.length, 1);
-  assert.deepEqual(sends, [sequence[0]]);
+  const next = await invoke('next');
+  assert.equal(next.state, 'mirror_progress');
+  assert.ok(next.mirror.copies.length > 8);
+  assert.deepEqual(sends, sequence.slice(0, next.mirror.copies.length));
   let result;
-  for (let step = 2; step < 2 * sequence.length; step++) result = await invoke('next');
+  for (let step = 0; step < sequence.length; step++) {
+    result = await invoke('next');
+    if (result.state !== 'mirror_progress') break;
+  }
   assert.equal(result.state, 'mirror_done');
   assert.deepEqual(sends, sequence);
   assert.deepEqual(result.mirror.copies.map(receipt => receipt.sourceId), sequence);

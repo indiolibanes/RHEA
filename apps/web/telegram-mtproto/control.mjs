@@ -4,8 +4,8 @@ import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/
 import { stagingControl } from './staging.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
-import { mirrorControl, telegramWaitSeconds } from './mirror.mjs';
-import { isOrganizationOperation, isRebuildOperation, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
+import { approvedRebuild, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
+import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const enrollmentTtl = 5 * 60_000;
 const startCooldown = 60_000;
@@ -27,6 +27,47 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let throttledUntil = 0;
   let nextCode = 0;
   let expiresTimer;
+  let queueEnabled = false;
+  let queuedPlan;
+  let queueTimer;
+  let failures = 0;
+
+  function scheduleRebuild(delay) {
+    clearTimeout(queueTimer);
+    if (!queueEnabled || !queuedPlan) return;
+    queueTimer = setTimeout(advanceRebuild, Math.min(delay, 2_147_483_647));
+    queueTimer.unref();
+  }
+
+  async function advanceRebuild() {
+    if (busy) return scheduleRebuild(1000);
+    const wait = throttledUntil - now();
+    if (wait > 0) return scheduleRebuild(wait);
+    if (!queuedPlan) return;
+    busy = true;
+    let result;
+    try {
+      result = await operate('rebuildstatus', queuedPlan);
+      if (['mirror_progress', 'mirror_recovery'].includes(result.state)) result = await operate('rebuildnext', queuedPlan);
+    } catch (error) {
+      result = handleError(error, 'rebuildnext');
+    } finally {
+      busy = false;
+    }
+    if (result.state === 'rate_limited') {
+      throttledUntil = Math.max(throttledUntil, result.retryAt ?? now() + result.retryAfter * 1000);
+      scheduleRebuild(Math.max(1, throttledUntil - now()));
+    } else if (result.state === 'mirror_progress' || result.state === 'busy') {
+      failures = 0;
+      scheduleRebuild(1000);
+    } else if (result.state === 'unavailable') {
+      failures = Math.min(5, failures + 1);
+      scheduleRebuild(1000 * 2 ** failures);
+    } else {
+      queuedPlan = undefined;
+      failures = 0;
+    }
+  }
 
   function clearEnrollment() {
     clearTimeout(expiresTimer);
@@ -108,7 +149,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       clearEnrollment();
       staging.reset();
       mirror.reset();
-      organization = undefined;
+      organization = queuedPlan = undefined;
+      clearTimeout(queueTimer);
       await store.clear();
       if (saved) {
         try {
@@ -146,6 +188,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions,
         ...(order ? [order] : [])]);
+      const selection = queueEnabled && rebuild && order ? organizationInput('rebuildstatus',
+        { sourceTopicId, currentTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }),
+          beforeId, letter, ids, order }) : undefined;
       if (organization?.key !== key) {
         const scope = rebuild ? {
           source: { ...config.forum, topicId: currentTopicId },
@@ -154,7 +199,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
             local: { ...config.forum, topicId: replacementTopicId },
             destination: { ...config.backupForum, topicId: backupTopicId },
           }),
-          rebuild: { letter, ids, beforeId, insertions, order },
+          rebuild: { letter, ids, beforeId, insertions, order, selection },
         } : {
           source: { ...config.forum, topicId: sourceTopicId },
           local: { ...config.forum, topicId: localTopicId },
@@ -165,8 +210,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       const action = organizationOperations[operation];
       const controller = organization.controller;
-      return action === 'mirrorstatus' ? controller.handle(action, input) :
-        withClient(saved, client => controller.handle(action, input, client));
+      const result = action === 'mirrorstatus' ? await controller.handle(action, input) :
+        await withClient(saved, client => controller.handle(action, input, client));
+      if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
+        queuedPlan = selection;
+        scheduleRebuild(1000);
+        return { ...result, queued: true };
+      }
+      if (action === 'mirrorstatus' && result.mirror && ['mirror_progress', 'mirror_recovery'].includes(result.state) &&
+          queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(input)) return { ...result, state: 'mirror_progress', queued: true };
+      return result;
     }
     if (operation === 'stagepreview' || operation === 'stagecopy') {
       if (!saved) return { state: 'disconnected' };
@@ -199,6 +252,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       clearEnrollment();
       try {
         await store.write(result.authorizedSession);
+        if (queueEnabled) void handle.resumeRebuilds();
       } catch {
         try { await withClient(result.authorizedSession, client => client.logout()); }
         catch { return { state: 'revoke_in_telegram' }; }
@@ -216,7 +270,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: result.state };
   }
 
-  return async function handle(request) {
+  async function handle(request) {
     const url = new URL(request.url);
     if (!matchesSecret(request.headers.get('Authorization'), config.key) ||
       request.headers.get('X-Rhea-Access-Subject') !== config.actor) return mtprotoResult('not_allowed');
@@ -243,5 +297,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     } finally {
       busy = false;
     }
+  }
+
+  handle.resumeRebuilds = async () => {
+    queueEnabled = Boolean(config.rebuildEnabled);
+    if (!queueEnabled) return;
+    const plan = await approvedRebuild(config.file);
+    if (!queuedPlan && plan) {
+      queuedPlan = plan;
+      scheduleRebuild(1000);
+    }
   };
+  return handle;
 }

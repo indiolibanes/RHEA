@@ -368,51 +368,22 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         page.locator('#enrich-check-destinations').click()
         expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T + Requests → Letter T [NEW]')
         expect(page.locator('#enrich-rebuild-review')).to_be_hidden()
-        expect(page.locator('#enrich-rebuild-items > li')).to_have_count(3)
         assert sum(call.startswith('organize') for call in calls) == organization_calls
-        expect(page.locator('#enrich-limit-intake')).to_contain_text('de 60')
-        expect(page.locator('#enrich-limit-total')).to_contain_text('de 480')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('5 publicações')
         expect(page.locator('#enrich-publish-status')).to_contain_text('a leitura ficou incompleta')
-        expect(page.locator('#enrich-publish-dialog')).to_be_hidden()
+        expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
         state['rebuild_blocked'] = False
-        page.get_by_role('button', name='Autorizar reconstrução').click()
-        expect(page.get_by_role('dialog', name='Aprovar reconstrução da letra')).to_be_visible()
-        expect(page.locator('#enrich-publish-files > li').nth(2)).to_contain_text('#37')
+        page.locator('#enrich-check-destinations').click()
+        expect(page.locator('#enrich-publish-status')).to_contain_text('5 publicações por destino')
         assert 'rebuildnext' not in calls
-        state['rebuild_waits'] = [2, 600, 2]
+        state['rebuild_waits'] = [2]
         page.get_by_role('button', name='Autorizar e executar').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('será retomada automaticamente nesta aba')
-        expect(page.locator('#enrich-publish-run')).to_be_disabled()
-        assert calls.count('rebuildnext') == 1
-        page.get_by_role('button', name='Pausar retomada automática').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('Retomada automática pausada')
-        expect(page.locator('#enrich-publish-run')).to_be_enabled(timeout=5000)
-        assert calls.count('rebuildnext') == 1
-        page.get_by_role('button', name='Retomar cópia').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('será retomada automaticamente nesta aba')
-        saved_copy = "JSON.parse(localStorage.getItem('rhea:telegram:copy:v1:/api/rhea/telegram-mtproto'))"
-        checkpoint = page.evaluate(saved_copy)
-        assert set(checkpoint) == {'selection', 'retryAt', 'automatic'}
-        assert set(checkpoint['selection']) == {'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId', 'beforeId', 'letter', 'ids', 'order'}
-        assert checkpoint['automatic'] is True
-        page.reload()
-        page.clock.set_system_time((checkpoint['retryAt'] - 210_000) / 1000)
-        page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
-        expect(page.locator('#enrich-publish-run')).to_have_text('Aguarde 210 s')
-        expect(page.locator('#enrich-publish-run')).to_be_disabled()
-        assert page.evaluate(saved_copy) == checkpoint
+        expect(page.locator('#enrich-publish-wait')).to_be_visible()
+        expect(page.locator('#enrich-publish-run')).to_be_hidden()
+        expect(page.locator('#enrich-publish-status')).to_contain_text('Backup: 5 de 5 verificadas', timeout=10000)
         assert calls.count('rebuildnext') == 2
-        page.get_by_role('button', name='Reabrir cópia salva').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('será retomada automaticamente nesta aba')
-        assert calls.count('rebuildnext') == 2
-        page.clock.set_system_time(checkpoint['retryAt'] / 1000)
-        expect(page.locator('#enrich-publish-status')).to_contain_text('Tópico [NEW]: 5 de 5', timeout=10000)
-        assert calls.count('rebuildnext') == 4
-        assert page.evaluate(saved_copy) is None
-        # Both destinations report on their own, in text as well as in the bars.
         expect(page.locator('#enrich-progress-local-text')).to_have_text('5 de 5 verificadas · concluído')
         expect(page.locator('#enrich-progress-backup-text')).to_have_text('5 de 5 verificadas · concluído')
-        expect(page.locator('#enrich-publish-status')).to_contain_text('Backup: 5 de 5 verificadas')
         state['extra_intake'] = True
         reach_enrichment(page, expected='Amber Archive')
         cards = page.locator('#enrich-letter-options li')
@@ -425,30 +396,9 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['lookup'] = [(200, {'state': 'candidates', 'candidates': [{**candidate, 'titles': ['Tada-kun']}]}),
                            (200, {'state': 'candidates', 'candidates': [candidate]})]
         page.get_by_role('button', name='Organizar letra T').click()
-        expect(page.locator('#enrich-rebuild-legend')).to_contain_text('Séries da letra T')
-        picks = page.locator('#enrich-rebuild-options')
-        expect(picks.get_by_role('checkbox')).to_have_count(2)
-        expect(picks.get_by_role('checkbox', name='Tsuki ga Kirei · 3 arquivos', exact=False)).to_be_visible()
-        expect(picks.get_by_role('checkbox', name='Amber Archive', exact=False)).to_have_count(0)
-        expect(page.locator('#enrich-rebuild-count')).to_have_text('2 séries · 4 arquivos')
-        expect(page.locator('#enrich-rebuild-options small').first).to_contain_text('12 episódios')
-        expect(page.locator('#enrich-rebuild-options small').last).to_contain_text('escolha a edição')
-        dialog = page.locator('#enrich-publish-dialog')
-        expect(dialog).to_be_visible()
-        reads = calls.count('forumpage')
-        expect(page.locator('#enrich-publish-files > li')).to_have_count(7)
-        expect(page.locator('#enrich-publish-files')).not_to_contain_text('#42')
-        dialog.get_by_role('button', name='Voltar').click()
-        picks.get_by_role('checkbox', name='Tada-kun', exact=False).uncheck()
-        expect(dialog).to_be_visible()
-        expect(page.locator('#enrich-publish-files > li')).to_have_count(6)
-        dialog.get_by_role('button', name='Voltar').click()
-        page.get_by_role('button', name='Limpar seleção').click()
-        expect(dialog).to_be_visible()
-        expect(page.locator('#enrich-publish-files > li')).to_have_count(3)
-        dialog.get_by_role('button', name='Voltar').click()
-        assert calls.count('forumpage') == reads
-        assert lookups[previous_count:] == [{'title': 'Tada-kun', 'provider': 'mal'}, {'title': 'Tsuki ga Kirei', 'provider': 'mal'}]
+        expect(page.locator('#enrich-publish-status')).to_contain_text('7 publicações por destino')
+        expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+        assert len(lookups) == previous_count
         state['extra_intake'] = False
         state['replacement'] = False
 
@@ -462,11 +412,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
-        expect(page.locator('#enrich-rebuild-items')).to_contain_text('Kumo Station')
-        expect(page.locator('#enrich-rebuild-items summary').first).to_contain_text('Kestrel Circuit')
-        expect(page.locator('#enrich-rebuild-items summary').last).to_contain_text('Kumo Station')
-        expect(page.locator('#enrich-rebuild-lookup')).to_contain_text('O MyAnimeList recusou')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text('de um tópico [NEW] vazio')
+        expect(page.locator('#enrich-rebuild-status')).to_contain_text('tópico [NEW] aberto')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
@@ -539,7 +485,7 @@ def scenario_destination_wait(playwright):
     assert calls.count('forumtopics') == before + 1, calls
     state['replacement'] = True
     page.locator('#enrich-check-destinations').click()
-    expect(page.locator('#enrich-destination-status')).to_contain_text('reconstrução foram encontrados')
+    expect(page.locator('#enrich-destination-status')).to_contain_text('preparando a letra')
     expect(page.locator('#enrich-destinations')).to_contain_text('Letter T [NEW]')
     assert not any(call.endswith(('approve', 'next')) for call in calls), calls
     # A complete index already showing both topics must not be read again to identify the pair.
@@ -548,11 +494,11 @@ def scenario_destination_wait(playwright):
     before = calls.count('forumtopics')
     page.locator('#enrich-use-title').click()
     page.locator('#enrich-check-destinations').click()
-    expect(page.locator('#enrich-destination-status')).to_contain_text('reconstrução foram encontrados')
+    expect(page.locator('#enrich-destination-status')).to_contain_text('preparando a letra')
     expect(page.locator('#enrich-destinations')).to_contain_text('Tópico atual (origem)')
     # Only the backup group's topic list is read now; the titular pair still comes from the complete index.
     # The letter reads run one at a time, so wait for the backup answer before counting.
-    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado')
+    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
     assert calls.count('forumtopics') == before + 1, calls
     assert not any(call.endswith(('approve', 'next')) for call in calls), calls
     state['replacement'] = False
@@ -572,36 +518,18 @@ def scenario_backup(playwright):
     expect(page.locator('#enrich-backup')).to_be_visible()
     # The backup was requested but its topic does not exist: say so and do not prepare any copy.
     expect(page.locator('#enrich-backup-status')).to_contain_text('Não há tópico Letter T neste grupo')
-    expect(page.locator('#enrich-backup-retry')).to_be_visible()
-    expect(page.locator('#enrich-rebuild-status')).to_contain_text('Backup: Não há tópico Letter T')
     expect(page.locator('#enrich-publish')).to_be_hidden()
-    # A closed backup topic cannot receive posts either.
     state['backup'] = 'closed'
-    page.locator('#enrich-backup-retry').click()
+    page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('está fechado')
     expect(page.locator('#enrich-publish')).to_be_hidden()
-    # Fixing the topic makes the plan include it; unchecking is an explicit, visible choice.
     state['backup'] = 'ok'
-    page.locator('#enrich-backup-retry').click()
-    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado: Letra "T"')
-    expect(page.locator('#enrich-publish')).to_be_visible()
-    page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()
-    page.locator('#enrich-backup-include').uncheck()
-    expect(page.locator('#enrich-backup-status')).to_contain_text('O plano inclui apenas o grupo titular')
-    expect(page.locator('#enrich-publish-dialog')).to_be_visible()
-    expect(page.locator('#enrich-publish-targets')).not_to_contain_text('Fixture backup')
-    page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()
-    page.locator('#enrich-backup-include').check()
-    expect(page.locator('#enrich-publish-targets')).to_contain_text('Fixture backup / Letter T')
-    expect(page.locator('#enrich-publish-targets')).to_contain_text('Fixture group / Letter T [NEW]')
-    page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()
-    # An unconfigured backup still requires the operator to choose whether to continue without it.
+    page.locator('#enrich-check-destinations').click()
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Fixture backup / Letter T')
+    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
     state['backup'] = 'unconfigured'
-    reach_enrichment(page)
-    page.locator('#enrich-use-title').click()
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ser autorizado no Railway')
-    expect(page.locator('#enrich-backup-include')).to_be_checked()
     expect(page.locator('#enrich-publish')).to_be_hidden()
     no_overflow(page, 'backup')
     snap(page, 'backup-unconfigured')

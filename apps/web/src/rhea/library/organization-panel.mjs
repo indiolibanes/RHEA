@@ -1,4 +1,5 @@
-import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
+import { organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
+import { formatWait } from './telegram-wait.mjs';
 
 export function organizationPublication(get, endpoint) {
   const container = get('publish');
@@ -9,6 +10,7 @@ export function organizationPublication(get, endpoint) {
   const reopen = get('publish-reopen');
   const status = get('publish-status');
   const progress = get('progress');
+  const wait = get('publish-wait');
   const isAutomaticRebuild = () => rebuild && Array.isArray(selection?.order);
   const storageKey = 'rhea:telegram:copy:v1:' + endpoint;
   const rows = {
@@ -27,14 +29,16 @@ export function organizationPublication(get, endpoint) {
   let resumeAfterWait = false;
   let lastProgress;
   let recovery;
+  let queued = false;
+  let pollTimer;
 
   function savedCopy() {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey));
-      if (!Number.isSafeInteger(saved?.retryAt) || saved.retryAt < 1 || typeof saved.automatic !== 'boolean') return;
+      if (!Number.isSafeInteger(saved?.retryAt) || saved.retryAt < 0 || typeof saved.automatic !== 'boolean') return;
       const operation = saved.selection?.replacementTopicId === undefined ? 'organizestatus' : 'rebuildstatus';
       const plan = organizationInput(operation, saved.selection);
-      if (plan) return { selection: plan, retryAt: saved.retryAt, automatic: saved.automatic };
+      if (plan) return { selection: plan, retryAt: saved.retryAt, automatic: saved.automatic, queued: saved.queued === true };
     } catch { /* Storage can be disabled or cleared by the browser. */ }
   }
 
@@ -44,7 +48,7 @@ export function organizationPublication(get, endpoint) {
     try {
       const plan = organizationInput(rebuild ? 'rebuildstatus' : 'organizestatus', selection);
       if (plan && (!onlyIfSaved || matchesSavedCopy(plan))) {
-        localStorage.setItem(storageKey, JSON.stringify({ selection: plan, retryAt: retryUntil, automatic: resumeAfterWait }));
+        localStorage.setItem(storageKey, JSON.stringify({ selection: plan, retryAt: retryUntil, automatic: resumeAfterWait, queued }));
       }
     } catch { /* The copy can still continue in the current tab. */ }
   }
@@ -59,7 +63,7 @@ export function organizationPublication(get, endpoint) {
   // Each destination reports on its own: verified copies of the total plus a text state, never color alone.
   function showProgress(local, backup, total, state) {
     const label = (count, done) => {
-      const stateText = state === 'recovery' ? 'conferência manual' : done ? 'concluído' :
+      const stateText = state === 'recovery' ? 'verificação interrompida' : done ? 'concluído' :
         state === 'paused' ? 'pausado' : state === 'running' ? 'em andamento' : 'aguardando';
       return count + ' de ' + total + ' verificadas · ' + stateText;
     };
@@ -75,7 +79,10 @@ export function organizationPublication(get, endpoint) {
     active = selection = approval = reconstructionIds = undefined;
     rebuild = false;
     recovery = undefined;
+    queued = false;
+    clearTimeout(pollTimer);
     clearInterval(retryTimer);
+    wait.hidden = true;
     resumeAfterWait = false;
     lastProgress = undefined;
     approved = false;
@@ -90,7 +97,24 @@ export function organizationPublication(get, endpoint) {
 
   function showCooldown(action) {
     clearInterval(retryTimer);
-    const copying = action === 'next';
+    const copying = action === 'next' || action === 'status';
+    if (isAutomaticRebuild()) {
+      review.hidden = run.hidden = pause.hidden = true;
+      status.textContent = 'O Telegram pediu uma pausa. A RHEA retoma automaticamente.';
+      if (copying && lastProgress) renderProgress(lastProgress, 'paused');
+      const tick = () => {
+        const seconds = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
+        wait.hidden = !seconds;
+        wait.textContent = seconds ? 'Retomada em ' + formatWait(seconds) : '';
+        if (!seconds && !active) {
+          clearInterval(retryTimer);
+          void handle(action, true);
+        }
+      };
+      retryTimer = setInterval(tick, 1000);
+      tick();
+      return;
+    }
     run.hidden = !copying;
     pause.hidden = !resumeAfterWait;
     pause.textContent = 'Pausar retomada automática';
@@ -127,8 +151,8 @@ export function organizationPublication(get, endpoint) {
     const received = Date.now();
     const estimate = received + result.retryAfter * 1000;
     retryUntil = Number.isSafeInteger(result.retryAt) && Math.abs(result.retryAt - estimate) <= 5000 ? result.retryAt : estimate;
-    resumeAfterWait = (action === 'next' && !paused) || (action === 'preview' && isAutomaticRebuild());
-    if (action === 'next') saveCopy();
+    resumeAfterWait = isAutomaticRebuild() || (action === 'next' && !paused);
+    if (action === 'next' || action === 'status') saveCopy();
     showCooldown(action);
   }
 
@@ -143,13 +167,15 @@ export function organizationPublication(get, endpoint) {
     rows.backup.bar.closest('li').hidden = rebuild && !hasBackup();
     rows.local.bar.closest('li').querySelector('span').textContent = rebuild ? 'Tópico [NEW]' : 'Mesmo grupo';
     get('publish-title').textContent = rebuild ? 'Aprovar reconstrução da letra' : 'Aprovar cópia para os dois tópicos';
-    review.textContent = isAutomaticRebuild() ? 'Autorizar reconstrução' : rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
+    review.hidden = isAutomaticRebuild();
+    review.textContent = isAutomaticRebuild() ? 'Autorizar e executar' : rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
     get('publish-approve').textContent = isAutomaticRebuild() ? 'Autorizar e executar' : 'Aprovar cópia';
     container.hidden = false;
   }
 
   function prepare(value, rebuildIds) {
     // A read-only refresh can render the same plan while its review or copy is in progress.
+    if (isAutomaticRebuild() && approved) return;
     if (JSON.stringify(value) === JSON.stringify(selection) &&
         JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) return;
     configure(value, rebuildIds);
@@ -162,11 +188,18 @@ export function organizationPublication(get, endpoint) {
     const saved = savedCopy();
     if (!saved) return;
     configure(saved.selection);
-    recovery = saved;
     retryUntil = Math.max(retryUntil, saved.retryAt);
     review.hidden = true;
-    reopen.hidden = false;
     container.closest('details').open = true;
+    if (isAutomaticRebuild()) {
+      queued = saved.queued;
+      approved = true;
+      if (retryUntil > Date.now()) showCooldown('status');
+      else void handle('status', true);
+      return;
+    }
+    recovery = saved;
+    reopen.hidden = false;
     showCooldown('next');
   }
 
@@ -203,16 +236,16 @@ export function organizationPublication(get, endpoint) {
       large_file_size: 'excede 4 GiB por arquivo.',
     }[result.issue?.detail];
     const reason = {
-      account_unverified: 'reconecte a conta autorizada e tente novamente.',
+      account_unverified: 'reconecte a conta autorizada.',
       group_unavailable: 'confira o convite e a participação da conta conectada no grupo.',
       group_not_forum: 'o grupo cadastrado precisa ter tópicos habilitados.',
       destination_not_empty: 'o tópico precisa estar vazio para o piloto.',
       group_protected: 'o Telegram impede a cópia de conteúdo protegido.',
       group_not_owned: 'a conta conectada precisa ser proprietária do grupo.',
-      backup_unconfigured: 'o grupo de backup não está configurado no Railway. Configure-o ou desmarque a cópia no backup.',
+      backup_unconfigured: 'o grupo de backup não está configurado no Railway. É preciso configurar o grupo para publicar.',
       history_limit: rebuild ? (result.issue?.detail === 'scan_budget' ?
-        'um arquivo selecionado está além das últimas ' + rebuildIntakeScan + ' mensagens de Requests. Selecione arquivos mais recentes ou divida o lote.' :
-        'a letra combinada passa de ' + rebuildLimit + ' publicações (limite de um plano), ou o tópico atual é maior que isso. Selecione até ' + rebuildIntakeLimit + ' arquivos de Requests por plano.') :
+        'há um arquivo da letra além das últimas ' + rebuildIntakeScan + ' mensagens de Requests.' :
+        'o leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.') :
         'o tópico de origem precisa ter até 60 publicações neste piloto.',
       selection_changed: 'um arquivo aprovado mudou ou saiu do tópico.',
       topic_name: 'o tópico deixou de corresponder à letra esperada.',
@@ -220,12 +253,12 @@ export function organizationPublication(get, endpoint) {
       topic_missing: 'o tópico não foi encontrado. Confira os destinos novamente.',
       topic_closed: 'reabra o tópico de destino no Telegram e confira os destinos novamente.',
       source_empty: 'nenhuma publicação da seleção foi encontrada. Recarregue o inventário.',
-      history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. Pause novas publicações no tópico e carregue a prévia novamente.',
+      history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. A RHEA interrompeu a operação.',
       album_or_reply: 'a seleção dividiria um álbum ou uma resposta.',
       insertion_splits_album: 'o ponto de inserção divide um álbum. Escolha o começo do lote ou a publicação seguinte.',
       unsupported_post: postReason ? 'a publicação ' + postReason : 'uma publicação selecionada exige conferência no Telegram.',
     }[result.issue?.code];
-    run.hidden = result.state !== 'mirror_progress';
+    run.hidden = isAutomaticRebuild() || result.state !== 'mirror_progress';
     if (result.state === 'mirror_progress' || result.state === 'mirror_done') {
       if (!details?.copies || (hasBackup() && !details.localCopies)) {
         run.hidden = true;
@@ -241,8 +274,8 @@ export function organizationPublication(get, endpoint) {
     }
     const messages = {
       mirror_disabled: 'A publicação piloto precisa ser habilitada no Railway.',
-      mirror_recovery: 'A execução precisa de conferência manual. Confira os tópicos antes de qualquer nova cópia.',
-      mirror_changed: 'O plano ou o conteúdo mudou. Confira as origens e os destinos da revisão.',
+      mirror_recovery: 'A RHEA interrompeu a cópia porque não conseguiu confirmar a última publicação no Telegram.',
+      mirror_changed: 'O histórico mudou depois da conferência. A RHEA interrompeu a operação.',
       mirror_idle: 'A cópia salva não tem uma aprovação ativa. Prepare uma nova revisão.',
       mirror_ineligible: 'A revisão foi bloqueada sem um motivo detalhado nesta versão do leitor. Recarregue a prévia e confira a versão do leitor no Railway.',
       disconnected: 'Reconecte o Telegram e repita a revisão.',
@@ -265,10 +298,30 @@ export function organizationPublication(get, endpoint) {
     active = controller;
     review.disabled = run.disabled = true;
     const { signal } = controller;
-    let execute = false;
+    let nextAction;
     try {
-      if (action === 'next') {
-        pause.hidden = false;
+      if (action === 'status') {
+        const result = await request('status', signal);
+        if (signal.aborted) return;
+        if (result.state === 'rate_limited') pauseForTelegram(result, action);
+        else if (['mirror_progress', 'busy', 'unavailable'].includes(result.state)) {
+          if (result.state === 'mirror_progress') {
+            if (!queued && result.queued === true) {
+              queued = true;
+              resumeAfterWait = true;
+              saveCopy();
+            }
+            display(result);
+          }
+          nextAction = result.state === 'mirror_progress' && !queued ? 'next' : 'status';
+        } else if (result.state === 'mirror_idle' && approval && !queued) {
+          nextAction = 'approve';
+        } else {
+          removeSavedCopy();
+          display(result);
+        }
+      } else if (action === 'next') {
+        pause.hidden = isAutomaticRebuild();
         pause.textContent = 'Pausar após este lote';
         paused = false;
         if (lastProgress) renderProgress(lastProgress, 'running');
@@ -281,16 +334,17 @@ export function organizationPublication(get, endpoint) {
           display(result);
           if (result.state === 'rate_limited') pauseForTelegram(result, action);
         } while (result.state === 'mirror_progress' && !paused && --remaining > 0);
+        if (isAutomaticRebuild() && ['busy', 'unavailable', 'mirror_progress'].includes(result.state)) nextAction = action;
         if (paused && result.state === 'mirror_progress') {
           status.textContent += ' Cópia pausada.';
         }
       } else {
-        status.textContent = action === 'preview' ? 'Validando as publicações e os tópicos…' : 'Registrando sua aprovação…';
+        status.textContent = action === 'preview' ? 'Conferindo as publicações e os dois destinos…' : 'Registrando sua autorização…';
         const result = await request(action, signal, action === 'approve' ? { approval, confirm: true } : undefined);
         if (signal.aborted) return;
         if (action === 'preview' && result.state === 'mirror_preview') {
           const preview = result.mirror;
-          const ids = reconstructionIds ?? selection.ids;
+          const ids = reconstructionIds ?? selection.order ?? selection.ids;
           const planned = new Set(ids);
           const matches = preview?.posts?.length === ids.length && (isAutomaticRebuild() ?
             new Set(preview.posts.map(post => post.id)).size === ids.length && preview.posts.every(post => planned.has(post.id)) :
@@ -304,38 +358,69 @@ export function organizationPublication(get, endpoint) {
           approval = preview.approval;
           get('publish-targets').textContent = rebuild ? preview.source + ' → ' + (hasBackup() ? preview.localDestination + ' · ' + preview.destination : preview.destination) :
             preview.localDestination + ' · ' + preview.destination;
+          if (isAutomaticRebuild()) {
+            status.textContent = 'Conferência concluída. ' + ids.length +
+              (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
+              [preview.localDestination, preview.destination].filter(Boolean).join(' · ');
+            review.hidden = false;
+            return;
+          }
           get('publish-files').replaceChildren(...preview.posts.map(post =>
             Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));
-          const summary = get('publish-summary');
-          summary.textContent = ids.length + (ids.length === 1 ? ' publicação' : ' publicações') +
-            (hasBackup() ? ' em cada destino.' : ' no destino.');
-          summary.hidden = !isAutomaticRebuild();
-          get('publish-details').open = !isAutomaticRebuild();
-          status.textContent = isAutomaticRebuild() ? 'Destinos validados. Autorize a reconstrução para iniciar.' :
-            'Confira a ordem e confirme a cópia no diálogo.';
+          status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
           dialog.showModal();
         } else {
           display(result);
-          execute = action === 'approve' && isAutomaticRebuild() && result.state === 'mirror_progress' && Boolean(lastProgress);
+          if (isAutomaticRebuild()) {
+            if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
+            if (action === 'approve' && result.state === 'mirror_progress' && lastProgress) {
+              queued = result.queued === true;
+              retryUntil = 0;
+              resumeAfterWait = true;
+              saveCopy();
+              nextAction = queued ? 'status' : 'next';
+            } else if (['busy', 'unavailable'].includes(result.state)) {
+              // Approval transport can fail after the reader commits it. Read the journal before retrying.
+              nextAction = action === 'approve' ? 'status' : action;
+            } else if (action === 'approve' && result.state === 'mirror_changed' && !result.issue) {
+              approved = false;
+              nextAction = 'preview';
+            }
+          }
           if (result.state === 'rate_limited') pauseForTelegram(result, action);
         }
       }
     } catch {
-      if (!signal.aborted) display({ state: 'unavailable' });
+      if (!signal.aborted) {
+        if (isAutomaticRebuild()) nextAction = action === 'approve' ? 'status' : action;
+        else display({ state: 'unavailable' });
+      }
     } finally {
       if (active === controller) {
         active = undefined;
-        pause.hidden = !resumeAfterWait;
+        pause.hidden = isAutomaticRebuild() || !resumeAfterWait;
         review.disabled = run.disabled = Date.now() < retryUntil;
-        if (!execute && !automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
+        if (!nextAction && !automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
       }
     }
-    if (execute && !signal.aborted) void handle('next', true);
+    if (nextAction && !signal.aborted) pollTimer = setTimeout(() => void handle(nextAction, true),
+      nextAction === 'status' ? 2000 : 1000);
   }
 
   // Closing the dialog returns focus to the control that opened it, or to the next action after approval.
   dialog.addEventListener('close', () => { if (selection && !approved) review.focus(); });
-  review.addEventListener('click', () => handle('preview'));
+  review.addEventListener('click', () => {
+    if (isAutomaticRebuild()) {
+      if (!approval || active) return;
+      approved = true;
+      review.hidden = true;
+      status.focus();
+      retryUntil = 0;
+      resumeAfterWait = true;
+      saveCopy();
+      void handle('approve', true);
+    } else void handle('preview');
+  });
   get('publish-approve').addEventListener('click', () => {
     if (!approval) return;
     approved = true;

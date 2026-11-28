@@ -88,6 +88,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
+  if (['rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
   if (state === 'inventory') {
     const safe = overview(extra.inventory);
     if (!safe) return mtprotoResult('unavailable');

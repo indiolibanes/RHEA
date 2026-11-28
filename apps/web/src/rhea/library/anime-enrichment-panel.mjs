@@ -4,8 +4,8 @@ import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } fro
 import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
-import { letterFor, titleKey } from './catalog.mjs';
-import { rebuildIntakeLimit, rebuildLimit } from './organization-contract.mjs';
+import { letterFor } from './catalog.mjs';
+import { rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
@@ -165,9 +165,6 @@ let preview;
 let rebuildRead;
 let rebuildSelection;
 let rebuildInventory;
-let rebuildLookup;
-let rebuildLookupTimer;
-const letterMetadata = new Map();
 let cooldown;
 const retryAt = new Map();
 const currentProvider = () => animeProviderPreference();
@@ -180,7 +177,6 @@ const list = (posts, showReference = false) => posts.map(p => {
   return row;
 });
 const group = () => groups.find(item => item.key === select.value);
-const rebuildOptions = get('rebuild-options');
 
 const stepNames = ['search', 'confirm', 'destinations', 'review'];
 const stepState = { done: 'concluída', current: 'etapa atual', todo: 'pendente' };
@@ -431,6 +427,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
   letterDiscovery = request;
   const keep = reuseIndex?.topics && reuseIndex.channelId === intake.channelId;
   if (!keep) options.replaceChildren();
+  retry.hidden = true;
   retry.disabled = true;
   if (!keep) status.textContent = 'Identificando os tópicos das letras encontradas em ' + intake.title + '…';
   try {
@@ -447,7 +444,10 @@ async function discoverLetters(refresh = false, reuseIndex) {
         waitAndResume('letter-status', 'letters', 'a leitura dos tópicos das letras', () => {
           if (source === intake) void discoverLetters(refresh);
         });
-      } else status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
+      } else {
+        status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
+        retry.hidden = false;
+      }
       return;
     }
     const byLetter = new Map(batches.map(batch => [batch.letter, batch]));
@@ -456,6 +456,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       if (current.topic && replacement.state === 'found') byLetter.set(letter, { letter, series: 0, files: 0 });
     }
+    let needsRefresh = byLetter.size === 0;
     const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       const row = node('li');
@@ -464,6 +465,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
         replacement.state === 'missing' ? 'Destino [NEW] ausente' :
           replacement.state === 'closed' ? 'Destino [NEW] fechado' : 'Confira qual é o destino [NEW]';
+      if (!current.topic || replacement.state !== 'found') needsRefresh = true;
       const button = node('button', 'Organizar letra ' + letter);
       button.type = 'button';
       button.className = 'editorial-action';
@@ -481,10 +483,14 @@ async function discoverLetters(refresh = false, reuseIndex) {
       return row;
     });
     options.replaceChildren(...cards);
+    retry.hidden = !needsRefresh;
     status.textContent = (cards.length === 1 ? '1 letra detectada.' : cards.length + ' letras detectadas.') +
       (intake.complete ? '' : ' Ao escolher a letra, a RHEA lê as páginas restantes de ' + intake.title + '.');
   } catch {
-    if (!request.signal.aborted) status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
+    if (!request.signal.aborted) {
+      status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
+      retry.hidden = false;
+    }
   } finally {
     if (letterDiscovery === request) {
       letterDiscovery = discoveryRead = undefined;
@@ -501,37 +507,22 @@ get('refresh-letters').addEventListener('click', () => {
   void discoverLetters(true);
 });
 
-function clearPosition() {
-  get('position').hidden = true;
-  get('position-reasons').textContent = '';
-  get('rebuild-summary').hidden = get('rebuild-limits').hidden = true;
-  get('rebuild-summary').replaceChildren();
-}
-
 function clearRebuild() {
   rebuildRead?.abort();
-  rebuildLookup?.controller.abort();
-  clearTimeout(rebuildLookupTimer);
   requestsRead?.abort();
   backupRead?.abort();
-  rebuildLookup = requestsRead = undefined;
+  requestsRead = undefined;
   for (const key of ['letter-read', 'backup', 'requests']) clearRebuildWait(key);
   rebuildRead = rebuildSelection = rebuildInventory = undefined;
-  get('rebuild').hidden = true;
-  get('backup').hidden = true;
-  clearPosition();
-  rebuildOptions.replaceChildren();
-  for (const id of ['current-inventory', 'rebuild-lookup', 'rebuild-requests', 'rebuild-status']) get(id).textContent = '';
-  get('rebuild-lookup-actions').replaceChildren();
-  get('rebuild-review').hidden = true;
-  get('rebuild-items').replaceChildren();
+  get('rebuild').hidden = get('backup').hidden = get('rebuild-summary').hidden = true;
+  get('work-tools').hidden = false;
+  for (const id of ['current-inventory', 'rebuild-requests', 'rebuild-status']) get(id).textContent = '';
 }
 
 function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
-  const backup = rebuildSelection.includeBackup && rebuildSelection.backup?.state === 'found' ? rebuildSelection.backup.topic : undefined;
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
-    ...(backup && { backupTopicId: backup.id }), letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order);
+    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order);
   setStep('review');
 }
 
@@ -583,7 +574,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   get('rebuild-review').hidden = true;
   const feedback = get('current-inventory');
   if (!selection.current) {
-    feedback.textContent = 'Esta letra ainda não tem tópico atual. A prévia mostra apenas a seleção de Requests.';
+    feedback.textContent = 'Esta letra ainda não tem tópico atual. Nenhum tópico de origem foi encontrado.';
     rebuildInventory = { posts: [], complete: true };
     renderRebuildPlan(rebuildInventory);
     return;
@@ -649,9 +640,8 @@ async function continueRequests() {
     return;
   }
   if (context.requestsPages >= requestsPageLimit) {
-    status.textContent = 'A RHEA leu ' + requestsPageLimit + ' páginas de ' + source.title +
-      ' nesta revisão. Use Ler páginas anteriores do tópico para continuar.';
-    get('load-more').hidden = false;
+    status.textContent = 'O histórico de ' + source.title + ' excede o limite de leitura automática.';
+    get('rebuild-status').textContent = 'A RHEA interrompeu a conferência antes de autorizar a cópia.';
     return;
   }
   const request = new AbortController();
@@ -683,21 +673,7 @@ async function continueRequests() {
   get('load-more').hidden = false;
 }
 
-function selectedWorks() {
-  return [...rebuildOptions.querySelectorAll('input[type="checkbox"]:checked')]
-    .flatMap(input => rebuildSelection.choices.get(input.value));
-}
-
-function updateRebuildCount() {
-  const works = selectedWorks();
-  const count = rebuildOptions.querySelectorAll('input[type="checkbox"]:checked').length;
-  const files = works.reduce((total, work) => total + work.posts.length, 0);
-  get('rebuild-count').textContent = count ? count + (count === 1 ? ' série' : ' séries') + ' · ' +
-    files + (files === 1 ? ' arquivo' : ' arquivos') : 'A reconstrução inclui apenas o conteúdo do tópico atual.';
-  return works;
-}
-
-// The backup group's Letter topic is a second, independently verified destination of the reconstruction.
+// The backup is required in the letter workflow. Its contents and write access are verified by preflight.
 let backupRead;
 async function loadBackup(context) {
   backupRead?.abort();
@@ -705,449 +681,66 @@ async function loadBackup(context) {
   backupRead = request;
   clearRebuildWait('backup');
   context.backup = { state: 'checking' };
-  showBackup(context);
+  get('backup').hidden = false;
+  get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
   const result = await inLane(() => request.signal.aborted ? { state: 'unavailable' } :
     checkForum(context.letter, 'backup', request.signal)).catch(() => ({ state: 'unavailable' }));
   if (request.signal.aborted || rebuildSelection !== context) return;
   context.backup = result;
-  showBackup(context);
-  if (result.state === 'rate_limited' && context.includeBackup) {
-    pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
-      if (rebuildSelection === context) void loadBackup(context);
-    });
-    showBackup(context, true);
-  }
+  get('backup-status').textContent = result.state === 'found' ? 'Backup localizado · ' + result.topic.title :
+    destinationMessage(result.state, context.letter);
+  if (result.state === 'rate_limited') pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
+    if (rebuildSelection === context) void loadBackup(context);
+  });
   if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-}
-
-function backupBlocker(context) {
-  if (!context.includeBackup) return '';
-  const state = context.backup?.state;
-  if (!state || state === 'checking') return 'Conferindo o tópico Letter ' + context.letter + ' no grupo de backup…';
-  if (state === 'rate_limited' && pause.waiting('backup')) return 'A conferência do backup continua ao fim da pausa do Telegram.';
-  return state === 'found' ? '' : 'Backup: ' + destinationMessage(state, context.letter) + ' Ou desmarque a cópia no backup.';
-}
-
-function showBackup(context, keepStatus = false) {
-  const state = context.backup?.state;
-  const box = get('backup');
-  const input = get('backup-include');
-  const status = get('backup-status');
-  box.hidden = false;
-  input.checked = context.includeBackup;
-  if (!keepStatus) {
-    status.textContent = !context.includeBackup ? 'A cópia no backup foi desmarcada. O plano inclui apenas o grupo titular.' :
-      !state || state === 'checking' ? 'Conferindo o tópico Letter ' + context.letter + ' no grupo de backup…' :
-      state === 'found' ? 'Backup encontrado: ' + context.backup.topic.title + '. Ele será validado de novo, sem escrever, na revisão e antes de cada cópia.' :
-      state === 'rate_limited' && pause.waiting('backup') ? 'A conferência do backup está em pausa.' :
-      destinationMessage(state, context.letter);
-  }
-  get('backup-retry').hidden = !(context.includeBackup && !pause.waiting('backup') &&
-    !['found', 'checking'].includes(state ?? 'checking'));
-}
-
-get('backup-include').addEventListener('change', event => {
-  if (!rebuildSelection) return;
-  const context = rebuildSelection;
-  context.includeBackup = event.target.checked;
-  if (!context.includeBackup) clearRebuildWait('backup');
-  else if (context.backup?.state === 'rate_limited') void loadBackup(context);
-  showBackup(context);
-  if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-});
-get('backup-retry').addEventListener('click', () => {
-  if (rebuildSelection && !telegramWait()) void loadBackup(rebuildSelection);
-});
-
-function rebuildChoices(letter, confirmed) {
-  const choices = new Map();
-  for (const group of groups) {
-    const item = group.key === confirmed?.group.key ?
-      { ...group, title: confirmed.preview.title, detectedTitle: group.title,
-        countMismatch: confirmed.preview.countMismatch, editionReview: confirmed.preview.editionReview } : group;
-    if (letterFor(item.title) !== letter) continue;
-    const id = titleKey(item.title, { foldDiacritics: false });
-    if (!choices.has(id)) choices.set(id, []);
-    choices.get(id).push(item);
-  }
-  return choices;
-}
-
-// Keep the existing controls in place when a Requests page adds files to a series.
-function renderRebuildOptions(context) {
-  for (const row of [...rebuildOptions.children]) {
-    if (!context.choices.has(row.dataset.series)) row.remove();
-  }
-  for (const [id, works] of context.choices) {
-    const files = works.reduce((total, work) => total + work.posts.length, 0);
-    const labelText = works[0].title + ' · ' + files + (files === 1 ? ' arquivo' : ' arquivos');
-    const existing = rebuildOptions.querySelector('[data-series="' + CSS.escape(id) + '"]');
-    if (existing) {
-      const label = existing.querySelector('label span');
-      if (label.textContent !== labelText) label.textContent = labelText;
-      continue;
-    }
-    const row = Object.assign(document.createElement('div'), { className: 'library-series' });
-    row.dataset.series = id;
-    const label = node('label');
-    label.append(Object.assign(node('input'), { type: 'checkbox', value: id, checked: true }), node('span', labelText));
-    const meta = Object.assign(document.createElement('div'), { className: 'library-series-meta' });
-    row.append(label, meta);
-    rebuildOptions.append(row);
-    renderSeriesMeta(id);
-  }
 }
 
 function startRebuild(local, letter, confirmed) {
-  seriesMetadata.clear();
-  const choices = rebuildChoices(letter, confirmed);
   const current = local.topic;
   const target = local.replacement.state === 'found' ? local.replacement.topic : undefined;
-  rebuildSelection = { local, confirmed, channelId: local.channelId, current, target, letter, choices,
-    automaticLookup: !confirmed, includeBackup: true, requestsPages: 0 };
-  get('backup-include').checked = true;
+  rebuildSelection = { channelId: local.channelId, current, target, letter, confirmed, requestsPages: 0 };
+  get('rebuild-title').textContent = 'Organizar letra ' + letter;
   get('rebuild-targets').textContent = [current?.title, source.title].filter(Boolean).join(' + ') + ' → ' +
     (target?.title ?? 'Letter ' + letter + ' [NEW]');
-  get('rebuild-legend').textContent = 'Séries da letra ' + letter + ' em ' + source.title;
-  renderRebuildOptions(rebuildSelection);
   get('rebuild').hidden = false;
-  updateRebuildCount();
-  // Read-only probes start by themselves, one at a time: the letter, the rest of Requests, then the backup.
+  get('work-tools').hidden = !confirmed;
   void loadCurrentLetter();
   void continueRequests();
   void loadBackup(rebuildSelection);
-  void lookupSelectedSeries();
 }
 
-// New Requests pages arrived while a letter is open: keep the letter read, the backup result, the choices
-// and the confirmed metadata, and only add what is new.
 function refreshRebuildSource(snapshot, result) {
-  const context = rebuildSelection;
   source = snapshot;
   groups = result.groups;
-  context.choices = rebuildChoices(context.letter, context.confirmed);
-  renderRebuildOptions(context);
-  updateRebuildCount();
   if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-  void lookupSelectedSeries();
-}
-
-// Metadata per series. A ficha confirmed by the operator, filled by hand or identified safely is kept with its
-// source when the provider changes; pending series are looked up again with the chosen provider.
-const seriesMetadata = new Map();
-const settled = entry => entry && (entry.state === 'applied' || entry.by === 'user');
-
-function fichaText(candidate) {
-  return [candidate.titles?.[0], animeFormats[candidate.format], candidate.year,
-    candidate.episodes && candidate.episodes + ' episódios', candidate.studios?.[0]].filter(Boolean).join(' · ');
-}
-
-function provenance(entry) {
-  const name = entry.candidate.provider === 'manual' ? 'Preenchida à mão' : 'Ficha do ' + animeProviders[entry.provider];
-  return name + (entry.by === 'user' ? ' · confirmada por você' : entry.by === 'auto' ? ' · identificada pelo título' : '');
-}
-
-function manualSeriesForm(id, title) {
-  const details = Object.assign(document.createElement('details'), { className: 'library-series-manual' });
-  details.append(node('summary', 'Preencher à mão'));
-  const fields = document.createElement('div');
-  fields.className = 'library-form';
-  const format = Object.assign(document.createElement('select'), { name: 'format' });
-  format.append(new Option('Formato a conferir', ''), ...Object.entries(animeFormats).filter(([key]) => key !== 'MUSIC')
-    .map(([value, text]) => new Option(text, value)));
-  const field = (text, control) => { const label = node('label', text + ' '); label.append(control); return label; };
-  const year = Object.assign(document.createElement('input'), { name: 'year', type: 'number', min: 1900, max: 2200, inputMode: 'numeric' });
-  const episodes = Object.assign(document.createElement('input'), { name: 'episodes', type: 'number', min: 1, max: 9999, inputMode: 'numeric' });
-  const use = Object.assign(node('button', 'Usar na prévia'), { type: 'button', className: 'editorial-action' });
-  const note = node('p');
-  note.setAttribute('role', 'status');
-  use.addEventListener('click', () => {
-    const candidate = manualAnimeMetadata({ title, format: format.value, year: year.value, episodes: episodes.value });
-    if (!candidate) { note.textContent = 'Confira o ano e o número de episódios.'; return; }
-    seriesMetadata.set(id, { state: 'applied', provider: 'manual', candidate, by: 'manual' });
-    renderSeriesMeta(id);
-    if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-    rebuildOptions.querySelector('[data-series="' + CSS.escape(id) + '"] input')?.focus();
-  });
-  fields.append(field('Formato', format), field('Ano', year), field('Episódios', episodes), use, note);
-  details.append(fields);
-  return details;
-}
-
-function renderSeriesMeta(id) {
-  const row = rebuildOptions.querySelector('[data-series="' + CSS.escape(id) + '"]');
-  const context = rebuildSelection;
-  if (!row || !context) return;
-  const meta = row.querySelector('.library-series-meta');
-  const entry = seriesMetadata.get(id);
-  const title = context.choices.get(id)?.[0].title ?? '';
-  const checked = row.querySelector('input[type="checkbox"]').checked;
-  meta.replaceChildren();
-  if (!checked && !settled(entry)) return;
-  if (!entry) {
-    if (!context.automaticLookup) meta.append(manualSeriesForm(id, title));
-    return;
-  }
-  if (entry.state === 'checking') {
-    meta.append(node('small', 'Consultando ' + animeProviders[entry.provider] + '…'));
-    return;
-  }
-  if (entry.state === 'applied') {
-    const line = node('small', fichaText(entry.candidate) + ' · ' + provenance(entry));
-    if (entry.candidate.url) line.append(' ', providerLink('Ver ficha', entry.candidate.url));
-    meta.append(line);
-    if (entry.candidates?.length > 1) {
-      const change = Object.assign(node('button', 'Trocar edição'), { type: 'button', className: 'editorial-action' });
-      change.addEventListener('click', () => {
-        seriesMetadata.set(id, { ...entry, state: 'choose', candidate: undefined, by: undefined });
-        renderSeriesMeta(id);
-        if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-        row.querySelector('select')?.focus();
-      });
-      meta.append(change);
-    }
-    return;
-  }
-  if (entry.state === 'choose') {
-    const label = node('label', 'Edição no ' + animeProviders[entry.provider] + ' ');
-    const choice = document.createElement('select');
-    choice.append(new Option('Escolha a edição dos arquivos…', ''),
-      ...entry.candidates.map((candidate, index) => new Option(fichaText(candidate), String(index))),
-      new Option('Nenhuma destas', 'none'));
-    choice.addEventListener('change', () => {
-      if (!choice.value) return;
-      if (choice.value === 'none') seriesMetadata.set(id, { ...entry, state: 'none', by: 'user' });
-      else seriesMetadata.set(id, { ...entry, state: 'applied', candidate: entry.candidates[Number(choice.value)], by: 'user' });
-      renderSeriesMeta(id);
-      if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-      row.querySelector('input[type="checkbox"]').focus();
-    });
-    label.append(choice);
-    meta.append(node('small', context.choices.get(id).some(work => work.season > 1) ?
-      'Temporada a confirmar: escolha a edição que corresponde aos arquivos.' : 'Há mais de uma ficha possível.'), label);
-  } else if (entry.state === 'none') {
-    meta.append(node('small', entry.by === 'user' ? 'Sem ficha: você indicou que nenhuma corresponde.' :
-      'Sem ficha encontrada no ' + animeProviders[entry.provider] + '.'));
-  } else if (entry.state === 'error') {
-    meta.append(node('small', 'Ficha pendente: a consulta ao ' + animeProviders[entry.provider] + ' não respondeu.'));
-  } else if (entry.state === 'waiting') {
-    meta.append(node('small', 'Ficha em pausa por limite de consultas do ' + animeProviders[entry.provider] + '.'));
-  } else if (entry.state === 'skipped') {
-    meta.append(node('small', 'O título não serve para a busca automática.'));
-  }
-  meta.append(manualSeriesForm(id, title));
-}
-
-function showLookupHelp(state, provider) {
-  const actions = get('rebuild-lookup-actions');
-  const buttons = [];
-  const button = (text, action) => {
-    const item = Object.assign(node('button', text), { type: 'button', className: 'editorial-action' });
-    item.addEventListener('click', action);
-    buttons.push(item);
-  };
-  if (provider === 'anilist' && providerFallback.has(state)) button('Usar MyAnimeList', () => saveAnimeProvider('mal'));
-  if (state === 'provider_unconfigured') button('Configurar MyAnimeList', openMalSettings);
-  if (provider === 'mal' && providerFallback.has(state)) button('Voltar ao AniList', () => saveAnimeProvider('anilist'));
-  if (retryableLookup.has(state) && (state !== 'rate_limited' || (retryAt.get(provider) ?? 0) <= Date.now())) {
-    button('Consultar de novo', () => void lookupSelectedSeries(true));
-  }
-  actions.replaceChildren(...buttons);
-}
-
-function openMalSettings() {
-  const settings = root.querySelector('#mal-settings');
-  if (!settings) return;
-  settings.open = true;
-  settings.scrollIntoView({ block: 'center' });
-  root.querySelector('#mal-client-id')?.focus();
-}
-
-async function lookupSelectedSeries(retry = false) {
-  const context = rebuildSelection;
-  if (!context?.automaticLookup) return;
-  const provider = currentProvider();
-  // Requests pages and checkbox changes may add work while a query is in flight. Keep that query.
-  if (rebuildLookup?.provider === provider && !retry) return;
-  rebuildLookup?.controller.abort();
-  clearTimeout(rebuildLookupTimer);
-  const controller = new AbortController();
-  const request = { controller, provider };
-  const { signal } = controller;
-  rebuildLookup = request;
-  const feedback = get('rebuild-lookup');
-  feedback.textContent = '';
-  get('rebuild-lookup-actions').replaceChildren();
-  const schedule = () => {
-    const delay = (retryAt.get(provider) ?? 0) - Date.now();
-    if (delay <= 0) return false;
-    rebuildLookupTimer = setTimeout(() => void lookupSelectedSeries(), delay);
-    feedback.textContent = 'O ' + animeProviders[provider] +
-      ' pediu uma pausa. A consulta das fichas será retomada automaticamente.';
-    showLookupHelp('rate_limited', provider);
-    return true;
-  };
-  const attempted = new Set();
-  let changed = false;
-  while (!signal.aborted) {
-    const id = [...rebuildOptions.querySelectorAll('input[type="checkbox"]:checked')].find(({ value }) => {
-      const entry = seriesMetadata.get(value);
-      return !attempted.has(value) && !settled(entry) &&
-        (entry?.provider !== provider || ['checking', 'waiting', 'error'].includes(entry.state) ||
-          (retry && entry.state === 'none'));
-    })?.value;
-    if (!id) break;
-    attempted.add(id);
-    const entry = seriesMetadata.get(id);
-    const title = context.choices.get(id)[0].title;
-    if (title.length < 2 || title.length > 120 || /https?:\/\/|[\r\n]|\.(?:mkv|mp4|zip)$/iu.test(title)) {
-      seriesMetadata.set(id, { state: 'skipped', provider });
-      renderSeriesMeta(id);
-      continue;
-    }
-    if (schedule()) break;
-    if (!retry && entry?.provider === provider && entry.state === 'error') {
-      feedback.textContent = lookupMessage(entry.result, provider);
-      showLookupHelp(entry.result.state, provider);
-      break;
-    }
-    const key = JSON.stringify([provider, titleKey(title)]);
-    let result = retry && entry?.state === 'none' ? undefined : letterMetadata.get(key);
-    if (!result) {
-      const pending = { state: 'checking', provider };
-      seriesMetadata.set(id, pending);
-      renderSeriesMeta(id);
-      try { result = await lookupAnime(root.dataset.animeMetadataEndpoint, title, signal, provider); }
-      catch { result = { state: 'network' }; }
-      if (signal.aborted || rebuildSelection !== context) return;
-      if (result.state === 'candidates') letterMetadata.set(key, result);
-      if (seriesMetadata.get(id) !== pending || !context.choices.has(id)) continue;
-    }
-    if (result.state !== 'candidates') {
-      // A provider failure stops the batch: the confirmed fichas and the rest of the selection stay as they are.
-      const waiting = Boolean(result.retryAfter);
-      seriesMetadata.set(id, { state: waiting ? 'waiting' : 'error', provider, result });
-      renderSeriesMeta(id);
-      if (waiting) {
-        retryAt.set(provider, Math.max(retryAt.get(provider) ?? 0, Date.now() + result.retryAfter * 1000));
-        schedule();
-      } else {
-        feedback.textContent = lookupMessage(result, provider) ?? 'Não foi possível consultar os metadados.';
-        showLookupHelp(result.state, provider);
-      }
-      break;
-    }
-    const matches = result.candidates.filter(candidate =>
-      candidate.titles?.some(value => titleKey(value) === titleKey(title)));
-    const seasonal = context.choices.get(id).some(work => work.season > 1);
-    seriesMetadata.set(id, matches.length === 1 && !seasonal ?
-      { state: 'applied', provider, candidate: matches[0], candidates: result.candidates, by: 'auto' } :
-      result.candidates.length ? { state: 'choose', provider, candidates: result.candidates } : { state: 'none', provider });
-    renderSeriesMeta(id);
-    changed = true;
-  }
-  if (rebuildLookup === request) rebuildLookup = undefined;
-  if (changed && rebuildInventory) renderRebuildPlan(rebuildInventory);
 }
 
 onAnimeProviderChange(value => {
-  for (const id of ['provider', 'rebuild-provider']) get(id).value = value;
+  get('provider').value = value;
   updateSearchButton();
-  if (rebuildSelection) void lookupSelectedSeries();
-});
-get('rebuild-provider').addEventListener('change', event => saveAnimeProvider(event.target.value));
-root.addEventListener('rhea:mal-client-ready', () => {
-  if (rebuildSelection && currentProvider() === 'mal') void lookupSelectedSeries(true);
 });
 
-function seriesId(item) {
-  return titleKey(item.title, { foldDiacritics: false });
-}
-
-// A ficha with fewer episodes than the files' numbering points to another edition or season.
 function renderRebuildPlan({ posts, complete }) {
-  clearPosition();
   const selection = rebuildSelection;
-  const intakeWorks = selectedWorks();
-  const count = intakeWorks.reduce((total, item) => total + item.posts.length, 0);
-  const plan = planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
-    reference: source.reference, complete: complete && source.complete });
-  const { checks } = plan;
-  const backupIssue = backupBlocker(selection);
-  const partial = !complete ? 'Lendo ' + (selection.current?.title ?? 'a letra atual') + '…' :
-    !source.complete ? 'Lendo as páginas restantes de ' + source.title + '…' : '';
-  const blocker = !selection.current || !selection.target ? 'A reconstrução precisa do tópico atual e de um tópico [NEW] vazio para esta letra.' :
-    partial || backupIssue || (!plan.order.length ? 'Não há publicações para reconstruir.' :
-    plan.order.length > rebuildLimit ? 'A letra combinada passa de ' + rebuildLimit + ' publicações.' :
-    count > rebuildIntakeLimit ? 'O limite é de ' + rebuildIntakeLimit + ' arquivos de Requests por reconstrução.' :
-    checks.protectedGroups || posts.some(post => post.protected) ? 'Há publicações protegidas pelo Telegram.' : '');
-  say('rebuild-status', blocker || 'Letra organizada. A RHEA confere os destinos e abre a autorização.');
-  const chips = [
-    partial && 'Prévia parcial',
-    plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras'),
-    checks.protectedGroups > 0 && checks.protectedGroups + ' com conteúdo protegido',
-  ].filter(Boolean).map(text => node('li', text));
-  get('rebuild-summary').replaceChildren(...chips);
-  get('rebuild-summary').hidden = false;
-  const limit = (used, max, unit) => used + ' de ' + max + ' ' + unit + (used > max ? ' · acima do limite' : '');
-  get('limit-intake').textContent = limit(count, rebuildIntakeLimit, 'arquivos');
-  get('limit-total').textContent = limit(posts.length + count, rebuildLimit, 'publicações') +
-    ' · ' + posts.length + ' na letra atual';
-  get('limit-intake').dataset.over = String(count > rebuildIntakeLimit);
-  get('limit-total').dataset.over = String(posts.length + count > rebuildLimit);
-  get('rebuild-limits').hidden = false;
-  get('rebuild-items').replaceChildren(...plan.groups.map(item => {
-    const row = document.createElement('li');
-    const details = document.createElement('details');
-    const episodes = document.createElement('ol');
-    episodes.append(...list(item.posts, true));
-    const entry = item.origin === 'intake' ? seriesMetadata.get(seriesId(item)) : undefined;
-    details.append(node('summary', [
-      item.title, item.season === undefined ? '' : 'Temporada ' + item.season,
-      item.posts.length ? item.posts.length + (item.posts.length === 1 ? ' arquivo' : ' arquivos') : 'Título da capa',
-      item.origin === 'current' ? selection.current?.title : source.title,
-    ].filter(Boolean).join(' · ')), episodes);
-    row.append(details);
-    if (item.origin === 'intake') {
-      row.append(node('small', entry?.state === 'applied' ? fichaText(entry.candidate) + ' · ' + provenance(entry) :
-        entry?.state === 'choose' ? 'Ficha pendente: escolha a edição na lista de séries.' : 'Sem ficha aplicada.'));
-    }
-    return row;
-  }));
-  if (blocker) {
-    publication.clear();
-    return;
-  }
-  get('position').hidden = false;
-  get('position-reasons').textContent = [
-    checks.outOfLetter && 'As obras de outras letras serão copiadas depois das obras desta letra.',
-    checks.unclassified && 'Publicações sem associação serão copiadas ao final, em ordem de origem.',
-  ].filter(Boolean).join(' ');
-  if (!get('position-reasons').textContent) get('position').hidden = true;
-  prepareReconstruction(plan);
-}
-
-function refreshRebuildPicks() {
-  updateRebuildCount();
-  if (rebuildInventory) renderRebuildPlan(rebuildInventory);
-  void lookupSelectedSeries();
-}
-
-rebuildOptions.addEventListener('change', event => {
-  if (event.target.type === 'checkbox') {
-    renderSeriesMeta(event.target.value);
-    refreshRebuildPicks();
-  }
-});
-for (const [button, checked] of [['rebuild-select-all', true], ['rebuild-select-none', false]]) {
-  get(button).addEventListener('click', () => {
-    for (const input of rebuildOptions.querySelectorAll('input[type="checkbox"]')) {
-      if (input.checked === checked) continue;
-      input.checked = checked;
-      renderSeriesMeta(input.value);
-    }
-    refreshRebuildPicks();
-  });
+  const intakeWorks = groups.map(group => group.key === selection.confirmed?.group.key ?
+    { ...group, title: selection.confirmed.preview.title } : group).filter(group => letterFor(group.title) === selection.letter);
+  const partial = !complete || !source.complete;
+  const plan = partial ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
+    reference: source.reference, complete: true });
+  const backupState = selection.backup?.state ?? 'checking';
+  const blocker = !selection.current || !selection.target ? 'A letra precisa do tópico atual e de um tópico [NEW] aberto.' :
+    partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
+    backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
+    !plan.order.length ? 'Nenhuma publicação encontrada para esta letra.' :
+    plan.order.length > rebuildLimit ? 'O leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.' :
+    plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' : '';
+  say('rebuild-status', blocker || '');
+  const summary = get('rebuild-summary');
+  summary.hidden = !plan;
+  if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
+    ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações');
+  if (blocker) publication.clear();
+  else prepareReconstruction(plan);
 }
 
 function destinationMessage(state, letter) {
@@ -1213,7 +806,7 @@ get('check-destinations').addEventListener('click', async () => {
       results.hidden = false;
       get('pilot-note').hidden = true;
       get('sum-destinations').textContent = local.replacement.topic.title;
-      feedback.textContent = 'Os tópicos da reconstrução foram encontrados. Confira a ordem antes de planejar a cópia. O tópico do backup é conferido logo abaixo, na etapa da reconstrução.';
+      feedback.textContent = 'A RHEA está preparando a letra e conferindo o backup.';
       return;
     }
     if (['closed', 'ambiguous'].includes(local.replacement?.state)) {
@@ -1410,7 +1003,7 @@ get('provider').addEventListener('change', event => {
   if (!rebuildSelection) clearChoice();
   saveAnimeProvider(event.target.value);
 });
-for (const id of ['provider', 'rebuild-provider']) get(id).value = animeProviderPreference();
+get('provider').value = animeProviderPreference();
 get('manual').elements.link.addEventListener('input', clearChoice);
 
 get('form').addEventListener('submit', event => {
@@ -1468,7 +1061,7 @@ const reset = () => {
 };
 
 // Reading earlier pages refreshes the inventory without discarding the chosen work or title. An open letter
-// review keeps its reads, choices and fichas; only the new Requests files are added.
+// keeps its verified pages while Requests is still being read.
 function refreshSource(snapshot) {
   if (rebuildSelection) {
     const result = groupTopicDocuments(snapshot.posts, snapshot.reference);

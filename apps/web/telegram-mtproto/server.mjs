@@ -84,6 +84,7 @@ function start() {
   if (config.invalidMirror) console.warn('Telegram mirror is disabled because its configuration is incomplete or invalid.');
   const store = sessionStore(config.file, config.encryptionKey, [config.actor, config.ownerId, config.channelId, config.apiId]);
   const handle = mtprotoControl(config, store, telegramClient(config));
+  void handle.resumeRebuilds();
   createServer({ requestTimeout: 12_000, headersTimeout: 8000, maxHeaderSize: 8192 }, async (incoming, outgoing) => {
     try {
       if (!incoming.url?.startsWith('/') || incoming.url.startsWith('//')) throw new Error('Invalid request target.');

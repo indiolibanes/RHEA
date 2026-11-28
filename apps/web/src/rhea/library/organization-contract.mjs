@@ -12,12 +12,12 @@ export const isOrganizationOperation = operation => Object.hasOwn(organizationOp
 export const isRebuildOperation = operation => isOrganizationOperation(operation) && operation.startsWith('rebuild');
 // Technical bounds of one reconstruction plan. Every layer (client, bridge, adapter, journal) derives from these.
 // rebuildLimit: combined publications (current letter + selected Requests files) in a single plan. It was 240.
-// rebuildIntakeLimit: Requests files selected for one plan. rebuildIntakeScan: Requests messages read, newest first,
+// rebuildIntakeLimit: Requests files in a legacy insertion plan. rebuildIntakeScan: Requests messages read, newest first,
 // to reach the oldest selected file; a deeper file is refused with an explicit scan-budget message.
 export const rebuildLimit = 480;
 export const rebuildIntakeLimit = 60;
 export const rebuildIntakeScan = 1200;
-export const rebuildRequestLimit = 8192;
+export const rebuildRequestLimit = 12_288;
 // Journal budget: a plan with two destinations records at most two copies per publication. Measured at about
 // 136 bytes per copy on the 243-publication fixture; 320 leaves room for retries, deferrals and cooldown records.
 export const rebuildJournalBytesPerCopy = 320;
@@ -33,7 +33,7 @@ export function organizationInput(operation, value) {
         currentTopicId === 1 || replacementTopicId === 1 || (backupTopicId !== undefined && (!forumId(backupTopicId) || backupTopicId === 1)) ||
         new Set([currentTopicId, sourceTopicId, replacementTopicId]).size !== 3 ||
         (beforeId !== null && !forumId(beforeId)) || typeof letter !== 'string' || !/^[A-Z]$/.test(letter) ||
-        !Array.isArray(ids) || (order === undefined && !ids.length) || ids.length > rebuildIntakeLimit ||
+        !Array.isArray(ids) || (order === undefined && !ids.length) || ids.length > (order === undefined ? rebuildIntakeLimit : rebuildLimit) ||
         !ids.every(forumId) || new Set(ids).size !== ids.length) return null;
     if (order !== undefined) {
       if (beforeId !== null || insertions !== undefined || !Array.isArray(order) || !order.length ||
