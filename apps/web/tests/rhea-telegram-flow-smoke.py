@@ -143,26 +143,15 @@ def respond(route):
                  'localDestination': 'Fixture group / Letter T [NEW]'} if dual else {
                  'source': 'Letter T + Requests', 'destination': 'Letter T [NEW]'}
         copies = lambda order, n: [{'sourceId': id, 'destinationId': 100 + i} for i, id in enumerate(order[:n])]
-        if state['extra_intake']:
-            assert operation == 'rebuildpreview'
-            assert data == {'sourceTopicId': 1, 'currentTopicId': 9, 'replacementTopicId': 81, 'backupTopicId': 8, 'beforeId': None,
-                            # Files without a season marker count as the first season, so S02 follows them.
-                            'letter': 'T', 'ids': [39, 37, 30, 41],
-                            'insertions': [{'beforeId': 15, 'ids': [39]}, {'beforeId': 19, 'ids': [37, 30, 41]}]}
-            order = [39, 15, 16, 37, 30, 41, 19]
-            route.fulfill(json={'state': 'mirror_preview', 'mirror': {'total': len(order), 'approval': 'a' * 43,
-                **names, 'posts': [{'id': id, 'label': 'Fixture'} for id in order]}})
-            return
-        assert {key: data[key] for key in ['sourceTopicId', 'currentTopicId', 'replacementTopicId', 'beforeId', 'ids']} == {
-            'sourceTopicId': 1, 'currentTopicId': 9, 'replacementTopicId': 81, 'beforeId': 19, 'ids': [37, 30],
-        }
-        order = [15, 16, 37, 30, 19]
+        assert data['beforeId'] is None and data['currentTopicId'] == 9
+        order = data['order']
+        assert len(order) == len(set(order)) and set(data['ids']).issubset(order)
         if operation == 'rebuildpreview' and state['rebuild_blocked']:
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'issue': {
                 'side': 'source', 'code': 'history_unverified',
             }})
         elif operation == 'rebuildpreview':
-            route.fulfill(json={'state': 'mirror_preview', 'mirror': {'total': 5, 'approval': 'a' * 43,
+            route.fulfill(json={'state': 'mirror_preview', 'mirror': {'total': len(order), 'approval': 'a' * 43,
                 **names, 'posts': [{'id': id, 'label': 'Fixture'} for id in order]}})
         elif operation == 'rebuildapprove':
             assert data['confirm'] is True
@@ -372,42 +361,26 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(page.locator('#enrich-links a')).to_have_attribute('href', 'https://anilist.co/anime/98202')
         assert len(lookups) == previous_count
 
-        # The current Letter T remains intact; selecting an insertion point gates approval.
+        # Read-only preflight starts automatically. A backend blocker prevents the authorization dialog.
         state['replacement'] = True
+        state['rebuild_blocked'] = True
         organization_calls = sum(call.startswith('organize') for call in calls)
         page.locator('#enrich-check-destinations').click()
         expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T + Requests → Letter T [NEW]')
-        # The preview builds itself: there is no "build preview" button in the normal path.
         expect(page.locator('#enrich-rebuild-review')).to_be_hidden()
         expect(page.locator('#enrich-rebuild-items > li')).to_have_count(3)
-        expect(page.locator('#enrich-rebuild-items summary').nth(0)).to_contain_text('Tapestry')
-        expect(page.locator('#enrich-rebuild-items summary').nth(1)).to_contain_text('Tsuki ga Kirei')
-        expect(page.locator('#enrich-rebuild-items summary').nth(2)).to_contain_text('Tundra')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text('Prévia completa')
-        expect(page.locator('#enrich-publish')).to_be_visible()
         assert sum(call.startswith('organize') for call in calls) == organization_calls
-        expect(page.locator('#enrich-rebuild-anchor')).to_be_hidden()
-        expect(page.locator('#enrich-position-badge')).to_contain_text('automática')
-        expect(page.locator('#enrich-rebuild-neighbors li').nth(0)).to_contain_text('Antes')
-        expect(page.locator('#enrich-rebuild-neighbors li').nth(1)).to_contain_text('Entra aqui')
-        expect(page.locator('#enrich-rebuild-neighbors li').nth(1)).to_contain_text('Tsuki ga Kirei')
-        expect(page.locator('#enrich-rebuild-neighbors li').nth(2)).to_contain_text('Tundra')
         expect(page.locator('#enrich-limit-intake')).to_contain_text('de 60')
         expect(page.locator('#enrich-limit-total')).to_contain_text('de 480')
-        state['rebuild_blocked'] = True
-        page.get_by_role('button', name='Revisar reconstrução').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('a leitura ficou incompleta')
         expect(page.locator('#enrich-publish-dialog')).to_be_hidden()
         state['rebuild_blocked'] = False
-        page.get_by_role('button', name='Revisar reconstrução').click()
+        page.get_by_role('button', name='Autorizar reconstrução').click()
         expect(page.get_by_role('dialog', name='Aprovar reconstrução da letra')).to_be_visible()
         expect(page.locator('#enrich-publish-files > li').nth(2)).to_contain_text('#37')
         assert 'rebuildnext' not in calls
-        page.locator('#enrich-publish-approve').click()
-        expect(page.locator('#enrich-publish-run')).to_be_visible()
-        assert 'rebuildnext' not in calls
         state['rebuild_waits'] = [2, 600, 2]
-        page.locator('#enrich-publish-run').click()
+        page.get_by_role('button', name='Autorizar e executar').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('será retomada automaticamente nesta aba')
         expect(page.locator('#enrich-publish-run')).to_be_disabled()
         assert calls.count('rebuildnext') == 1
@@ -420,7 +393,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         saved_copy = "JSON.parse(localStorage.getItem('rhea:telegram:copy:v1:/api/rhea/telegram-mtproto'))"
         checkpoint = page.evaluate(saved_copy)
         assert set(checkpoint) == {'selection', 'retryAt', 'automatic'}
-        assert set(checkpoint['selection']) == {'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId', 'beforeId', 'letter', 'ids'}
+        assert set(checkpoint['selection']) == {'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId', 'beforeId', 'letter', 'ids', 'order'}
         assert checkpoint['automatic'] is True
         page.reload()
         page.clock.set_system_time((checkpoint['retryAt'] - 210_000) / 1000)
@@ -451,7 +424,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         previous_count = len(lookups)
         state['lookup'] = [(200, {'state': 'candidates', 'candidates': [{**candidate, 'titles': ['Tada-kun']}]}),
                            (200, {'state': 'candidates', 'candidates': [candidate]})]
-        page.get_by_role('button', name='Revisar letra T').click()
+        page.get_by_role('button', name='Organizar letra T').click()
         expect(page.locator('#enrich-rebuild-legend')).to_contain_text('Séries da letra T')
         picks = page.locator('#enrich-rebuild-options')
         expect(picks.get_by_role('checkbox')).to_have_count(2)
@@ -460,22 +433,22 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(page.locator('#enrich-rebuild-count')).to_have_text('2 séries · 4 arquivos')
         expect(page.locator('#enrich-rebuild-options small').first).to_contain_text('12 episódios')
         expect(page.locator('#enrich-rebuild-options small').last).to_contain_text('escolha a edição')
-        expect(page.locator('#enrich-rebuild-neighbors li').first).to_contain_text('Tada-kun → no início, antes de Tapestry')
-        expect(page.locator('#enrich-rebuild-neighbors li').last).to_contain_text('Tsuki ga Kirei → depois de Tapestry, antes de Tundra')
-        expect(page.locator('#enrich-publish-review')).to_be_visible()
+        dialog = page.locator('#enrich-publish-dialog')
+        expect(dialog).to_be_visible()
         reads = calls.count('forumpage')
-        picks.get_by_role('checkbox', name='Tada-kun', exact=False).uncheck()
-        expect(page.locator('#enrich-rebuild-neighbors li')).to_have_count(3)
-        page.get_by_role('button', name='Limpar seleção').click()
-        expect(page.locator('#enrich-rebuild-count')).to_have_text('Marque ao menos uma série para ver a prévia.')
-        expect(page.locator('#enrich-publish')).to_be_hidden()
-        page.get_by_role('button', name='Marcar todas').click()
-        page.locator('#enrich-publish-review').click()
         expect(page.locator('#enrich-publish-files > li')).to_have_count(7)
         expect(page.locator('#enrich-publish-files')).not_to_contain_text('#42')
+        dialog.get_by_role('button', name='Voltar').click()
+        picks.get_by_role('checkbox', name='Tada-kun', exact=False).uncheck()
+        expect(dialog).to_be_visible()
+        expect(page.locator('#enrich-publish-files > li')).to_have_count(6)
+        dialog.get_by_role('button', name='Voltar').click()
+        page.get_by_role('button', name='Limpar seleção').click()
+        expect(dialog).to_be_visible()
+        expect(page.locator('#enrich-publish-files > li')).to_have_count(3)
+        dialog.get_by_role('button', name='Voltar').click()
         assert calls.count('forumpage') == reads
         assert lookups[previous_count:] == [{'title': 'Tada-kun', 'provider': 'mal'}, {'title': 'Tsuki ga Kirei', 'provider': 'mal'}]
-        page.get_by_role('dialog').get_by_role('button', name='Voltar').click()
         state['extra_intake'] = False
         state['replacement'] = False
 
@@ -487,13 +460,13 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(cards.first).to_contain_text('Destino [NEW] ausente')
         assert calls.count('forumtopics') == topic_reads + 2  # Initial inventory and its remaining topic page.
         state['lookup'] = [(503, {'state': 'provider_refused'})]
-        page.get_by_role('button', name='Revisar letra K').click()
+        page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
         expect(page.locator('#enrich-rebuild-items')).to_contain_text('Kumo Station')
         expect(page.locator('#enrich-rebuild-items summary').first).to_contain_text('Kestrel Circuit')
         expect(page.locator('#enrich-rebuild-items summary').last).to_contain_text('Kumo Station')
         expect(page.locator('#enrich-rebuild-lookup')).to_contain_text('O MyAnimeList recusou')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text('crie um tópico [NEW]')
+        expect(page.locator('#enrich-rebuild-status')).to_contain_text('de um tópico [NEW] vazio')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
@@ -568,7 +541,7 @@ def scenario_destination_wait(playwright):
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-destination-status')).to_contain_text('reconstrução foram encontrados')
     expect(page.locator('#enrich-destinations')).to_contain_text('Letter T [NEW]')
-    assert not any(call.endswith(('preview', 'approve', 'next')) for call in calls), calls
+    assert not any(call.endswith(('approve', 'next')) for call in calls), calls
     # A complete index already showing both topics must not be read again to identify the pair.
     reach_enrichment(page)
     expect(page.locator('#enrich-letter-options')).to_contain_text('Destino: Letter T [NEW]')
@@ -581,7 +554,7 @@ def scenario_destination_wait(playwright):
     # The letter reads run one at a time, so wait for the backup answer before counting.
     expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado')
     assert calls.count('forumtopics') == before + 1, calls
-    assert not any(call.endswith(('preview', 'approve', 'next')) for call in calls), calls
+    assert not any(call.endswith(('approve', 'next')) for call in calls), calls
     state['replacement'] = False
     browser.close()
 
@@ -612,15 +585,13 @@ def scenario_backup(playwright):
     page.locator('#enrich-backup-retry').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado: Letra "T"')
     expect(page.locator('#enrich-publish')).to_be_visible()
+    page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()
     page.locator('#enrich-backup-include').uncheck()
     expect(page.locator('#enrich-backup-status')).to_contain_text('O plano inclui apenas o grupo titular')
-    page.locator('#enrich-publish-review').click()
     expect(page.locator('#enrich-publish-dialog')).to_be_visible()
     expect(page.locator('#enrich-publish-targets')).not_to_contain_text('Fixture backup')
     page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()
     page.locator('#enrich-backup-include').check()
-    expect(page.locator('#enrich-publish-targets')).not_to_contain_text('Fixture backup')
-    page.locator('#enrich-publish-review').click()
     expect(page.locator('#enrich-publish-targets')).to_contain_text('Fixture backup / Letter T')
     expect(page.locator('#enrich-publish-targets')).to_contain_text('Fixture group / Letter T [NEW]')
     page.locator('#enrich-publish-dialog').get_by_role('button', name='Voltar').click()

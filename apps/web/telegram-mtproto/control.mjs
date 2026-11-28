@@ -139,12 +139,13 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const rebuild = isRebuildOperation(operation);
       if (rebuild ? !config.rebuildEnabled : !config.organizationEnabled) return { state: 'mirror_disabled' };
       const { sourceTopicId, localTopicId, backupTopicId, letter, ids } = input;
-      const { currentTopicId, replacementTopicId, beforeId, insertions } = input;
+      const { currentTopicId, replacementTopicId, beforeId, insertions, order } = input;
       // A reconstruction may also request the backup group's Letter topic as a second, independently verified destination.
       if (rebuild && backupTopicId !== undefined && !config.backupForum) {
         return { state: 'mirror_ineligible', issue: { side: 'destination', code: 'backup_unconfigured' } };
       }
-      const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions]);
+      const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions,
+        ...(order ? [order] : [])]);
       if (organization?.key !== key) {
         const scope = rebuild ? {
           source: { ...config.forum, topicId: currentTopicId },
@@ -153,7 +154,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
             local: { ...config.forum, topicId: replacementTopicId },
             destination: { ...config.backupForum, topicId: backupTopicId },
           }),
-          rebuild: { letter, ids, beforeId, insertions },
+          rebuild: { letter, ids, beforeId, insertions, order },
         } : {
           source: { ...config.forum, topicId: sourceTopicId },
           local: { ...config.forum, topicId: localTopicId },

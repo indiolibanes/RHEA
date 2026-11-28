@@ -85,22 +85,26 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
 
 test('case K, 243 publications: one approval and one run complete both destinations in order with zero duplicates', async t => {
   const w = await world(t);
-  const preview = await w.call('preview', w.plan);
+  const later = w.store[8].slice(103).reverse().map(post => post.id);
+  const earlier = w.store[8].slice(0, 103).map(post => post.id);
+  const plan = { ...w.plan, order: [...later, ...w.picked, ...earlier] };
+  const preview = await w.call('preview', plan);
   assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
   assert.equal(preview.mirror.total, 243);
   assert.match(preview.mirror.destination, /Fixture backup \/ Letter K$/);
   assert.match(preview.mirror.localDestination, /Fixture titular \/ Letter K \[NEW\]$/);
   assert.deepEqual(w.store[9], []);
   assert.deepEqual(w.store[18], []);
-  const approval = await w.call('approve', { ...w.plan, confirm: true, approval: preview.mirror.approval });
+  const approval = await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
   assert.equal(approval.state, 'mirror_progress');
   assert.equal(approval.mirror.total, 243);
   const sequence = preview.mirror.posts.map(post => post.id);
+  assert.deepEqual(sequence, plan.order);
   let result;
   let steps = 0;
   let restarted = false;
   do {
-    result = await w.call('next', w.plan);
+    result = await w.call('next', plan);
     steps++;
     // The tab can close at any point: a fresh adapter process continues from the durable journal.
     if (steps === 111 && !restarted) { restarted = true; w.restart(); }
@@ -113,8 +117,8 @@ test('case K, 243 publications: one approval and one run complete both destinati
   assert.equal(w.store[18].length, 243);
   assert.deepEqual(result.mirror.localCopies.map(copy => copy.sourceId), sequence);
   assert.deepEqual(result.mirror.copies.map(copy => copy.sourceId), sequence);
-  assert.equal((await w.call('status', w.plan)).state, 'mirror_done');
-  assert.equal((await w.call('next', w.plan)).state, 'mirror_done');
+  assert.equal((await w.call('status', plan)).state, 'mirror_done');
+  assert.equal((await w.call('next', plan)).state, 'mirror_done');
   assert.equal(w.sends[9].length + w.sends[18].length, 486);
   const { size } = await stat(w.journal);
   assert.ok(size * 1.5 < rebuildJournalLimit, size + ' bytes against ' + rebuildJournalLimit);

@@ -284,10 +284,26 @@ test('rebuilds a paginated letter with all unclassified posts and preserves the 
     'selection_changed');
   assert.equal((await invoke('preview', { ...input, insertions: [{ beforeId: 160, ids: [31] }, { beforeId: 162, ids: [32] }] })).state,
     'invalid_request');
+  assert.equal((await invoke('preview')).state, 'mirror_preview');
+  const { insertions, ...basePlan } = input;
+  const currentOnly = { ...basePlan, ids: [], order: [...ids].reverse() };
+  assert.deepEqual((await invoke('preview', currentOnly)).mirror.posts.map(post => post.id), currentOnly.order);
+  assert.equal((await invoke('preview', { ...currentOnly, order: currentOnly.order.slice(1) })).issue.code, 'selection_changed');
+  // The browser's priority may separate an album or put a reply before its parent.
+  old[0].groupedId = old[1].groupedId = 77n;
+  const savedReply = old[2].replyTo;
+  old[2].replyTo = { replyToTopId: 8, replyToMsgId: old[0].id };
+  const linked = await invoke('preview', { ...currentOnly, order: [102, 101, ...ids.slice(3), 100] });
+  assert.equal(linked.state, 'mirror_preview');
+  assert.deepEqual(linked.mirror.posts.slice(0, 3).map(post => post.id), [100, 101, 102]);
+  delete old[0].groupedId;
+  delete old[1].groupedId;
+  old[2].replyTo = savedReply;
+  const sequence = [32, ...ids.slice(0, 60).reverse(), 31, ...ids.slice(60)];
+  input = { ...basePlan, order: sequence };
   const preview = await invoke('preview');
   assert.equal(preview.state, 'mirror_preview');
   assert.equal(preview.mirror.total, 66);
-  const sequence = [...ids.slice(0, 60), 32, ...ids.slice(60, 62), 31, ...ids.slice(62)];
   assert.deepEqual(preview.mirror.posts.map(post => post.id), sequence);
   // The second page is short, so it is the last one: no extra empty page is requested.
   assert.ok(oldOffsets.has(104) && !oldOffsets.has(100));
@@ -301,7 +317,7 @@ test('rebuilds a paginated letter with all unclassified posts and preserves the 
   assert.equal((await invoke('next')).state, 'mirror_progress');
   adapter = start();
   assert.equal((await invoke('next')).mirror.copies.length, 1);
-  assert.deepEqual(sends, [100]);
+  assert.deepEqual(sends, [sequence[0]]);
   let result;
   for (let step = 2; step < 2 * sequence.length; step++) result = await invoke('next');
   assert.equal(result.state, 'mirror_done');
