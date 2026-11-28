@@ -312,7 +312,7 @@ def scenario_execute(playwright):
     assert copies() == [], calls
     approve.click()
     expect(approve).to_be_hidden()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('0 de 243')
+    expect(page.locator('#enrich-publish-status')).to_contain_text('[NEW] 0/243')
     page.clock.run_for(2_100)
     expect(page.locator('#enrich-publish-wait')).to_contain_text('00:07')
     assert [call[0] for call in copies()] == ['rebuildapprove'], calls

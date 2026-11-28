@@ -8,6 +8,10 @@ import { approvedRebuild, mirrorControl, telegramWaitSeconds } from './mirror.mj
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const enrollmentTtl = 5 * 60_000;
+// The background queue is not bound to an HTTP request: it may use a longer deadline and larger batches, which
+// means fewer destination verifications per published post.
+const backgroundDeadline = 120_000;
+const backgroundBatchSize = 24;
 const startCooldown = 60_000;
 const errorCode = error => error?.errorMessage;
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED', 'CHANNEL_INVALID']);
@@ -24,7 +28,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let organization;
   let pending;
   let busy = false;
-  let throttledUntil = 0;
+  // Telegram throttles methods, not the account as a whole: a wait on sending does not stop reads, and the
+  // reverse. A batch needs both.
+  const throttle = { read: 0, write: 0 };
+  const waitFor = (...scopes) => Math.max(...scopes.map(scope => throttle[scope]));
+  const holdUntil = (scope, until) => { throttle[scope] = Math.max(throttle[scope], until); };
+  const scopeOf = result => result.scope === 'write' ? 'write' : 'read';
   let nextCode = 0;
   let expiresTimer;
   let queueEnabled = false;
@@ -41,22 +50,27 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
 
   async function advanceRebuild() {
     if (busy) return scheduleRebuild(1000);
-    const wait = throttledUntil - now();
+    const wait = waitFor('read', 'write') - now();
     if (wait > 0) return scheduleRebuild(wait);
     if (!queuedPlan) return;
     busy = true;
     let result;
+    const started = now();
     try {
       result = await operate('rebuildstatus', queuedPlan);
-      if (['mirror_progress', 'mirror_recovery'].includes(result.state)) result = await operate('rebuildnext', queuedPlan);
+      if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
+        result = await operate('rebuildnext', queuedPlan, { background: true });
+      }
     } catch (error) {
       result = handleError(error, 'rebuildnext');
     } finally {
       busy = false;
     }
+    // Phase, outcome and duration only: no topic, group, file or credential.
+    console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started });
     if (result.state === 'rate_limited') {
-      throttledUntil = Math.max(throttledUntil, result.retryAt ?? now() + result.retryAfter * 1000);
-      scheduleRebuild(Math.max(1, throttledUntil - now()));
+      holdUntil(scopeOf(result), result.retryAt ?? now() + result.retryAfter * 1000);
+      scheduleRebuild(Math.max(1, waitFor('read', 'write') - now()));
     } else if (result.state === 'mirror_progress' || result.state === 'busy') {
       failures = 0;
       scheduleRebuild(1000);
@@ -84,8 +98,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     const code = errorCode(error);
     const wait = telegramWaitSeconds(error);
     if (wait) {
-      throttledUntil = Math.max(throttledUntil, now() + wait * 1000);
-      return { state: 'rate_limited', retryAt: throttledUntil, retryAfter: wait };
+      const scope = error?.rheaScope === 'write' ? 'write' : 'read';
+      holdUntil(scope, now() + wait * 1000);
+      return { state: 'rate_limited', retryAt: throttle[scope], retryAfter: wait, scope };
     }
     if (code === 'PHONE_CODE_INVALID') return { state: 'invalid_code' };
     if (code === 'PASSWORD_HASH_INVALID') return { state: 'invalid_password' };
@@ -134,7 +149,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: 'connected', authorizedSession: client.save() };
   }
 
-  async function operate(operation, input) {
+  async function operate(operation, input, { background = false } = {}) {
     if (pending && pending.expires <= now()) clearEnrollment();
     const saved = await store.read();
     if (operation === 'status') return { state: saved ? 'connected' : pending?.step ?? 'disconnected' };
@@ -161,7 +176,17 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       return { state: 'disconnected' };
     }
-    if (throttledUntil > now()) return { state: 'rate_limited', retryAt: throttledUntil, retryAfter: Math.ceil((throttledUntil - now()) / 1000) };
+    if (operation === 'rebuildqueue') {
+      // Journal only: no Telegram call, no wait. Reports the approved plan this reader keeps running.
+      if (!config.rebuildEnabled) return { state: 'mirror_disabled' };
+      const plan = queuedPlan ?? await approvedRebuild(config.file);
+      return plan ? { state: 'rebuild_queue', selection: plan } : { state: 'mirror_idle' };
+    }
+    // Status and approval bookkeeping never touch Telegram; a batch needs reads and writes; everything else reads.
+    const batch = operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
+    const held = operation === 'rebuildstatus' || operation === 'organizestatus' || operation === 'mirrorstatus' ? 0 :
+      batch ? waitFor('read', 'write') : waitFor('read');
+    if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
     if (operation === 'inventory') {
       if (!saved) return { state: 'disconnected' };
       return withClient(saved, client => client.inventory());
@@ -211,7 +236,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const action = organizationOperations[operation];
       const controller = organization.controller;
       const result = action === 'mirrorstatus' ? await controller.handle(action, input) :
-        await withClient(saved, client => controller.handle(action, input, client));
+        await withClient(saved, client => controller.handle(action, input, client,
+          background ? { batchSize: backgroundBatchSize } : undefined), background ? { deadline: backgroundDeadline } : undefined);
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
         scheduleRebuild(1000);
@@ -286,7 +312,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const input = inputFor(operation, value);
       if (!input) return mtprotoResult('invalid_request');
       const result = await operate(operation, input);
-      if (result.state === 'rate_limited' && result.retryAt) throttledUntil = Math.max(throttledUntil, result.retryAt);
+      if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
       return mtprotoResult(result.state, result, operation);
     } catch (error) {
       const result = handleError(error, operation);

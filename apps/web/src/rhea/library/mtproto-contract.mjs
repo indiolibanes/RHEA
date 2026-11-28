@@ -9,7 +9,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   forumtopics: 'POST', forumpage: 'POST',
   mirrorstatus: 'POST', mirrorpreview: 'POST', mirrorapprove: 'POST', mirrornext: 'POST',
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
-  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST' };
+  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST', rebuildqueue: 'GET' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
   access_required: 401, not_allowed: 403, invalid_request: 400, invalid_code: 409, invalid_password: 409,
@@ -19,7 +19,7 @@ const statusCodes = {
   forum_topics: 200, forum_page: 200, forum_disabled: 409, forum_unavailable: 409,
   forum_changed: 409, forum_cursor_invalid: 400, forum_general: 409,
   mirror_disabled: 409, mirror_ineligible: 409, mirror_changed: 409, mirror_recovery: 409,
-  mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200,
+  mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
 
 export function operationAllowed(operation, method) {
@@ -89,6 +89,12 @@ export function mtprotoResult(state, extra = {}, operation) {
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
   if (['rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
+  // The approved reconstruction kept by the reader, so a clean browser session can follow it without local data.
+  if (state === 'rebuild_queue') {
+    const selection = operation === 'rebuildqueue' ? organizationInput('rebuildstatus', extra.selection) : null;
+    if (!selection?.order) return mtprotoResult('unavailable');
+    body.selection = selection;
+  }
   if (state === 'inventory') {
     const safe = overview(extra.inventory);
     if (!safe) return mtprotoResult('unavailable');

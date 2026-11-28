@@ -28,7 +28,8 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const forum = isForumOperation(operation);
   const mirror = isMirrorOperation(operation);
   const organize = isOrganizationOperation(operation);
-  if (staging || forum || mirror || organize) {
+  const queue = operation === 'rebuildqueue';
+  if (staging || forum || mirror || organize || queue) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
@@ -76,9 +77,11 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
         (payload?.state === 'forum_page' && (operation !== 'forumpage' || payload.forum?.topicId !== input.topicId))) {
       return mtprotoResult('unavailable');
     }
-    if ((typeof payload?.state === 'string' && payload.state.startsWith('mirror_') && !mirror && !organize) ||
+    if ((typeof payload?.state === 'string' && payload.state.startsWith('mirror_') && !mirror && !organize &&
+          !(queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state))) ||
         (payload?.state === 'mirror_preview' && !['mirrorpreview', 'organizepreview', 'rebuildpreview'].includes(operation))) return mtprotoResult('unavailable');
     if (payload?.state === 'inventory' && operation !== 'inventory') return mtprotoResult('unavailable');
+    if ((payload?.state === 'rebuild_queue') !== (queue && payload?.state === 'rebuild_queue')) return mtprotoResult('unavailable');
     const safe = mtprotoResult(payload?.state, payload ?? {}, operation);
     return safe.status === result.status ? safe : mtprotoResult('unavailable');
   } catch {
