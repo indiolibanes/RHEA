@@ -9,6 +9,7 @@ export function organizationPublication(get, endpoint) {
   const reopen = get('publish-reopen');
   const status = get('publish-status');
   const progress = get('progress');
+  const isAutomaticRebuild = () => rebuild && Array.isArray(selection?.order);
   const storageKey = 'rhea:telegram:copy:v1:' + endpoint;
   const rows = {
     local: { bar: get('progress-local'), text: get('progress-local-text') },
@@ -98,7 +99,8 @@ export function organizationPublication(get, endpoint) {
       'O Telegram pediu uma pausa. A cópia será retomada automaticamente nesta aba.' :
       'O Telegram pediu uma pausa. Aguarde o intervalo para continuar.';
     const countdownButton = copying ? run : review;
-    const actionLabel = copying ? 'Retomar cópia' : rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
+    const actionLabel = copying ? 'Retomar cópia' : isAutomaticRebuild() ? 'Autorizar reconstrução' :
+      rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
       review.disabled = run.disabled = remaining > 0 || Boolean(active || recovery);
@@ -110,8 +112,8 @@ export function organizationPublication(get, endpoint) {
       if (recovery) return;
       if (resumeAfterWait) {
         resumeAfterWait = false;
-        status.textContent = 'Retomando a cópia…';
-        void handle('next', true);
+        status.textContent = copying ? 'Retomando a cópia…' : 'Retomando a conferência dos destinos…';
+        void handle(action, true);
       } else {
         status.textContent = 'O intervalo terminou. Você pode ' + (copying ? 'retomar a cópia.' : 'repetir a revisão.');
       }
@@ -125,7 +127,7 @@ export function organizationPublication(get, endpoint) {
     const received = Date.now();
     const estimate = received + result.retryAfter * 1000;
     retryUntil = Number.isSafeInteger(result.retryAt) && Math.abs(result.retryAt - estimate) <= 5000 ? result.retryAt : estimate;
-    resumeAfterWait = action === 'next' && !paused;
+    resumeAfterWait = (action === 'next' && !paused) || (action === 'preview' && isAutomaticRebuild());
     if (action === 'next') saveCopy();
     showCooldown(action);
   }
@@ -141,7 +143,8 @@ export function organizationPublication(get, endpoint) {
     rows.backup.bar.closest('li').hidden = rebuild && !hasBackup();
     rows.local.bar.closest('li').querySelector('span').textContent = rebuild ? 'Tópico [NEW]' : 'Mesmo grupo';
     get('publish-title').textContent = rebuild ? 'Aprovar reconstrução da letra' : 'Aprovar cópia para os dois tópicos';
-    review.textContent = rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
+    review.textContent = isAutomaticRebuild() ? 'Autorizar reconstrução' : rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
+    get('publish-approve').textContent = isAutomaticRebuild() ? 'Autorizar e executar' : 'Aprovar cópia';
     container.hidden = false;
   }
 
@@ -151,6 +154,7 @@ export function organizationPublication(get, endpoint) {
         JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) return;
     configure(value, rebuildIds);
     if (retryUntil > Date.now()) showCooldown('preview');
+    else if (isAutomaticRebuild()) void handle('preview', true);
   }
 
   function restore() {
@@ -261,6 +265,7 @@ export function organizationPublication(get, endpoint) {
     active = controller;
     review.disabled = run.disabled = true;
     const { signal } = controller;
+    let execute = false;
     try {
       if (action === 'next') {
         pause.hidden = false;
@@ -286,10 +291,13 @@ export function organizationPublication(get, endpoint) {
         if (action === 'preview' && result.state === 'mirror_preview') {
           const preview = result.mirror;
           const ids = reconstructionIds ?? selection.ids;
+          const planned = new Set(ids);
+          const matches = preview?.posts?.length === ids.length && (isAutomaticRebuild() ?
+            new Set(preview.posts.map(post => post.id)).size === ids.length && preview.posts.every(post => planned.has(post.id)) :
+            preview.posts.every((post, index) => post.id === ids[index]));
           if (!preview?.destination || (rebuild ? !preview.source : !preview.localDestination) ||
               (rebuild && hasBackup() && !preview.localDestination) ||
-              preview.posts?.length !== ids.length ||
-              preview.posts.some((post, index) => post.id !== ids[index])) {
+              !matches) {
             display({ state: 'mirror_changed' });
             return;
           }
@@ -298,10 +306,17 @@ export function organizationPublication(get, endpoint) {
             preview.localDestination + ' · ' + preview.destination;
           get('publish-files').replaceChildren(...preview.posts.map(post =>
             Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));
-          status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
+          const summary = get('publish-summary');
+          summary.textContent = ids.length + (ids.length === 1 ? ' publicação' : ' publicações') +
+            (hasBackup() ? ' em cada destino.' : ' no destino.');
+          summary.hidden = !isAutomaticRebuild();
+          get('publish-details').open = !isAutomaticRebuild();
+          status.textContent = isAutomaticRebuild() ? 'Destinos validados. Autorize a reconstrução para iniciar.' :
+            'Confira a ordem e confirme a cópia no diálogo.';
           dialog.showModal();
         } else {
           display(result);
+          execute = action === 'approve' && isAutomaticRebuild() && result.state === 'mirror_progress' && Boolean(lastProgress);
           if (result.state === 'rate_limited') pauseForTelegram(result, action);
         }
       }
@@ -312,9 +327,10 @@ export function organizationPublication(get, endpoint) {
         active = undefined;
         pause.hidden = !resumeAfterWait;
         review.disabled = run.disabled = Date.now() < retryUntil;
-        if (!automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
+        if (!execute && !automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
       }
     }
+    if (execute && !signal.aborted) void handle('next', true);
   }
 
   // Closing the dialog returns focus to the control that opened it, or to the next action after approval.

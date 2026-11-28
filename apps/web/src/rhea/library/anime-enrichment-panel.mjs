@@ -1,9 +1,9 @@
-import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview, sortAnimeEpisodes } from './anime-enrichment.mjs';
+import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
 import { aniListIdFromLink, animeFormats, animeProviders, lookupAnime, lookupMessage, providerFallback, retryableLookup } from './anime-lookup.mjs';
 import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
 import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
-import { intakeLetterBatches, letterInsertionOptions, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
+import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
 import { letterFor, titleKey } from './catalog.mjs';
 import { rebuildIntakeLimit, rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
@@ -164,7 +164,6 @@ document.addEventListener('visibilitychange', () => {
 let preview;
 let rebuildRead;
 let rebuildSelection;
-let rebuildPosts;
 let rebuildInventory;
 let rebuildLookup;
 let rebuildLookupTimer;
@@ -423,8 +422,8 @@ async function discoverLetters(refresh = false, reuseIndex) {
   const options = get('letter-options');
   const status = get('letter-status');
   const retry = get('refresh-letters');
-  section.hidden = !batches.length;
-  if (!intake || !batches.length) return;
+  section.hidden = !intake;
+  if (!intake) return;
   letterDiscovery?.abort();
   clearWait('letter-status', 'letters');
   discoveredIndex = undefined;
@@ -451,7 +450,13 @@ async function discoverLetters(refresh = false, reuseIndex) {
       } else status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
       return;
     }
-    const cards = batches.map(({ letter, series, files }) => {
+    const byLetter = new Map(batches.map(batch => [batch.letter, batch]));
+    for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      if (byLetter.has(letter)) continue;
+      const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
+      if (current.topic && replacement.state === 'found') byLetter.set(letter, { letter, series: 0, files: 0 });
+    }
+    const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       const row = node('li');
       const currentLabel = current.topic?.title ? 'Tópico atual: ' + current.topic.title :
@@ -459,7 +464,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
         replacement.state === 'missing' ? 'Destino [NEW] ausente' :
           replacement.state === 'closed' ? 'Destino [NEW] fechado' : 'Confira qual é o destino [NEW]';
-      const button = node('button', 'Revisar letra ' + letter);
+      const button = node('button', 'Organizar letra ' + letter);
       button.type = 'button';
       button.className = 'editorial-action';
       button.disabled = !['found', 'closed', 'missing'].includes(current.state);
@@ -476,8 +481,8 @@ async function discoverLetters(refresh = false, reuseIndex) {
       return row;
     });
     options.replaceChildren(...cards);
-    status.textContent = (batches.length === 1 ? '1 letra detectada.' : batches.length + ' letras detectadas.') +
-      (intake.complete ? '' : ' A lista cobre as páginas lidas de ' + intake.title + '; ao revisar uma letra, a RHEA lê o restante.');
+    status.textContent = (cards.length === 1 ? '1 letra detectada.' : cards.length + ' letras detectadas.') +
+      (intake.complete ? '' : ' Ao escolher a letra, a RHEA lê as páginas restantes de ' + intake.title + '.');
   } catch {
     if (!request.signal.aborted) status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
   } finally {
@@ -498,11 +503,7 @@ get('refresh-letters').addEventListener('click', () => {
 
 function clearPosition() {
   get('position').hidden = true;
-  get('rebuild-insert').hidden = true;
-  get('rebuild-adjust').hidden = true;
-  get('rebuild-adjust').setAttribute('aria-expanded', 'false');
-  get('position-badge').textContent = get('position-reasons').textContent = '';
-  get('rebuild-neighbors').replaceChildren();
+  get('position-reasons').textContent = '';
   get('rebuild-summary').hidden = get('rebuild-limits').hidden = true;
   get('rebuild-summary').replaceChildren();
 }
@@ -515,7 +516,7 @@ function clearRebuild() {
   backupRead?.abort();
   rebuildLookup = requestsRead = undefined;
   for (const key of ['letter-read', 'backup', 'requests']) clearRebuildWait(key);
-  rebuildRead = rebuildSelection = rebuildPosts = rebuildInventory = undefined;
+  rebuildRead = rebuildSelection = rebuildInventory = undefined;
   get('rebuild').hidden = true;
   get('backup').hidden = true;
   clearPosition();
@@ -526,95 +527,13 @@ function clearRebuild() {
   get('rebuild-items').replaceChildren();
 }
 
-function prepareReconstruction(slots) {
-  const old = rebuildPosts.map(post => post.id);
+function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
-  if (!current || !target) return;
-  const combined = [];
-  let start = 0;
-  for (const slot of slots) {
-    const before = slot.beforeId === null ? old.length : old.indexOf(slot.beforeId);
-    if (before < start) return;
-    combined.push(...old.slice(start, before), ...slot.ids);
-    start = before;
-  }
-  combined.push(...old.slice(start));
   const backup = rebuildSelection.includeBackup && rebuildSelection.backup?.state === 'found' ? rebuildSelection.backup.topic : undefined;
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
-    ...(backup && { backupTopicId: backup.id }), letter, beforeId: slots.length === 1 ? slots[0].beforeId : null, ids: slots.flatMap(slot => slot.ids),
-    ...(slots.length > 1 && { insertions: slots.map(({ beforeId, ids }) => ({ beforeId, ids })) }) }, combined);
+    ...(backup && { backupTopicId: backup.id }), letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order);
   setStep('review');
 }
-
-// Notes that explain an automatic position. None of them asks for a confirmation.
-const positionReasons = {
-  no_selection: 'Marque as séries de Requests que deseja acrescentar.',
-  incomplete: 'A posição aparece quando a leitura dos dois tópicos terminar.',
-  out_of_letter: 'Há títulos de outra letra no tópico atual; eles ficam onde estão.',
-  album: 'A posição foi ajustada para não dividir um álbum.',
-  disorder: 'A ordem atual da letra não está toda alfabética; a RHEA usou a posição de menor desvio.',
-  untrusted_header: 'A obra seguinte foi identificada por uma capa sem confirmação ("Series: …").',
-  overlap: 'Dois blocos vizinhos se sobrepõem no histórico.',
-};
-
-// Before / enters here / after, with Telegram links when the neighbours are single publications.
-function positionRows(slots) {
-  const channel = rebuildSelection.channelId;
-  const current = rebuildSelection.current;
-  const label = post => (post.heading || post.filename || post.caption || 'Publicação #' + post.id).slice(0, 120);
-  const link = (text, post) => post ? providerLink(label(post), 'https://t.me/c/' + channel + '/' + current.id + '/' + post.id) : text;
-  const row = (heading, ...content) => {
-    const item = document.createElement('li');
-    item.append(Object.assign(document.createElement('strong'), { textContent: heading }), ' ', ...content);
-    return item;
-  };
-  if (slots.length === 1) {
-    const [slot] = slots;
-    const before = slot.beforeId === null ? rebuildPosts.length : rebuildPosts.findIndex(post => post.id === slot.beforeId);
-    return [row('Antes', slot.previousTitle ? slot.previousTitle + ' · ' : '', link('Início do tópico', rebuildPosts[before - 1])),
-      row('Entra aqui', slot.works.join(', ') + ' · ' + slot.ids.length + (slot.ids.length === 1 ? ' arquivo' : ' arquivos')),
-      row('Depois', slot.nextTitle ? slot.nextTitle + ' · ' : '', link('Fim do tópico', rebuildPosts[before]))];
-  }
-  return slots.map(slot => row(slot.works.join(', '), '→ ' + (slot.previousTitle ? 'depois de ' + slot.previousTitle : 'no início') +
-    (slot.nextTitle ? ', antes de ' + slot.nextTitle : ', no fim do tópico')));
-}
-
-function showPosition(slots, mode, reasons = [], uncovered = 0, duplicates = []) {
-  get('position').hidden = false;
-  const many = (slots?.length ?? 0) > 1 || selectedWorks().length > 1;
-  get('position-badge').textContent = {
-    ready: (many ? 'Posições automáticas' : 'Posição automática') + ' · ordem alfabética',
-    manual: 'Posição escolhida por você',
-    review: 'Posição a definir',
-  }[mode];
-  get('position-badge').dataset.mode = mode;
-  get('rebuild-neighbors').replaceChildren(...(slots?.length ? positionRows(slots) : []));
-  get('rebuild-neighbors').toggleAttribute('data-many', (slots?.length ?? 0) > 1);
-  const notes = reasons.map(code => code === 'uncovered' ? uncovered + (uncovered === 1 ? ' arquivo entre as obras vizinhas' :
-    ' arquivos entre as obras vizinhas') + ' não foi associado a nenhuma obra e fica antes da nova obra.' :
-    code === 'same_title' ? duplicates.join(', ') + (duplicates.length === 1 ? ' já está' : ' já estão') +
-      ' na letra atual, na mesma temporada. Desmarque a série ou confira a edição.' : positionReasons[code]).filter(Boolean);
-  get('position-reasons').textContent = notes.join(' ');
-  const single = selectedWorks().length === 1;
-  const placeable = !reasons.some(code => ['incomplete', 'no_selection', 'same_title'].includes(code));
-  get('rebuild-adjust').hidden = !single || mode === 'review';
-  get('rebuild-insert').hidden = !(single && mode === 'review' && placeable);
-}
-
-get('rebuild-anchor').addEventListener('change', event => {
-  publication.clear();
-  if (!rebuildSelection || !rebuildPosts || !event.target.value) return;
-  const beforeId = event.target.value === 'end' ? null : Number(event.target.value);
-  const before = beforeId === null ? rebuildPosts.length : rebuildPosts.findIndex(post => post.id === beforeId);
-  if (before < 0) return;
-  const [work] = selectedWorks();
-  if (!work) return;
-  const ids = sortAnimeEpisodes(work.posts).map(post => post.id);
-  rebuildSelection.manualPosition = { beforeId, ids: ids.join(',') };
-  const slot = { beforeId, works: [work.title], ids, previousTitle: undefined, nextTitle: undefined };
-  showPosition([slot], 'manual');
-  prepareReconstruction([{ beforeId, ids }]);
-});
 
 // Reads the current letter page by page. The verified pages and the cursor stay in the selection, so a read
 // paused by the Telegram continues from the last valid point instead of starting over.
@@ -774,7 +693,7 @@ function updateRebuildCount() {
   const count = rebuildOptions.querySelectorAll('input[type="checkbox"]:checked').length;
   const files = works.reduce((total, work) => total + work.posts.length, 0);
   get('rebuild-count').textContent = count ? count + (count === 1 ? ' série' : ' séries') + ' · ' +
-    files + (files === 1 ? ' arquivo' : ' arquivos') : 'Marque ao menos uma série para ver a prévia.';
+    files + (files === 1 ? ' arquivo' : ' arquivos') : 'A reconstrução inclui apenas o conteúdo do tópico atual.';
   return works;
 }
 
@@ -1146,13 +1065,6 @@ function seriesId(item) {
 }
 
 // A ficha with fewer episodes than the files' numbering points to another edition or season.
-function fichaMismatch(work) {
-  const entry = seriesMetadata.get(seriesId(work));
-  const episodes = entry?.state === 'applied' ? entry.candidate.episodes : undefined;
-  if (!episodes || rebuildSelection.choices.get(seriesId(work))?.length !== 1) return false;
-  return Math.max(0, ...work.posts.map(post => post.episode ?? 0)) > episodes;
-}
-
 function renderRebuildPlan({ posts, complete }) {
   clearPosition();
   const selection = rebuildSelection;
@@ -1160,36 +1072,20 @@ function renderRebuildPlan({ posts, complete }) {
   const count = intakeWorks.reduce((total, item) => total + item.posts.length, 0);
   const plan = planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     reference: source.reference, complete: complete && source.complete });
-  const { checks, insertion } = plan;
+  const { checks } = plan;
   const backupIssue = backupBlocker(selection);
-  const mismatch = intakeWorks.filter(fichaMismatch).map(work => work.title);
-  const partial = !complete ? 'Prévia parcial: a leitura de ' + (selection.current?.title ?? 'a letra atual') + ' ainda não terminou.' :
-    !source.complete ? 'Prévia parcial: ainda há páginas de ' + source.title + ' para ler.' : '';
-  const blocker = !intakeWorks.length ? 'Marque as séries de Requests que deseja acrescentar.' :
-    !selection.current || !selection.target ? 'Para copiar, confira o tópico atual e crie um tópico [NEW] vazio para esta letra.' :
-    partial ? partial + ' A publicação fica disponível quando a leitura terminar.' :
-    backupIssue ? backupIssue :
-    posts.length + count > rebuildLimit ? 'A letra combinada passa de ' + rebuildLimit + ' publicações, o limite do piloto. Veja os limites abaixo.' :
-      count > rebuildIntakeLimit ? 'Selecione até ' + rebuildIntakeLimit + ' arquivos de Requests nesta reconstrução.' :
-    checks.protectedGroups || posts.some(post => post.protected) ? 'Há publicações protegidas pelo Telegram.' :
-    mismatch.length ? 'Confira a edição de ' + mismatch.join(', ') + ': a ficha tem menos episódios que a numeração dos arquivos.' :
-    intakeWorks.some(item => item.duplicate || item.missingEpisode || item.albumReview || item.countMismatch || item.editionReview) ?
-      'Confira a numeração, a edição e os álbuns das obras de Requests.' : '';
-  const placed = insertion.slots?.reduce((total, slot) => total + slot.works.length, 0) ?? 0;
-  say('rebuild-status', blocker || (insertion.state === 'ready' ?
-    'Prévia completa: a RHEA posicionou ' + (placed === 1 ? 'a série' : 'as ' + placed + ' séries') +
-      ' pela ordem alfabética. Revise a publicação abaixo.' :
-    insertion.reasons.includes('same_title') ? 'Uma série marcada já está na letra atual. Veja a posição abaixo.' :
-      'Não foi possível calcular a posição. Escolha onde a obra entra.'));
-  const pending = intakeWorks.filter(work => !settled(seriesMetadata.get(seriesId(work)))).length;
+  const partial = !complete ? 'Lendo ' + (selection.current?.title ?? 'a letra atual') + '…' :
+    !source.complete ? 'Lendo as páginas restantes de ' + source.title + '…' : '';
+  const blocker = !selection.current || !selection.target ? 'A reconstrução precisa do tópico atual e de um tópico [NEW] vazio para esta letra.' :
+    partial || backupIssue || (!plan.order.length ? 'Não há publicações para reconstruir.' :
+    plan.order.length > rebuildLimit ? 'A letra combinada passa de ' + rebuildLimit + ' publicações.' :
+    count > rebuildIntakeLimit ? 'O limite é de ' + rebuildIntakeLimit + ' arquivos de Requests por reconstrução.' :
+    checks.protectedGroups || posts.some(post => post.protected) ? 'Há publicações protegidas pelo Telegram.' : '');
+  say('rebuild-status', blocker || 'Letra organizada. A RHEA confere os destinos e abre a autorização.');
   const chips = [
     partial && 'Prévia parcial',
     plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras'),
-    checks.ambiguousGroups > 0 && checks.ambiguousGroups + ' a conferir',
-    checks.otherPosts > 0 && checks.otherPosts + ' capas e notas mantidas na ordem atual',
-    checks.unassigned > 0 && checks.unassigned + ' arquivos sem obra mantidos na ordem atual',
     checks.protectedGroups > 0 && checks.protectedGroups + ' com conteúdo protegido',
-    pending > 0 && pending + (pending === 1 ? ' ficha pendente' : ' fichas pendentes'),
   ].filter(Boolean).map(text => node('li', text));
   get('rebuild-summary').replaceChildren(...chips);
   get('rebuild-summary').hidden = false;
@@ -1209,7 +1105,7 @@ function renderRebuildPlan({ posts, complete }) {
     details.append(node('summary', [
       item.title, item.season === undefined ? '' : 'Temporada ' + item.season,
       item.posts.length ? item.posts.length + (item.posts.length === 1 ? ' arquivo' : ' arquivos') : 'Título da capa',
-      item.origin === 'current' ? selection.current.title : source.title,
+      item.origin === 'current' ? selection.current?.title : source.title,
     ].filter(Boolean).join(' · ')), episodes);
     row.append(details);
     if (item.origin === 'intake') {
@@ -1218,53 +1114,20 @@ function renderRebuildPlan({ posts, complete }) {
     }
     return row;
   }));
-  rebuildPosts = [...posts].sort((a, b) => a.id - b.id);
-  if (blocker && !insertion.reasons?.includes('same_title')) {
+  if (blocker) {
     publication.clear();
     return;
   }
-  if (intakeWorks.length === 1) {
-    const choices = letterInsertionOptions(rebuildPosts, plan.groups);
-    const byWork = document.createElement('optgroup');
-    byWork.label = 'Obra seguinte';
-    const byPost = document.createElement('optgroup');
-    byPost.label = 'Publicação seguinte';
-    for (const { id, work, label } of choices) {
-      (work ? byWork : byPost).append(new Option(work || label + ' · #' + id, String(id)));
-    }
-    get('rebuild-anchor').replaceChildren(new Option('Escolha a posição no tópico', ''),
-      new Option('No fim do tópico', 'end'), ...[byWork, byPost].filter(option => option.children.length));
-  }
-  if (insertion.state === 'review') {
-    publication.clear();
-    showPosition(undefined, 'review', insertion.reasons, 0, insertion.duplicates);
-    return;
-  }
-  if (intakeWorks.length === 1) {
-    const [slot] = insertion.slots;
-    const manual = selection.manualPosition;
-    if (manual?.ids === slot.ids.join(',') &&
-        (manual.beforeId === null || [...get('rebuild-anchor').options].some(option => option.value === String(manual.beforeId)))) {
-      get('rebuild-anchor').value = manual.beforeId === null ? 'end' : String(manual.beforeId);
-      const chosen = { beforeId: manual.beforeId, works: slot.works, ids: slot.ids };
-      showPosition([chosen], 'manual');
-      prepareReconstruction([chosen]);
-      return;
-    }
-    get('rebuild-anchor').value = slot.beforeId === null ? 'end' : String(slot.beforeId);
-  }
-  showPosition(insertion.slots, insertion.state, insertion.reasons, insertion.uncovered);
-  if (!blocker) prepareReconstruction(insertion.slots);
+  get('position').hidden = false;
+  get('position-reasons').textContent = [
+    checks.outOfLetter && 'As obras de outras letras serão copiadas depois das obras desta letra.',
+    checks.unclassified && 'Publicações sem associação serão copiadas ao final, em ordem de origem.',
+  ].filter(Boolean).join(' ');
+  if (!get('position-reasons').textContent) get('position').hidden = true;
+  prepareReconstruction(plan);
 }
 
-get('rebuild-adjust').addEventListener('click', () => {
-  const options = get('rebuild-insert');
-  options.hidden = !options.hidden;
-  get('rebuild-adjust').setAttribute('aria-expanded', String(!options.hidden));
-});
-
 function refreshRebuildPicks() {
-  rebuildSelection.manualPosition = undefined;
   updateRebuildCount();
   if (rebuildInventory) renderRebuildPlan(rebuildInventory);
   void lookupSelectedSeries();

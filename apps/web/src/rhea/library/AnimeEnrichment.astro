@@ -122,22 +122,11 @@
       <div><dt>Letra combinada</dt><dd id="enrich-limit-total"></dd></div>
     </dl>
     <section id="enrich-position" class="library-position" aria-labelledby="enrich-position-title" hidden>
-      <h4 id="enrich-position-title" tabindex="-1">Posição na letra</h4>
-      <p id="enrich-position-badge" class="library-badge"></p>
-      <ol id="enrich-rebuild-neighbors" class="library-position-map" aria-label="Ordem no ponto de inserção"></ol>
+      <h4 id="enrich-position-title">Organização da nova letra</h4>
       <p id="enrich-position-reasons"></p>
-      <div class="library-actions">
-        <button id="enrich-rebuild-adjust" class="editorial-action" type="button" aria-expanded="false" aria-controls="enrich-rebuild-insert" hidden>Mudar posição</button>
-      </div>
-      <div id="enrich-rebuild-insert" class="library-form" hidden>
-        <label>Onde entra a obra de Requests?
-          <select id="enrich-rebuild-anchor"><option value="">Escolha a posição no tópico</option></select>
-        </label>
-        <p>Escolha a obra ou a publicação que fica logo depois da nova obra.</p>
-      </div>
     </section>
     <details class="library-rebuild-order">
-      <summary>Ordem completa da nova letra</summary>
+      <summary>Agrupamento por obra</summary>
       <ol class="library-order" id="enrich-rebuild-items"></ol>
     </details>
   </section>
@@ -158,7 +147,11 @@
 <dialog id="enrich-publish-dialog" aria-labelledby="enrich-publish-title">
   <h3 id="enrich-publish-title">Aprovar cópia para os dois tópicos</h3>
   <p id="enrich-publish-targets"></p>
-  <ol id="enrich-publish-files" class="library-order"></ol>
+  <p id="enrich-publish-summary" hidden></p>
+  <details id="enrich-publish-details" open>
+    <summary>Ver ordem das publicações</summary>
+    <ol id="enrich-publish-files" class="library-order"></ol>
+  </details>
   <p>As cópias terão novos links. Os arquivos permanecerão no tópico de origem. Você tem cinco minutos para aprovar esta prévia.</p>
   <div class="library-actions">
     <form method="dialog"><button class="editorial-action" autofocus>Voltar</button></form>

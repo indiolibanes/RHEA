@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
-import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLimit, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const plan = { currentTopicId: 8, sourceTopicId: 1, replacementTopicId: 9, beforeId: null, letter: 'K', ids: [31, 32] };
 
@@ -26,4 +26,18 @@ test('exposes the backup configuration and scan budget issues without leaking de
   assert.equal(mirrorIssue({ side: 'source', code: 'backup_unconfigured' }), undefined);
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'scan_budget' }), { side: 'source', code: 'history_limit', detail: 'scan_budget' });
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'other' }), { side: 'source', code: 'history_limit' });
+});
+
+test('accepts a bounded full order and rejects duplicates, missing intake IDs and mixed insertion modes', () => {
+  const order = Array.from({ length: rebuildLimit }, (_, i) => 2_147_483_647 - i);
+  const body = { ...plan, ids: order.slice(0, rebuildIntakeLimit), order, backupTopicId: 18,
+    approval: 'a'.repeat(43), confirm: true };
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) <= rebuildRequestLimit);
+  assert.deepEqual(organizationInput('rebuildapprove', body), body);
+  for (const value of [
+    { ...plan, order: [31, 32, 32] }, { ...plan, order: [31] },
+    { ...plan, order: [31, 32], beforeId: 20 },
+    { ...plan, order: [31, 32], insertions: [{ beforeId: 20, ids: [31] }, { beforeId: null, ids: [32] }] },
+  ]) assert.equal(organizationInput('rebuildpreview', value), null);
+  assert.deepEqual(organizationInput('rebuildpreview', { ...plan, ids: [], order: [20] })?.order, [20]);
 });

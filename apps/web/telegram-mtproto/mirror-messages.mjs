@@ -123,6 +123,37 @@ export function mirrorUnits(posts) {
   return units.some(unit => unit[0].album !== null && unit.length < 2) ? null : units;
 }
 
+// Use the planned title order as a priority. An album is a single unit and each reply follows its parent.
+function rebuildTimeline(current, incoming, order) {
+  const posts = [...current, ...incoming];
+  const byId = new Map(posts.map(post => [post.id, post]));
+  if (order.length !== posts.length || byId.size !== posts.length || order.some(id => !byId.has(id))) {
+    throw new MirrorPreflightError('source', 'selection_changed');
+  }
+  const albums = new Map();
+  const units = new Map();
+  for (const post of posts) {
+    if (post.album !== null && !albums.has(post.album)) albums.set(post.album, []);
+    const unit = post.album === null ? [] : albums.get(post.album);
+    unit.push(post);
+    units.set(post.id, unit);
+  }
+  const visiting = new Set();
+  const done = new Set();
+  const timeline = [];
+  function append(unit) {
+    if (done.has(unit)) return;
+    if (!unit || visiting.has(unit)) throw new MirrorPreflightError('source', 'album_or_reply');
+    visiting.add(unit);
+    for (const post of unit) if (post.parent !== null) append(units.get(post.parent));
+    visiting.delete(unit);
+    done.add(unit);
+    timeline.push(...unit);
+  }
+  for (const id of order) append(units.get(id));
+  return timeline;
+}
+
 function inputPhoto({ id, accessHash, fileReference }) {
   return new Api.InputPhoto({ id, accessHash, fileReference });
 }
@@ -288,8 +319,9 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
           const floor = Math.min(...(rebuild ?? organization).ids);
           const stop = rows => rows.filter(item => item.id < floor).length > albumMargin;
           const { rows, count, complete } = await verifiedPages(page, topicId, { budget: rebuildIntakeScan, stop }, reject);
+          const ids = rebuild?.order ? [...rebuild.ids].sort((a, b) => a - b) : (rebuild ?? organization).ids;
           const snapshot = organizedSource({ className: 'messages.ChannelMessages', count: count ?? rows.length, messages: rows },
-            scope.channelId, topicId, (rebuild ?? organization).ids, reject, !complete || rows.length > forumPageSize);
+            scope.channelId, topicId, ids, reject, !complete || rows.length > forumPageSize);
           sourceRevision = snapshot.revision;
           return snapshot.posts;
         }
@@ -315,8 +347,9 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   async function readSource() {
     const current = await from.read();
     if (!rebuild) return current;
-    const incoming = await intake.read();
+    const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
+    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild.order);
     const byId = new Map(incoming.map(post => [post.id, post]));
     const timeline = [];
     let start = 0;

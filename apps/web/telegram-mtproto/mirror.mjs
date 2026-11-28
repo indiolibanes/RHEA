@@ -93,7 +93,7 @@ export function mirrorControl(config, now = Date.now) {
   const target = digest([destination.channelId, destination.topicId]);
   const scope = digest([config.actor, config.ownerId, source.channelId, source.topicId, target, ...(local ? [local.topicId] : []),
     ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
-    ...(rebuild?.insertions ? [rebuild.insertions] : [])]);
+    ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : [])]);
   const journal = join(dirname(config.file), rebuild ? 'letter-rebuild-pilot.jsonl' :
     ordered ? 'organization-pilot.jsonl' : 'mirror-' + target + '.jsonl');
   const archive = scope => join(dirname(journal), 'letter-rebuild-' + scope + '.jsonl');

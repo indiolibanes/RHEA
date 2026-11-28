@@ -160,14 +160,26 @@ def respond(route):
     elif operation == 'forumpage':
         route.fulfill(json=page_of(data['topicId'], data.get('cursor')))
     elif operation == 'rebuildpreview':
-        assert data['backupTopicId'] == 80, data
-        order = [post['id'] for post in letter_k]
-        for insertion in reversed(data['insertions']):
-            at = order.index(insertion['beforeId'])
-            order[at:at] = insertion['ids']
+        current = data['currentTopicId']
+        order = data['order']
+        assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        state['verified_order'] = order
+        targets = {'localDestination': 'Tópico [NEW]'} if data.get('backupTopicId') else {}
         route.fulfill(json={'state': 'mirror_preview', 'mirror': {
-            'approval': 'fixture', 'source': 'Letter K', 'localDestination': 'Letter K [NEW]',
-            'destination': 'Letra "K"', 'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
+            'approval': 'fixture', 'source': 'Origem', 'destination': 'Destino', **targets,
+            'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
+    elif operation in ('rebuildapprove', 'rebuildnext'):
+        assert state.get('execute') and data['order'] == state['verified_order']
+        if operation == 'rebuildapprove':
+            assert data['confirm'] and data['approval'] == 'fixture'
+        else:
+            assert any(call[0] == 'rebuildapprove' for call in calls)
+            if state.pop('copy_wait', False):
+                route.fulfill(status=429, json={'state': 'rate_limited', 'retryAfter': 7})
+                return
+        receipts = data['order'] if operation == 'rebuildnext' else []
+        route.fulfill(json={'state': 'mirror_done' if receipts else 'mirror_progress', 'mirror': {
+            'total': len(data['order']), 'copies': receipts, 'localCopies': receipts}})
     else:
         route.fulfill(status=404, json={'state': 'unexpected'})
 
@@ -177,7 +189,7 @@ def telegram(topic=None, operation='forumpage'):
 
 
 def copies():
-    return [call for call in calls if call[0].startswith('organize') or call[0].startswith('mirror')]
+    return [call for call in calls if call[0].startswith('organize') or call[0].startswith('mirror') or call[0] in ('rebuildapprove', 'rebuildnext')]
 
 
 def no_overflow(page, label):
@@ -247,7 +259,7 @@ def scenario_letter_k(playwright, viewport, mobile, label):
     start = open_requests(page)
     expect(page.locator('#enrich-rebuild-provider')).to_have_value('mal')
     page.locator('#enrich-provider').select_option('anilist')
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-rebuild')).to_be_visible()
     expect(page.locator('#enrich-current-inventory')).to_have_text('A leitura de Letter K está em pausa.')
     expect(countdown(page)).to_have_text('Retomada automática em 00:12')
@@ -305,43 +317,43 @@ def scenario_letter_k(playwright, viewport, mobile, label):
 
     expect(page.locator('#enrich-limit-total')).to_contain_text('243 de 480 publicações · 206 na letra atual')
     expect(page.locator('#enrich-limit-intake')).to_contain_text('37 de 60 arquivos')
-    expect(page.locator('#enrich-position-badge')).to_have_text('Posições automáticas · ordem alfabética')
-    rows = page.locator('#enrich-rebuild-neighbors li')
-    expect(rows).to_have_count(2)
-    expect(rows.nth(0)).to_contain_text('Kanade Sky → depois de Kamome Bay, antes de Kenzan Story')
-    expect(rows.nth(1)).to_contain_text('Kotone Field → depois de Kiseki Road, antes de Koyomi Days')
-    expect(page.locator('#enrich-rebuild-status')).to_contain_text('Prévia completa')
-    expect(page.locator('#enrich-publish-review')).to_be_visible()
+    dialog = page.locator('#enrich-publish-dialog')
+    expect(dialog).to_be_visible()
+    expect(page.locator('#enrich-publish-summary')).to_have_text('243 publicações em cada destino.')
+    expect(page.locator('#enrich-publish-details')).not_to_have_attribute('open', '')
+    assert state['verified_order'].index(1001) < state['verified_order'].index(2079)
+    assert copies() == [], ('only preflight before authorization', calls)
+    snap(page, f'{label}-3-preview-ready')
+    close_approval(page)
     page.locator('.library-rebuild-order > summary').click()
     expect(page.locator('#enrich-rebuild-items')).to_contain_text('Kanade Sky · Série · 2021 · 23 episódios')
     expect(page.locator('#enrich-rebuild-items')).to_contain_text('Kotone Field 2nd Season · Série · 2022 · 14 episódios')
-    snap(page, f'{label}-3-preview-ready')
-
-    # Unchecking and checking a series reuses the pages: no Telegram call, and the confirmed ficha stays.
-    reads = len(telegram())
-    box = page.locator('[data-series] input[type="checkbox"]').nth(1)
-    box.focus()
-    page.keyboard.press('Space')
-    expect(box).to_be_focused()
-    expect(box).not_to_be_checked()
-    expect(page.locator('#enrich-limit-total')).to_contain_text('229 de 480')
-    page.locator('#enrich-rebuild-adjust').click()
-    page.locator('#enrich-rebuild-anchor').select_option('end')
-    page.evaluate("() => document.querySelector('[data-rhea-telegram-library]').dispatchEvent(new Event('rhea:forum-inventory-change'))")
-    expect(page.locator('#enrich-position-badge')).to_have_text('Posição escolhida por você')
-    expect(page.locator('#enrich-rebuild-anchor')).to_have_value('end')
-    box.focus()
-    page.keyboard.press('Space')
-    expect(page.locator('#enrich-limit-total')).to_contain_text('243 de 480')
-    expect(page.locator('#enrich-rebuild-options')).to_contain_text('confirmada por você')
-    # A refreshed Requests inventory keeps the letter, the backup and the fichas.
-    page.evaluate("() => document.querySelector('[data-rhea-telegram-library]').dispatchEvent(new Event('rhea:forum-inventory-change'))")
-    expect(page.locator('#enrich-rebuild-items')).to_contain_text('2nd Season')
-    expect(page.locator('#enrich-publish-review')).to_be_visible()
-    page.clock.run_for(120_000)
-    assert len(telegram()) == reads, calls
-    assert copies() == [], ('preview never copies', calls)
+    assert page.locator('#enrich-rebuild-anchor').count() == 0
     no_overflow(page, label)
+    assert not errors, errors
+    browser.close()
+
+
+def close_approval(page):
+    dialog = page.locator('#enrich-publish-dialog')
+    dialog.get_by_role('button', name='Voltar').click()
+    expect(dialog).to_be_hidden()
+
+
+def scenario_execute(playwright):
+    fresh_state(execute=True, copy_wait=True)
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    approve = page.get_by_role('button', name='Autorizar e executar')
+    expect(approve).to_be_visible()
+    assert copies() == [], calls
+    approve.click()
+    expect(page.locator('#enrich-publish-status')).to_contain_text('retomada automaticamente')
+    assert [call[0] for call in copies()] == ['rebuildapprove', 'rebuildnext'], calls
+    page.clock.run_for(7_000)
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída')
+    assert [call[0] for call in copies()] == ['rebuildapprove', 'rebuildnext', 'rebuildnext'], calls
     assert not errors, errors
     browser.close()
 
@@ -351,9 +363,9 @@ def scenario_context(playwright):
     fresh_state(hold={('forumpage', 30, None)})
     browser, page, errors = launch(playwright)
     open_requests(page)
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-current-inventory')).to_contain_text('Lendo Letter K')
-    page.get_by_role('button', name='Revisar letra T').click()
+    page.get_by_role('button', name='Organizar letra T').click()
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
     route, _ = held.pop()
     try:
@@ -363,21 +375,23 @@ def scenario_context(playwright):
     expect(page.locator('#enrich-current-inventory')).to_have_text('Letter T · 2 publicações lidas.')
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T')
     assert 'Letter K' not in page.locator('#enrich-rebuild').inner_text()
+    close_approval(page)
 
     # A wait on T, then a switch to K: the T resume is cancelled, K waits for the same shared deadline.
     fresh_state(waits={('forumpage', 9, None): 6})
-    page.get_by_role('button', name='Revisar letra T').click()
+    page.get_by_role('button', name='Organizar letra T').click()
     expect(countdown(page)).to_contain_text('00:06')
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-rebuild-wait-status')).to_contain_text('espera: Letter K e backup.')
     expect(countdown(page)).to_contain_text('00:06')
     page.clock.run_for(7_000)
     expect(page.locator('#enrich-current-inventory')).to_have_text('Letter K · 206 publicações lidas.')
     assert telegram(9) == [('forumpage', 9, None)], calls
+    close_approval(page)
 
     # No deadline given: no invented seconds, no loop, a contextual retry.
     fresh_state(waits={('forumpage', 9, None): 0})
-    page.get_by_role('button', name='Revisar letra T').click()
+    page.get_by_role('button', name='Organizar letra T').click()
     expect(page.locator('#enrich-current-inventory')).to_contain_text('sem informar o prazo')
     expect(page.locator('#enrich-rebuild-review')).to_have_text('Tentar leitura novamente')
     page.clock.run_for(60_000)
@@ -385,9 +399,11 @@ def scenario_context(playwright):
     page.locator('#enrich-rebuild-review').click()
     expect(page.locator('#enrich-current-inventory')).to_have_text('Letter T · 2 publicações lidas.')
 
+    close_approval(page)
+
     # Expired permission: an explanation and the same retry, never a loop.
     fresh_state(fail={('forumpage', 30, None): (401, 'access_required')})
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-current-inventory')).to_contain_text('Sua sessão expirou')
     expect(page.locator('#enrich-rebuild-review')).to_be_visible()
     page.clock.run_for(60_000)
@@ -395,7 +411,7 @@ def scenario_context(playwright):
 
     # Leaving the tab during a wait cancels the resumption.
     fresh_state(waits={('forumpage', 9, None): 5})
-    page.get_by_role('button', name='Revisar letra T').click()
+    page.get_by_role('button', name='Organizar letra T').click()
     expect(countdown(page)).to_contain_text('00:05')
     page.evaluate("() => document.querySelector('[data-rhea-telegram-library]').dispatchEvent(new Event('rhea:telegram-hide'))")
     page.clock.run_for(10_000)
@@ -409,7 +425,7 @@ def scenario_backup_closed(playwright):
     fresh_state(backup_closed=True)
     browser, page, errors = launch(playwright)
     open_requests(page)
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('está fechado')
     expect(page.locator('#enrich-backup-include')).to_be_checked()
     expect(page.locator('#enrich-backup-retry')).to_be_visible()
@@ -419,6 +435,7 @@ def scenario_backup_closed(playwright):
     page.locator('#enrich-backup-retry').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado')
     expect(page.locator('#enrich-publish-review')).to_be_visible()
+    close_approval(page)
     # Unchecking the backup is the operator's choice and changes the plan.
     page.locator('#enrich-backup-include').uncheck()
     expect(page.locator('#enrich-backup-status')).to_contain_text('foi desmarcada')
@@ -443,11 +460,10 @@ def scenario_metadata_queue(playwright):
     expect(page.locator('#forum-reference-status')).to_contain_text('1 nome de referência carregado')
     upload.set_input_files({'name': 'invalid.md', 'mimeType': 'text/markdown', 'buffer': b'# Empty'})
     expect(page.locator('#forum-reference-status')).to_contain_text('A referência anterior continua em uso.')
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-rebuild-requests')).to_contain_text('Requests lido por completo')
     expect(page.locator('#enrich-backup-status')).to_contain_text('Backup encontrado')
     expect(page.locator('#enrich-rebuild-options')).to_contain_text('Consultando MyAnimeList')
-    page.locator('#enrich-publish-review').click()
     dialog = page.locator('#enrich-publish-dialog')
     expect(dialog).to_be_visible()
     route, key = held.pop()
@@ -472,12 +488,13 @@ def scenario_backup_unconfigured(playwright):
     fresh_state(fail={('forumtopics', 'backup', None): (503, 'forum_disabled')})
     browser, page, errors = launch(playwright)
     open_requests(page)
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ser autorizado')
     expect(page.locator('#enrich-backup-include')).to_be_checked()
     expect(page.locator('#enrich-publish')).to_be_hidden()
     page.locator('#enrich-backup-include').uncheck()
     expect(page.locator('#enrich-publish-review')).to_be_visible()
+    close_approval(page)
     page.locator('#enrich-backup-include').check()
     expect(page.locator('#enrich-publish')).to_be_hidden()
     page.locator('#enrich-backup-retry').click()
@@ -493,7 +510,7 @@ def scenario_baseline(playwright):
     fresh_state(waits={('forumpage', 30, None): 12})
     browser, page, errors = launch(playwright)
     open_requests(page)
-    page.get_by_role('button', name='Revisar letra K').click()
+    page.get_by_role('button', name=re.compile('Revisar letra K|Organizar letra K')).click()
     expect(page.locator('#enrich-current-inventory')).to_contain_text('12 s')
     snap(page, 'before-1-wait-12')
     snap_element(page, '#enrich-rebuild', 'before-rebuild-wait-section')
@@ -512,6 +529,7 @@ with sync_playwright() as playwright:
     else:
         scenario_letter_k(playwright, {'width': 390, 'height': 844}, True, 'mobile')
         scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
+        scenario_execute(playwright)
         scenario_context(playwright)
         scenario_backup_closed(playwright)
         scenario_metadata_queue(playwright)
