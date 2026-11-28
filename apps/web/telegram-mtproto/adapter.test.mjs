@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, glob, mkdir, mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Api } from 'teleproto';
 import { mtprotoPage } from '../functions/api/rhea/telegram-mtproto.js';
 import { catalogSnapshot } from '../src/rhea/library/live-catalog.mjs';
@@ -13,6 +14,30 @@ import { readInventory } from './inventory.mjs';
 import { configuration } from './server.mjs';
 import { sessionStore } from './session-store.mjs';
 import { telegramClient } from './telegram.mjs';
+
+for (const dockerfile of ['Dockerfile', 'Dockerfile.railway']) {
+  test(dockerfile + ' includes the reader’s runtime imports', async () => {
+    const context = fileURLToPath(new URL('../', import.meta.url));
+    const root = await mkdtemp(join(tmpdir(), 'rhea-reader-image-'));
+    try {
+      const manifest = await readFile(new URL('./deploy/' + dockerfile, import.meta.url), 'utf8');
+      for (const line of manifest.split('\n').filter(value => value.startsWith('COPY '))) {
+        const sources = line.trim().split(/\s+/).slice(1);
+        const destination = join(root, sources.pop());
+        await mkdir(destination, { recursive: true });
+        for (const pattern of sources) {
+          for await (const file of glob(pattern, { cwd: context })) {
+            await copyFile(join(context, file), join(destination, basename(file)));
+          }
+        }
+      }
+      await symlink(fileURLToPath(new URL('./node_modules', import.meta.url)), join(root, 'telegram-mtproto/node_modules'), 'dir');
+      await import(pathToFileURL(join(root, 'telegram-mtproto/server.mjs')));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 const testConfig = { actor: 'test-actor', key: 'a'.repeat(43), ownerId: '100001',
   channelId: '9876543210', inviteHash: 'fixture-invite-abc', apiId: 12345,
