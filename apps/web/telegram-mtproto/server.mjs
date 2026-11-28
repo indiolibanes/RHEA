@@ -72,6 +72,8 @@ export function configuration(env) {
     ownerId: env.RHEA_TELEGRAM_OWNER_ID, phone: env.RHEA_TELEGRAM_PHONE, inviteHash, actor: env.RHEA_TELEGRAM_ACCESS_SUB,
     key: env.RHEA_TELEGRAM_MTPROTO_KEY, encryptionKey: Buffer.from(env.RHEA_TELEGRAM_SESSION_KEY, 'base64url'),
     file: env.RHEA_TELEGRAM_SESSION_FILE, port, bindHost, mirror, invalidMirror, backupForum,
+    // Reuse one authorized connection for a minute and the resolved groups for 15 minutes (see telegram.mjs).
+    keepAliveMs: 60_000, peerCacheMs: 15 * 60_000,
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     rebuildEnabled: Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,

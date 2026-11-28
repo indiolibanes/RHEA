@@ -296,7 +296,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
 
     # Explicit run: the two destinations report separately and the pause stops the loop.
     page.locator('#enrich-publish-run').click()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída.')
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída e conferida')
     expect(page.locator('#enrich-progress-local-text')).to_have_text('2 de 2 verificadas · concluído')
     expect(page.locator('#enrich-progress-backup-text')).to_have_text('2 de 2 verificadas · concluído')
     snap(page, f'{name}-6-done')
@@ -380,7 +380,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         page.get_by_role('button', name='Autorizar e executar').click()
         expect(page.locator('#enrich-publish-wait')).to_be_visible()
         expect(page.locator('#enrich-publish-run')).to_be_hidden()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('Backup: 5 de 5 verificadas', timeout=10000)
+        expect(page.locator('#enrich-publish-status')).to_contain_text('Backup 5/5', timeout=10000)
         assert calls.count('rebuildnext') == 2
         expect(page.locator('#enrich-progress-local-text')).to_have_text('5 de 5 verificadas · concluído')
         expect(page.locator('#enrich-progress-backup-text')).to_have_text('5 de 5 verificadas · concluído')

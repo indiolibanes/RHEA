@@ -75,6 +75,8 @@ export function organizationPublication(get, endpoint) {
   }
 
   function clear() {
+    queueRequest?.abort();
+    queueRequest = undefined;
     active?.abort();
     active = selection = approval = reconstructionIds = undefined;
     rebuild = false;
@@ -100,12 +102,17 @@ export function organizationPublication(get, endpoint) {
     const copying = action === 'next' || action === 'status';
     if (isAutomaticRebuild()) {
       review.hidden = run.hidden = pause.hidden = true;
-      status.textContent = 'O Telegram pediu uma pausa. A RHEA retoma automaticamente.';
+      // Only promise what the reader will do: a queued copy continues on the server, anything else in this tab.
+      status.textContent = copying && queued ?
+        'O Telegram pediu uma pausa. A RHEA retoma a cópia sozinha, a partir do último ponto conferido. Você pode fechar esta aba.' :
+        copying ? 'O Telegram pediu uma pausa. A cópia continua nesta aba ao fim da espera.' :
+        'O Telegram pediu uma pausa na conferência da letra ' + selection.letter +
+          '. Ao fim da espera, a RHEA confere os destinos e pede sua autorização.';
       if (copying && lastProgress) renderProgress(lastProgress, 'paused');
       const tick = () => {
         const seconds = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
         wait.hidden = !seconds;
-        wait.textContent = seconds ? 'Retomada em ' + formatWait(seconds) : '';
+        wait.textContent = seconds ? (copying ? 'A cópia continua em ' : 'A conferência continua em ') + formatWait(seconds) : '';
         if (!seconds && !active) {
           clearInterval(retryTimer);
           void handle(action, true);
@@ -183,10 +190,35 @@ export function organizationPublication(get, endpoint) {
     else if (isAutomaticRebuild()) void handle('preview', true);
   }
 
+  // A clean browser (no saved copy) asks the reader which approved reconstruction it is running.
+  let queueRequest;
+  async function restoreFromServer() {
+    if (selection || queueRequest) return;
+    const request = new AbortController();
+    queueRequest = request;
+    try {
+      const response = await fetch(endpoint + '?op=rebuildqueue', { credentials: 'same-origin', redirect: 'error',
+        cache: 'no-store', signal: request.signal });
+      const result = await response.json();
+      const plan = result.state === 'rebuild_queue' ? organizationInput('rebuildstatus', result.selection) : null;
+      if (request.signal.aborted || selection || !plan?.order) return;
+      configure(plan, plan.order);
+      container.closest('details').open = true;
+      queued = approved = resumeAfterWait = true;
+      review.hidden = true;
+      status.textContent = 'Letra ' + plan.letter + ' · consultando a cópia autorizada no servidor…';
+      void handle('status', true);
+    } catch { /* Without the reader the letter flow still starts normally. */ }
+    finally { if (queueRequest === request) queueRequest = undefined; }
+  }
+
   function restore() {
     if (selection) return;
     const saved = savedCopy();
-    if (!saved) return;
+    if (!saved) {
+      void restoreFromServer();
+      return;
+    }
     configure(saved.selection);
     retryUntil = Math.max(retryUntil, saved.retryAt);
     review.hidden = true;
@@ -267,9 +299,10 @@ export function organizationPublication(get, endpoint) {
       }
       lastProgress = details;
       const { local, backup } = renderProgress(details, result.state === 'mirror_done' ? 'done' : paused ? 'paused' : 'running');
-      const counts = (rebuild ? 'Tópico [NEW]: ' : 'Mesmo grupo: ') + local + ' de ' + details.total +
-        ' verificadas.' + (hasBackup() ? ' Backup: ' + backup + ' de ' + details.total + ' verificadas.' : '');
-      status.textContent = result.state === 'mirror_done' ? 'Cópia concluída. ' + counts : counts;
+      const counts = (rebuild ? '[NEW] ' : 'Mesmo grupo ') + local + '/' + details.total +
+        (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
+      status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
+        queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
       return;
     }
     const messages = {
@@ -370,6 +403,8 @@ export function organizationPublication(get, endpoint) {
           status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
           dialog.showModal();
         } else {
+          // The reader says whether it now owns the copy; the first progress line must already say so.
+          if (isAutomaticRebuild() && action === 'approve' && result.queued === true) queued = true;
           display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();

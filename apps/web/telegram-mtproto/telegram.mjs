@@ -27,34 +27,92 @@ async function stageHistory(history, limit) {
   return { head: result.messages[0]?.id ?? 0, pts: result.pts, posts };
 }
 
+// Errors that mean a cached peer or session can no longer be trusted.
+const peerErrors = new Set(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED',
+  'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN', 'USER_BANNED_IN_CHANNEL']);
+const sessionErrors = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED']);
+const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages']);
+
+// With keepAliveMs, one authorized connection serves consecutive operations instead of reconnecting for each
+// request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
+// hard) are reused for peerCacheMs. Every later RPC on a cached peer still fails closed if access is lost, and
+// that failure drops the cache. Both default to 0: one connection and fresh checks per operation.
 export function telegramClient(config, makeClient = (session, options) =>
   new TelegramClient(session, config.apiId, config.apiHash, options)) {
-  return async function withClient(saved, operation) {
+  const keepAliveMs = config.keepAliveMs ?? 0;
+  const peerCacheMs = config.peerCacheMs ?? 0;
+  let pool;
+
+  function close(entry) {
+    if (!entry) return;
+    clearTimeout(entry.idle);
+    if (pool === entry) pool = undefined;
+    void entry.client.destroy().catch(() => {});
+  }
+
+  async function open(saved) {
+    if (pool && pool.saved === saved && !pool.broken) {
+      clearTimeout(pool.idle);
+      return pool;
+    }
+    close(pool);
     const session = new StringSession(saved);
     const client = makeClient(session, {
       baseLogger: new Logger(LogLevel.NONE), connectionRetries: 1, requestRetries: 1,
       autoReconnect: false, catchUp: false, floodSleepThreshold: 0, timeout: 8,
       deviceModel: 'RHEA Telegram Sandbox',
     });
-    let timer;
-    try {
-      const task = (async () => {
-        await client.connect();
-        // The adapter has no subscriptions. Prevent the client from repairing or polling account-wide updates.
-        client.updateManager.stop();
-        const invoke = (query, options) => client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, options);
-        const isOwner = async () => {
-          const [me] = await invoke(new Api.users.GetUsers({ id: [new Api.InputUserSelf()] }));
-          return me && !me.bot && me.id?.toString() === config.ownerId;
-        };
-        const privateChat = async ({ inviteHash, channelId }) => {
-          const invite = await invoke(new Api.messages.CheckChatInvite({ hash: inviteHash }));
-          const channel = invite.chat;
-          if (invite.className !== 'ChatInviteAlready' || channel?.className !== 'Channel' ||
-              channel.id?.toString() !== channelId || channel.left ||
-              channel.username || channel.usernames?.some(item => item.active) || !channel.accessHash) return null;
-          return channel;
-        };
+    const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0 };
+    await client.connect();
+    // The adapter has no subscriptions. Prevent the client from repairing or polling account-wide updates.
+    client.updateManager.stop();
+    entry.api = api(entry);
+    // Enrollment (no saved session) always gets its own short-lived connection.
+    if (keepAliveMs > 0 && saved) pool = entry;
+    return entry;
+  }
+
+  function api(entry) {
+    const { client, session } = entry;
+    const invoke = async (query, options) => {
+      entry.rpc++;
+      try {
+        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, options);
+      } catch (error) {
+        const code = error?.errorMessage;
+        if (peerErrors.has(code)) entry.chats.clear();
+        if (sessionErrors.has(code)) { entry.broken = true; entry.owner = undefined; }
+        // Writes and reads are throttled separately by Telegram; the caller keeps the scope of the wait.
+        if (error && typeof error === 'object') error.rheaScope = writeMethods.has(query.className) ? 'write' : 'read';
+        throw error;
+      }
+    };
+    const fresh = at => peerCacheMs > 0 && Date.now() - at < peerCacheMs;
+    const isOwner = async () => {
+      if (entry.owner && fresh(entry.owner.at)) return entry.owner.value;
+      const [me] = await invoke(new Api.users.GetUsers({ id: [new Api.InputUserSelf()] }));
+      const value = Boolean(me && !me.bot && me.id?.toString() === config.ownerId);
+      entry.owner = { value, at: Date.now() };
+      return value;
+    };
+    const privateChat = async ({ inviteHash, channelId }) => {
+      const cached = entry.chats.get(inviteHash);
+      if (cached && fresh(cached.at) && cached.channel.id?.toString() === channelId) return cached.channel;
+      const invite = await invoke(new Api.messages.CheckChatInvite({ hash: inviteHash }));
+      const channel = invite.chat;
+      if (invite.className !== 'ChatInviteAlready' || channel?.className !== 'Channel' ||
+          channel.id?.toString() !== channelId || channel.left ||
+          channel.username || channel.usernames?.some(item => item.active) || !channel.accessHash) {
+        entry.chats.delete(inviteHash);
+        return null;
+      }
+      entry.chats.set(inviteHash, { channel, at: Date.now() });
+      return channel;
+    };
+    return build({ client, session, invoke, isOwner, privateChat });
+  }
+
+  function build({ client, session, invoke, isOwner, privateChat }) {
         const privateChannel = async scope => {
           const channel = await privateChat(scope);
           return channel?.broadcast === true && !channel.megagroup ? channel : null;
@@ -63,7 +121,7 @@ export function telegramClient(config, makeClient = (session, options) =>
         const historyFor = peer => (offsetId, limit) => invoke(new Api.messages.GetHistory({
           peer, offsetId, limit, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0,
         }));
-        return operation({
+        return {
           save: () => session.save(),
           sendCode: () => invoke(new Api.auth.SendCode({
             phoneNumber: config.phone, apiId: config.apiId, apiHash: config.apiHash, settings: new Api.CodeSettings({}),
@@ -152,14 +210,36 @@ export function telegramClient(config, makeClient = (session, options) =>
               },
             };
           },
-        });
+        };
+  }
+
+  // One operation at a time (the control serializes them). The deadline bounds the whole operation; a background
+  // batch may ask for a longer one. A timed-out or failed connection is never reused.
+  return async function withClient(saved, operation, { deadline = 22_000 } = {}) {
+    let timer;
+    let entry;
+    // Only a Telegram RPC error (it carries errorMessage) leaves the connection usable.
+    let reusable = true;
+    try {
+      const task = (async () => {
+        entry = await open(saved);
+        return operation(entry.api);
       })();
       return await Promise.race([task, new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Provider deadline exceeded.')), 22_000);
+        timer = setTimeout(() => reject(new Error('Provider deadline exceeded.')), deadline);
       })]);
+    } catch (error) {
+      reusable = typeof error?.errorMessage === 'string';
+      throw error;
     } finally {
       clearTimeout(timer);
-      await client.destroy().catch(() => {});
+      if (entry) {
+        if (pool !== entry || entry.broken || !reusable) close(entry);
+        else {
+          entry.idle = setTimeout(() => close(entry), keepAliveMs);
+          entry.idle.unref?.();
+        }
+      }
     }
   };
 }
