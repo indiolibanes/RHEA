@@ -49,7 +49,10 @@ export function planLetterRebuild({ letter, currentPosts, intakeGroup, intakeTit
     compareWork(a, b) || startId(a) - startId(b));
   for (const group of groups) {
     // Keep documents without a reliable episode number in their original block order.
-    group.posts = group.missingEpisode || group.duplicate ? [...group.posts].sort((a, b) => a.id - b.id) : sortAnimeEpisodes(group.posts);
+    // Pieces of one compressed film follow their part numbers.
+    const parts = group.posts.length > 1 && group.posts.every(post => post.episode === undefined && Number.isFinite(post.part));
+    group.posts = parts ? [...group.posts].sort((a, b) => a.part - b.part || a.id - b.id) :
+      group.missingEpisode || group.duplicate ? [...group.posts].sort((a, b) => a.id - b.id) : sortAnimeEpisodes(group.posts);
   }
   const grouped = groups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]);
   const classified = new Set(grouped);

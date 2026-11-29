@@ -171,12 +171,13 @@ start.addEventListener('click', async () => {
         search: title => api('search', { title }),
         work: id => api('work', { id: String(id) }),
         lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, task.signal, 'mal'),
+        reference: selection.reference,
         onProgress: ({ index, total }) => { status.textContent = 'InfoAnime · ' + (index + 1) + '/' + total + ' obras conferidas…'; },
       }).catch(() => undefined);
       if (!isCurrent(task)) return;
       for (const [key, item] of checked?.results ?? []) {
         if (item.state === 'confirmed') confirmed += 1;
-        if (item.state !== 'filled') continue;
+        if (!item.candidate) continue;
         result.imported.set(key, item.candidate);
         result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
       }

@@ -1,5 +1,23 @@
 const extension = /\.(?:mkv|mp4|webm|avi|ass|srt|m4v|mov|ts)$/i;
-const keyFor = value => value.normalize('NFC').replace(extension, '');
+
+// Films above Telegram's 4 GB limit travel compressed and split: "….7z.001", "….part2.rar", "….zip", "….mkv.003".
+// The release name is the same for every part; the part number orders them.
+const archiveSuffixes = [
+  [/\.part0*(\d{1,3})\.rar$/iu, match => Number(match[1])],
+  [/\.(?:7z|zip|rar|mkv|mp4)\.0*(\d{1,3})$/iu, match => Number(match[1])],
+  [/\.z0*(\d{1,2})$/iu, match => Number(match[1])],
+  [/\.r0*(\d{1,2})$/iu, match => Number(match[1]) + 2],
+  [/\.(?:7z|zip|rar)$/iu, () => undefined],
+];
+export function archivePart(filename) {
+  const value = String(filename ?? '');
+  for (const [pattern, part] of archiveSuffixes) {
+    const match = pattern.exec(value);
+    if (match) return { base: value.slice(0, match.index), suffix: match[0], part: part(match), archive: true };
+  }
+  return { base: value, suffix: '', archive: false };
+}
+const keyFor = value => archivePart(value.normalize('NFC')).base.replace(extension, '');
 const tags = value => [...new Set([...value.matchAll(/\[([a-f0-9]{8})\]/gi)].map(match => match[1].toUpperCase()))];
 const tokenCrc = /(?:^|[^\p{L}\p{N}])([a-f0-9]{8})(?=$|[^\p{L}\p{N}])/giu;
 const releaseHead = name => transportKey(name.replace(/^(\[[^\[\]]+\])?([^\[]+).*$/u, '$1$2'));
@@ -9,6 +27,9 @@ const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*\[[^\[\]]+\]$/u;
 const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
 const collectionHeading = /^(?:animes?|missing|(?:(?:letter|letra)\s+)?[a-z])$/iu;
+// "## Movies" lists films one per line, inside folders such as "### Standalone" or "### Studio Ghibli"; a deeper
+// heading ("#### Byousoku 5 Centimeter") is one work with several files.
+const movieCollection = /^(?:movies?|films?|filmes?|longas?(?:[ -]metragens?)?)$/iu;
 const editionWords = /\b(?:movies?|films?|filmes?|ovas?|oads?|onas?|specials?|especial|especiais|extras?|spin[ -]?off|gekijouban)\b/iu;
 
 // "2nd Season — Kaguya-sama wa Kokurasetai?: …", "OVA 1: Kako-hen", "Biyori (Especial)", "Movie": the season,
@@ -77,6 +98,27 @@ export function stripFansubPrefix(filename, reference) {
   return known !== filename ? known : stripUnknownFansub(filename);
 }
 
+// The film's own title from its release name: "[Hacchi Fansub]_Kokoro ga Sakebitagatterunda. [BD 1080p]…" →
+// "Kokoro ga Sakebitagatterunda"; "Hunter x Hunter - O Filme - Phantom Rouge v2" → "Hunter x Hunter - Phantom Rouge".
+export function movieTitle(name) {
+  let text = keyFor(String(name ?? '')).normalize('NFKC').replace(/^(?:\[[^\[\]]*\][ ._-]*)+/u, '').replace(/_/gu, ' ');
+  text = text.replace(/\s*[\[(].*$/u, '');
+  text = text.replace(/\s+[-–]\s+(?:o\s+)?(?:filme|movie|film)(?:\s+\d{1,2})?(?=\s+[-–]\s|$)/giu, '')
+    .replace(/\s+(?:v\d|softsub|legendado|fim)$/iu, '').replace(/[\s.,:;–-]+$/u, '').replace(/\s{2,}/gu, ' ').trim();
+  return text.length >= 2 && text.length <= 120 && /\p{L}/u.test(text) ? text : undefined;
+}
+
+// The fansub of a release: its leading tag ("[Boteco] …") or, when Telegram removed the brackets, the prefix the
+// reference or the generic rule recognises ("ottofansub_Koori_…").
+export function releaseFansub(name, reference) {
+  const value = String(name ?? '').normalize('NFKC');
+  const tag = /^\[([^\[\]]{1,80})\]/u.exec(value)?.[1]?.replace(/^#/u, '').replace(/_/gu, ' ').trim();
+  if (tag) return /^(?:\d{4}|filme|movie)$/iu.test(tag) ? undefined : tag;
+  const stripped = stripFansubPrefix(value, reference);
+  if (stripped === value) return undefined;
+  return value.slice(0, value.length - stripped.length).replace(/[ ._-]+$/u, '').replace(/_/gu, ' ').trim() || undefined;
+}
+
 export function filenameReference(markdown) {
   const byName = new Map();
   const byRelease = new Map();
@@ -92,6 +134,10 @@ export function filenameReference(markdown) {
   let alternate;
   let seriesLevel = 0;
   let count = 0;
+  let films = false;
+  let folder = '';
+  // The first spelling of a film names it for every later release of the same film ("Virgin Punk꞉ …").
+  const filmNames = new Map();
   for (const line of markdown.split(/\r?\n/)) {
     const heading = /^(#{1,6})[ \t]+(.+?)\s*$/.exec(line);
     if (heading) {
@@ -99,14 +145,30 @@ export function filenameReference(markdown) {
       const title = heading[2];
       const ordinal = seasonHeading.exec(title);
       if (level === 1) {
-        parent = series = section = '';
+        parent = series = section = folder = '';
         seriesLevel = 0;
+        films = false;
+        season = edition = alternate = undefined;
+      } else if (level === 2 && movieCollection.test(title)) {
+        parent = series = section = folder = '';
+        seriesLevel = 0;
+        films = true;
+        season = edition = alternate = undefined;
+      } else if (films && level === 3) {
+        folder = title;
+        series = section = '';
+        season = edition = alternate = undefined;
+      } else if (films && level === 4) {
+        series = section = title;
+        seriesLevel = 4;
         season = edition = alternate = undefined;
       } else if (level === 2 && parent && ordinal) {
         // "## Work" followed by "## 2nd Season": the season belongs to the last work.
         series = parent;
         ({ section, season, edition, alternate } = sectionOf(title));
       } else if (level === 2) {
+        films = false;
+        folder = '';
         parent = collectionHeading.test(title) ? '' : title;
         series = parent;
         seriesLevel = parent ? 2 : 0;
@@ -133,8 +195,12 @@ export function filenameReference(markdown) {
     const name = /^\s*(?:[-*]\s+)?`([^`]+)`\s*$/.exec(line)?.[1] ??
       (series && (fileLine.test(bare) || extension.test(bare)) && !/\]\(|https?:\/\//iu.test(bare) ? bare : undefined);
     if (!name || name.length > 512 || /[\x00-\x1f]/.test(name)) continue;
-    const entry = { name, series, section, ...(season !== undefined && { season }), ...(edition && { edition }),
-      ...(alternate && { title: alternate }) };
+    const film = films && !series ? movieTitle(name) : undefined;
+    if (film && !filmNames.has(compactKey(film))) filmNames.set(compactKey(film), film);
+    const entry = film ? { name, series: filmNames.get(compactKey(film)), section: folder, edition: 'Movie', film: true,
+      title: filmNames.get(compactKey(film)) } :
+      { name, series, section, ...(season !== undefined && { season }), ...(edition && { edition }),
+        ...(alternate && { title: alternate }) };
     count++;
     const key = keyFor(name);
     const identity = JSON.stringify([name, series, section]);
@@ -195,7 +261,10 @@ export function filenameReference(markdown) {
 
 export function canonicalReleaseName(filename, referenceMatch) {
   if (referenceMatch?.reason !== 'exact' || !referenceMatch.series) return undefined;
-  return referenceMatch.name + (extension.test(referenceMatch.name) ? '' : filename.match(extension)?.[0] ?? '');
+  // Keep the transport ending of the file: ".mkv", or the archive part (".7z.001", ".part2.rar").
+  const { base, suffix } = archivePart(filename);
+  const ending = (base.match(extension)?.[0] ?? '') + suffix;
+  return keyFor(referenceMatch.name) + ending;
 }
 
 export function forumDocumentTotals(posts) {

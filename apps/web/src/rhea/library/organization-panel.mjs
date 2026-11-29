@@ -344,6 +344,12 @@ export function organizationPublication(get, endpoint) {
         (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
       status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
         queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
+      // Reopened after it finished: to run the same letter again, both destinations must be empty.
+      if (result.state === 'mirror_done' && rebuild && Array.isArray(result.occupied) && result.occupied.length) {
+        const names = { local: 'Letter ' + selection.letter + ' [NEW]', destination: hasBackup() ? 'o tópico do backup' : 'Letter ' + selection.letter + ' [NEW]' };
+        status.textContent += '. Para refazer esta letra, limpe o histórico de ' +
+          [...new Set(result.occupied.map(side => names[side]))].join(' e de ') + ' e abra a letra de novo.';
+      }
       return;
     }
     const messages = {

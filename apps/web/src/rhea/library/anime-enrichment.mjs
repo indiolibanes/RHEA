@@ -1,6 +1,6 @@
 import { compareTitleOrder, letterFor, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
 import { forumId } from './forum-contract.mjs';
-import { canonicalReleaseName, stripFansubPrefix } from './forum-names.mjs';
+import { archivePart, canonicalReleaseName, releaseFansub, stripFansubPrefix } from './forum-names.mjs';
 
 const filenameTitle = /^(?:\[[^\[\]]+\]\s*)*([^\[\]]+?)[ ._-]+[ST]\d{1,3}[ ._-]*E\d{1,4}(?=$|[^\p{L}\p{N}]|V\d)/iu;
 const numberedFansubTitle = /^(?:\[[^\[\]]+\][ ._-]*)+([^\[\]]+?)[ _-]+(?:(?:E|EP)[ ._-]*)?(\d{1,3})(?:v[1-9]\d?)?(?:[ ._-]+Final)?(?:[ ._-]*\[[^\[\]]+\])*[ ._-]*\.(?:mkv|mp4|avi|webm)$/iu;
@@ -68,6 +68,7 @@ function coverHeading(value) {
 }
 
 function matchedTitle(match, detected, filename) {
+  if (match.film) return match.series;
   if (match.edition) {
     return detected || filename.replace(videoExtension, '').replace(/^(?:\[[^\[\]]+\][ ._-]*)+/u, '')
       .replace(/(?:[ ._-]*\[[^\[\]]+\])+[ ._-]*$/u, '').replace(/[_.]+/gu, ' ').trim() || match.series;
@@ -80,6 +81,29 @@ export function episodeLabel({ season, episode, part }) {
   const label = seasonValue(season) + episodeValue(episode);
   return label && (Number.isFinite(episode) ? label : label + ' · episódio a conferir') +
     (part ? ' · Parte ' + part : '') || 'Episódio a conferir';
+}
+
+// The same work kept in two or three fansubs ("Kokoro ga Sakebitagatterunda" by Hacchi, KouhaiSub and FênixFansub):
+// when releases cover the same episodes (or the same whole film), each fansub is its own block, one after the other,
+// instead of one block with interleaved duplicates. Fansubs that complete each other's episodes stay together.
+function splitReleases(groups, reference) {
+  for (const [key, group] of [...groups]) {
+    const byFansub = new Map();
+    for (const post of group.posts) {
+      const fansub = releaseFansub(post.referenceName ?? post.filename, reference) ?? '';
+      if (!byFansub.has(fansub)) byFansub.set(fansub, []);
+      byFansub.get(fansub).push(post);
+    }
+    if (byFansub.size < 2) continue;
+    const covered = [...byFansub.values()].map(posts => new Set(posts.map(post =>
+      Number.isFinite(post.episode) ? (post.season ?? '') + '/' + post.episode : 'whole')));
+    if (!covered.some((items, index) => covered.slice(index + 1).some(other => [...items].some(item => other.has(item))))) continue;
+    groups.delete(key);
+    for (const [fansub, posts] of byFansub) {
+      const releaseKey = JSON.stringify([...JSON.parse(key), fansub]);
+      groups.set(releaseKey, { ...group, key: releaseKey, posts, ...(fansub && { release: fansub }), releases: byFansub.size });
+    }
+  }
 }
 
 export function groupTopicDocuments(posts, reference) {
@@ -102,12 +126,20 @@ export function groupTopicDocuments(posts, reference) {
     const match = reference?.match(filename);
     const exact = match?.reason === 'exact' && match.series ? match : undefined;
     const canonical = canonicalReleaseName(filename, exact);
-    const label = stripFansubPrefix(canonical ?? filename, reference);
+    // An archive part is read as the video it carries; its part number orders the pieces of one release.
+    const archive = archivePart(filename);
+    const asVideo = name => {
+      const { base } = archivePart(name);
+      return archive.archive && !videoExtension.test(base) ? base + '.mkv' : base;
+    };
+    const parsedName = asVideo(filename);
+    const label = stripFansubPrefix(asVideo(canonical ?? filename), reference);
     const metadata = parseEpisodeLabel(label);
+    if (archive.part !== undefined && metadata.part === undefined) metadata.part = archive.part;
     const numbered = metadata.episode === undefined ? numberedFansubEpisode(label) : null;
     if (numbered) metadata.episode = numbered.episode;
     if (metadata.episode === undefined && canonical) {
-      const named = referenceEpisode(canonical);
+      const named = referenceEpisode(asVideo(canonical));
       if (named.episode !== undefined) {
         metadata.episode = named.episode;
         if (named.season !== undefined && metadata.season === undefined && !numbered) metadata.season = named.season;
@@ -119,12 +151,13 @@ export function groupTopicDocuments(posts, reference) {
     const explicit = exact && matchedTitle(exact, detected, label);
     const title = (explicit || captionTitle || detected || section?.title || '').trim();
     if (metadata.episode === undefined && section && titleKey(title) === titleKey(section.title)) {
-      const number = episodeOnly.exec(filename.normalize('NFKC'))?.[1];
+      const number = episodeOnly.exec(parsedName.normalize('NFKC'))?.[1];
       if (number !== undefined) metadata.episode = Number(number);
     }
     const edition = exact?.edition;
     // Every file of one Markdown edition (an "OVA 2" section, a "Movie") is one work, whatever its filename says.
-    const groupKey = title && JSON.stringify([titleKey(edition ? exact.series : title, { foldDiacritics: false }),
+    // Files the Markdown places under one work stay one work whatever their filenames say.
+    const groupKey = title && JSON.stringify([titleKey(exact ? exact.series : title, { foldDiacritics: false }),
       metadata.season ?? null, ...(edition ? [edition] : [])]);
     if (post.albumId) {
       if (!albumGroups.has(post.albumId)) albumGroups.set(post.albumId, new Set());
@@ -132,12 +165,13 @@ export function groupTopicDocuments(posts, reference) {
     }
     if (!groupKey) { unassigned++; continue; }
     if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
-      referenceSeries: exact?.series, ...(exact?.title && { referenceTitle: exact.title }), posts: [] });
+      referenceSeries: exact?.series, ...(exact?.title && { referenceTitle: exact.title }), ...(exact?.film && { film: true }), posts: [] });
     const group = groups.get(groupKey);
     group.posts.push({ id: post.id, filename, ...(canonical && canonical !== filename && { referenceName: canonical }),
       albumId: post.albumId, sizeBytes: post.sizeBytes,
       protected: post.protected === true, ...metadata });
   }
+  splitReleases(groups, reference);
   for (const group of groups.values()) {
     group.posts.sort((a, b) => a.id - b.id);
     const slots = group.posts.filter(p => Number.isFinite(p.episode)).map(slotKey);

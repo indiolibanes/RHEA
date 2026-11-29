@@ -1159,7 +1159,8 @@ function rememberCandidate(provider, query, candidate) {
 }
 
 const workLabel = group => (group.referenceSeries ?? group.title) +
-  (group.edition ? ' · ' + group.edition : group.season ? ' · Temporada ' + group.season : '');
+  (group.film ? ' · Filme' : group.edition ? ' · ' + group.edition : group.season ? ' · Temporada ' + group.season : '') +
+  (group.release ? ' · ' + group.release : '');
 const fichaLine = candidate => [candidate.titles?.[0], animeFormats[candidate.format], candidate.year,
   candidate.episodes && candidate.episodes + ' episódios'].filter(Boolean).join(' · ');
 
@@ -1238,16 +1239,17 @@ async function importLetterMetadata(plan) {
   run.result = result;
   const summary = () => {
     const review = run.result.unresolved.length;
-    const checked = run.infoanime ? [...run.infoanime.values()].filter(item => item.state === 'confirmed').length : 0;
+    const asked = run.infoanime?.size ?? 0;
     return (result.fatal ? lookupMessage(result.fatal, provider) + ' ' : animeProviders[provider] + ': ') +
       run.result.imported.size + '/' + plan.groups.length + ' obras com ficha' +
-      (run.infoanime ? ' · ' + checked + ' conferidas no InfoAnime' : '') +
+      (asked ? ' · ' + asked + (asked === 1 ? ' consultada' : ' consultadas') + ' no InfoAnime' : '') +
       (review ? ' · ' + review + ' sem ficha automática (a cópia não depende delas).' : '.');
   };
-  feedback.textContent = summary() + (result.fatal ? '' : ' Conferindo no InfoAnime…');
+  feedback.textContent = summary();
   renderLetterWorks(plan, run);
   if (result.fatal && provider === 'mal') return;
-  // Second source: InfoAnime confirms the entry and the fansub, and names the entry MyAnimeList search missed.
+  // Second source, only where MyAnimeList left something open (no entry, missing fields, an unread fansub, the same
+  // work in several fansubs): InfoAnime confirms the entry and the fansub and names the entry the search missed.
   const api = (query, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op: query, ...params }), {
     credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: controller.signal }).then(response => response.json());
   const checked = await crossCheck(plan.groups, result.imported, {
@@ -1255,13 +1257,14 @@ async function importLetterMetadata(plan) {
     search: title => api('search', { title }),
     work: id => api('work', { id: String(id) }),
     lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, controller.signal, 'mal'),
-    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' InfoAnime: ' + (index + 1) + '/' + total + '…'; },
+    reference: source.reference,
+    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' Conferindo no InfoAnime: ' + (index + 1) + '/' + total + '…'; },
   }).catch(() => undefined);
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   if (checked) {
     run.infoanime = checked.results;
     for (const [key, item] of checked.results) {
-      if (item.state !== 'filled') continue;
+      if (!item.candidate) continue;
       result.imported.set(key, item.candidate);
       result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
     }
@@ -1275,6 +1278,7 @@ const infoAnimeNotes = {
   same_entry: item => 'mesma ficha no InfoAnime' + (item.fansub ? ', sem ' + item.fansub + ' na lista de fansubs' : ''),
   conflict: item => 'InfoAnime aponta outra ficha' + (item.work?.title ? ' (' + item.work.title + ')' : '') + ' · conferir',
   filled: item => 'ficha indicada pelo InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
+  corrected: item => 'ficha corrigida pelo InfoAnime pelo fansub ' + item.fansub,
 };
 
 // Markdown release names that differ from what the Telegram shows, grouped by the topic that holds each post.
