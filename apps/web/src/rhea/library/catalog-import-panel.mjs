@@ -4,6 +4,7 @@ import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catal
   hasReleaseCaption } from './catalog-caption-contract.mjs';
 import { catalogMetadataLink, catalogWorks } from './catalog-import.mjs';
 import { importMetadata } from './metadata-import.mjs';
+import { crossCheck } from './infoanime-check.mjs';
 import { canonicalReleaseName } from './forum-names.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, setForumCaptions, setTopicMetadata } from './forum-panel.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
@@ -160,13 +161,33 @@ start.addEventListener('click', async () => {
       },
     });
     if (!isCurrent(task)) return;
+    // Second source: InfoAnime confirms the entry and the fansub, and names the entry the search missed.
+    let confirmed = 0;
+    if (!(result.fatal && provider === 'mal')) {
+      const api = (op, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op, ...params }), {
+        credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: task.signal }).then(response => response.json());
+      const checked = await crossCheck(groups, result.imported, {
+        signal: task.signal, sleep: ms => waitThenResume(task, ms / 1000),
+        search: title => api('search', { title }),
+        work: id => api('work', { id: String(id) }),
+        lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, task.signal, 'mal'),
+        onProgress: ({ index, total }) => { status.textContent = 'InfoAnime · ' + (index + 1) + '/' + total + ' obras conferidas…'; },
+      }).catch(() => undefined);
+      if (!isCurrent(task)) return;
+      for (const [key, item] of checked?.results ?? []) {
+        if (item.state === 'confirmed') confirmed += 1;
+        if (item.state !== 'filled') continue;
+        result.imported.set(key, item.candidate);
+        result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
+      }
+    }
     for (const [key, candidate] of result.imported) imported.set(key, candidate);
     unresolved.push(...result.unresolved.map(({ group, reason }) => group.title + (group.season ? ' · Temporada ' + group.season : '') +
       (reason === 'ambiguous' ? ' · mais de uma ficha possível' : reason === 'not_found' ? ' · sem ficha encontrada' : '')));
     failure = result.fatal ? lookupMessage(result.fatal, provider) : undefined;
     setTopicMetadata(imported);
     showReview(unresolved);
-    status.textContent = imported.size + '/' + groups.length + ' fichas vinculadas · ' + pending.length +
+    status.textContent = imported.size + '/' + groups.length + ' fichas vinculadas · ' + confirmed + ' conferidas no InfoAnime · ' + pending.length +
       ' legendas com correção disponível.' + (failure ? ' ' + failure : '');
   } catch {
     if (!isCurrent(task)) return;

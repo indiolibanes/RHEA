@@ -1,4 +1,4 @@
-import { canonicalReleaseName, filenameReference, forumDocumentTotals } from './forum-names.mjs';
+import { canonicalReleaseName, filenameReference, forumDocumentTotals, registerFansubs } from './forum-names.mjs';
 import { formatSize } from './sizes.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
 
@@ -325,6 +325,24 @@ get('reference').addEventListener('change', async event => {
   }
   render();
 });
+// InfoAnime's list of Brazilian fansub groups teaches the parser which leading word of a flattened filename is
+// the group ("ottofansub_Koori_…"), also for groups the Markdown does not list yet. Read once per page load.
+let fansubsLoaded;
+async function loadFansubs() {
+  if (fansubsLoaded) return;
+  fansubsLoaded = true;
+  try {
+    const response = await fetch('/api/rhea/infoanime?op=fansubs', { credentials: 'same-origin', redirect: 'manual', cache: 'no-store' });
+    const result = await response.json();
+    if (result.state !== 'fansubs' || !Array.isArray(result.fansubs)) throw new Error('fansubs');
+    registerFansubs(result.fansubs);
+    notifyInventoryChanged();
+    render();
+  } catch {
+    fansubsLoaded = false;
+  }
+}
+root.addEventListener('rhea:telegram-show', () => { void loadFansubs(); });
 root.addEventListener('rhea:telegram-hide', reset);
 root.addEventListener('rhea:forum-clear', reset);
 window.addEventListener('pagehide', reset);

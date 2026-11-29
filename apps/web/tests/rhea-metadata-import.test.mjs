@@ -91,3 +91,75 @@ test('29 works resolve with one request per distinct title and the cache is reus
   assert.equal(second.imported.size, 29);
   assert.equal(seen.length, 29, 'a second run makes no provider request');
 });
+
+test('a Markdown section title, OVAs, films and spin-offs find their own entries', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const { groupTopicDocuments } = await import('../src/rhea/library/anime-enrichment.mjs');
+  const { metadataQuery } = await import('../src/rhea/library/metadata-import.mjs');
+  // Same heading layout as the operator's reference: ## Animes / ### Work / #### Season or edition / ##### Fansub.
+  const reference = filenameReference(`## Animes
+
+### Kaguya-sama wa Kokurasetai
+
+#### 2nd Season — Kaguya-sama wa Kokurasetai?: Tensaitachi no Renai Zunousen
+
+##### Boteco
+
+- \`[Boteco] Kaguya-sama wa Kokurasetai 2nd - 01 [BD][1080p] [11111111]\`
+
+#### OVA 1
+
+- \`[Boteco] Kaguya-sama wa Kokurasetai - Ultra Romantic - Esp 01 [WEB][1080p][AAC] [22222222]\`
+
+#### OVA 2
+
+- \`[Boteco] Kaguya-sama wa Kokurasetai Tensai-tachi no Renai Zunosen 2nd - OVA [DVD][720p] [33333333]\`
+
+#### OVA — Kaguya-sama wa Kokurasetai: First Kiss wa Owaranai
+
+- \`[WF] Kaguya-sama wa Kokurasetai꞉ First Kiss wa Owaranai - 01 [BD 1080p][44444444]\`
+- \`[WF] Kaguya-sama wa Kokurasetai꞉ First Kiss wa Owaranai - 02 [BD 1080p][55555555]\`
+
+### Kono Subarashii Sekai ni Shukufuku wo!
+
+#### Spin off — Kono Subarashii Sekai ni Bakuen wo!
+
+- \`[EA]Kono_Subarashii_Sekai_ni_Bakuen_wo!_01_[1920x1080][66666666]\`
+`);
+  const flat = name => name.replace(/[\[\]()!:꞉?&]/gu, '').replace(/\s+-\s+/gu, '_').replace(/\s+/gu, '_') + '.mkv';
+  const names = [...reference.count ? [
+    '[Boteco] Kaguya-sama wa Kokurasetai 2nd - 01 [BD][1080p] [11111111]',
+    '[Boteco] Kaguya-sama wa Kokurasetai - Ultra Romantic - Esp 01 [WEB][1080p][AAC] [22222222]',
+    '[Boteco] Kaguya-sama wa Kokurasetai Tensai-tachi no Renai Zunosen 2nd - OVA [DVD][720p] [33333333]',
+    '[WF] Kaguya-sama wa Kokurasetai꞉ First Kiss wa Owaranai - 01 [BD 1080p][44444444]',
+    '[WF] Kaguya-sama wa Kokurasetai꞉ First Kiss wa Owaranai - 02 [BD 1080p][55555555]',
+    '[EA]Kono_Subarashii_Sekai_ni_Bakuen_wo!_01_[1920x1080][66666666]',
+  ] : []];
+  const { groups, unassigned } = groupTopicDocuments(names.map((name, i) => ({ id: i + 1, kind: 'document', filename: flat(name) })), reference);
+  assert.equal(unassigned, 0);
+  assert.equal(groups.length, 5);
+  const byEdition = new Map(groups.map(group => [group.edition ?? 'season ' + group.season, group]));
+  assert.equal(metadataQuery(byEdition.get('season 2')), 'Kaguya-sama wa Kokurasetai?: Tensaitachi no Renai Zunousen');
+  assert.equal(metadataQuery(byEdition.get('OVA 2')), 'Kaguya-sama wa Kokurasetai OVA');
+  assert.equal(byEdition.get('OVA').posts.length, 2);
+  const entries = [tv(1, ['Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen'], 2019),
+    tv(2, ['Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen'], 2020),
+    tv(3, ['Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen OVA'], 2019, 1, 'OVA'),
+    tv(4, ['Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen OVA'], 2021, 1, 'OVA'),
+    tv(5, ['Kaguya-sama wa Kokurasetai: First Kiss wa Owaranai'], 2022, 1, 'MOVIE'),
+    tv(6, ['Kono Subarashii Sekai ni Bakuen wo!'], 2023, 12)];
+  assert.equal(chooseCandidate(byEdition.get('season 2'), entries).id, 2);
+  assert.equal(chooseCandidate(byEdition.get('OVA 1'), entries).id, 3);
+  assert.equal(chooseCandidate(byEdition.get('OVA 2'), entries).id, 4);
+  assert.equal(chooseCandidate(byEdition.get('OVA'), entries).id, 5, 'a film split in parts still matches its entry');
+  assert.equal(chooseCandidate(byEdition.get('Spin off'), entries).id, 6);
+});
+
+test('an unknown fansub tag before the title never becomes part of the work', async () => {
+  const { groupTopicDocuments } = await import('../src/rhea/library/anime-enrichment.mjs');
+  const { groups } = groupTopicDocuments([
+    { id: 1, kind: 'document', filename: 'ottofansub_Koori_Zokusei_Danshi_to_Cool_na_Douryou_Joshi_01_1080p_ABCDEF12.mkv' },
+    { id: 2, kind: 'document', filename: '[ottofansub] Koori Zokusei Danshi to Cool na Douryou Joshi - 02 [1080p].mkv' },
+  ]);
+  assert.deepEqual(groups.map(group => [group.title, group.posts.length]), [['Koori Zokusei Danshi to Cool na Douryou Joshi', 2]]);
+});

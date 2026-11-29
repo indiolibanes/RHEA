@@ -24,10 +24,12 @@ export function setSessionMalClientId(value) {
   sessionMalClientId = validMalClientId(value) ? value : undefined;
 }
 
+// `title` may also be `{ malId }`: a MyAnimeList entry named by a second source, fetched by its id.
 export async function lookupAnime(endpoint, title, signal, provider = 'anilist') {
-  const aniListId = provider === 'anilist' ? aniListIdFromLink(title) : undefined;
-  if (provider === 'anilist' && !aniListId && /^\s*https?:\/\//i.test(title)) return { state: 'invalid_anilist_link' };
-  const payload = aniListId ? { aniListId } : { title, ...(provider === 'mal' && {
+  const malId = typeof title === 'object' && validAniListId(title?.malId) ? title.malId : undefined;
+  const aniListId = !malId && provider === 'anilist' ? aniListIdFromLink(title) : undefined;
+  if (!malId && provider === 'anilist' && !aniListId && /^\s*https?:\/\//i.test(title)) return { state: 'invalid_anilist_link' };
+  const payload = malId ? { malId, ...(sessionMalClientId && { malClientId: sessionMalClientId }) } : aniListId ? { aniListId } : { title, ...(provider === 'mal' && {
     provider, ...(sessionMalClientId && { malClientId: sessionMalClientId }),
   }) };
   // Redirects stay manual: an expired Access session answers with a redirect to the identity provider.

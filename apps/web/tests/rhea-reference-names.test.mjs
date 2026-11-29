@@ -48,3 +48,13 @@ test('works, seasons and display names come from the Markdown, not from the Tele
     [['Kusuriya no Hitorigoto', undefined, 'Kusuriya no Hitorigoto', 19], ['Kusuriya no Hitorigoto', 2, 'Kusuriya no Hitorigoto', 3]]);
   assert.match(groups[0].posts[0].referenceName, /^\[WF\] Kusuriya no Hitorigoto - 19 /);
 });
+
+test('a group named by InfoAnime is recognised before the title even without brackets or "sub"', async () => {
+  const { registerFansubs } = await import('../src/rhea/library/forum-names.mjs');
+  registerFansubs(['Boteco', 'Otto Fansub']);
+  const { groups } = groupTopicDocuments([
+    { id: 1, kind: 'document', filename: 'Boteco_Kaguya-sama_wa_Kokurasetai_Ultra_Romantic_01_1080p.mkv' },
+    { id: 2, kind: 'document', filename: 'Otto_Fansub_Koori_Zokusei_Danshi_02_1080p.mkv' },
+  ]);
+  assert.deepEqual(groups.map(group => group.title).sort(), ['Kaguya-sama wa Kokurasetai Ultra Romantic', 'Koori Zokusei Danshi']);
+});
