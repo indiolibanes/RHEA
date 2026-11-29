@@ -544,7 +544,16 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   .library[data-flow-active] .library-step { animation: library-step-in .28s ease-out both; }
   .library .library-flow ol button { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
 }
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .library-flow li[data-state="current"] .library-flow-num {
+    animation: library-step-focus .32s cubic-bezier(.18, .8, .28, 1);
+  }
+}
 @keyframes library-step-in { from { opacity: 0; transform: translateY(.5rem); } }
+@keyframes library-step-focus {
+  0% { transform: scale(.88); }
+  65% { transform: scale(1.09); }
+}
 @media (forced-colors: active) {
   .library-flow li[data-state="current"] button { outline: 2px solid Highlight; }
   .library-step-num, .library-flow li[data-state="current"] .library-flow-num { forced-color-adjust: none; background: Highlight; color: HighlightText; }

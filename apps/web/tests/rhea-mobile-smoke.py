@@ -75,6 +75,15 @@ def assert_library_calls(telegram, lookups=0):
     assert calls.count('anime-metadata') >= lookups, calls
 
 
+def assert_header_motion(page, header, copy):
+    assert page.locator(header).evaluate("(el) => getComputedStyle(el, '::after').animationName") == 'rhea-header-sweep'
+    expect(page.locator(copy)).to_have_css('animation-name', 'rhea-header-arrive')
+    page.emulate_media(reduced_motion='reduce')
+    assert page.locator(header).evaluate("(el) => getComputedStyle(el, '::after').animationName") == 'none'
+    expect(page.locator(copy)).to_have_css('animation-name', 'none')
+    page.emulate_media(reduced_motion='no-preference')
+
+
 def mock(route):
     global files, status_pending, mcp_granted, mirror_steps
     request = route.request
@@ -267,6 +276,7 @@ with sync_playwright() as playwright:
     expect(page).to_have_title(NAME + TITLE)
     expect(page.get_by_role('navigation', name='Navegação da RHEA')).to_be_visible()
     expect(page.get_by_role('heading', name=NAME, exact=True)).to_be_visible()
+    assert_header_motion(page, '.intro', '.intro-copy')
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
     assert requests == ['status'], requests
     status_pending = True
@@ -352,6 +362,7 @@ with sync_playwright() as playwright:
     telegram_tab = page.locator('.section-nav a[aria-current="page"]')
     expect(page.locator('body')).to_have_css('background-color', 'rgb(23, 43, 64)')
     expect(page.locator('#telegram h1')).to_have_css('color', 'rgb(255, 255, 255)')
+    assert_header_motion(page, '#telegram', '#telegram h1')
     expect(page.locator('.mobile-head')).to_have_css('background-color', 'rgb(32, 57, 80)')
     expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
     expect(telegram_tab).to_have_css('background-color', 'rgba(14, 77, 145, 0.89)')
@@ -478,6 +489,7 @@ with sync_playwright() as playwright:
     assert mega_tab.evaluate(tab_style) == drive_tab_style
     expect(page.locator('body')).to_have_css('background-color', workspace_background)
     expect(page.locator('#mega-load')).to_have_css('background-color', drive_tab_style[0])
+    assert_header_motion(page, '.mega-hero', '.mega-hero h1')
 
     policy = page.locator('meta[http-equiv="content-security-policy"]').get_attribute('content')
     assert "connect-src 'self' https://g.api.mega.co.nz" in policy

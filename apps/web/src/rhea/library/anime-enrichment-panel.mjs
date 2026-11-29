@@ -9,7 +9,7 @@ import { letterFor } from './catalog.mjs';
 import { rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
-import { organizationPublication } from './organization-panel.mjs';
+import { organizationPublication, publicationResponse } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
@@ -1353,11 +1353,11 @@ function renderWriteActions() {
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
   redo.disabled = ['checking', 'writing', 'activity'].includes(state);
   redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
-  const gateText = state === 'ready' ? gate.message : '';
-  hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || gateText);
-  hint.dataset.tone = gate.state === 'blocked' && state === 'ready' ? 'blocked' : 'info';
+  const message = detail.message || (state === 'ready' ? gate.message : '');
+  hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || message);
+  hint.dataset.tone = detail.message || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
   hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' :
-    state === 'activity' ? 'Confira a operação pendente no painel Reconstrução no Telegram.' : gateText;
+    state === 'activity' ? 'Confira a operação pendente no painel Reconstrução no Telegram.' : message;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
     const topics = detail.topics ?? [];
@@ -1449,7 +1449,7 @@ function captionStep(plan) {
         const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-        const result = await response.json().catch(() => ({}));
+        const result = await publicationResponse(response);
         if (result.state === 'rate_limited') {
           const wait = pause.record(result).retryAfter ?? 30;
           const until = Date.now() + wait * 1000;
@@ -1471,7 +1471,8 @@ function captionStep(plan) {
             busy: 'O leitor está ocupado com outra operação. Confira a atividade do Telegram antes de tentar novamente.',
             disconnected: 'Reconecte o leitor do Telegram antes de autorizar a escrita.',
             not_allowed: 'O leitor recusou a edição das legendas. Confira a conta e o grupo autorizados.',
-            access_required: 'Entre novamente no Private antes de autorizar.',
+            access_required: 'Sua sessão precisa ser renovada. Entre novamente nesta interface antes de autorizar.',
+            endpoint_missing: 'Esta interface não encontrou a rota para editar legendas. Confira a versão implantada.',
             invalid_request: 'O leitor recusou o formato da edição de legendas. Confira a versão implantada no Railway.',
           }[result.state] ?? 'O leitor não confirmou a edição das legendas. Confira a conexão e a versão no Railway.';
           throw Object.assign(new Error('caption step failed'), { userMessage: reason + ' A cópia ainda não começou.' });

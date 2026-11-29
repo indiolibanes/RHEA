@@ -13,6 +13,30 @@
 }
 html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(in srgb, #b3261e 50%, transparent); --ui-ok: #1f6b45; }
 
+/* A brief sweep along the header edge, with the content already readable during its entrance. */
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :where(.intro, .library-hero, .mega-hero) { position: relative; }
+  :where(.intro, .library-hero, .mega-hero)::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    block-size: 2px;
+    background: linear-gradient(90deg, transparent, var(--color-accent), transparent) no-repeat;
+    background-size: 45% 100%;
+    pointer-events: none;
+    animation: rhea-header-sweep 900ms ease-out both;
+  }
+  :where(.intro-copy, .library-hero > *, .mega-hero > *) { animation: rhea-header-arrive 380ms cubic-bezier(.18, .8, .28, 1) both; }
+  :where(.library-hero, .mega-hero) > h1 { animation-delay: 45ms; }
+  :where(.library-hero, .mega-hero) > p:last-child { animation-delay: 90ms; }
+}
+@keyframes rhea-header-sweep {
+  0% { background-position: 0 0; opacity: 0; }
+  25%, 65% { opacity: .9; }
+  100% { background-position: 100% 0; opacity: 0; }
+}
+@keyframes rhea-header-arrive { from { transform: translateY(.375rem); } }
+
 /* ── Action tiers ───────────────────────────────────────────────────────────── */
 :where(.rhea-controls, .section-line, .drive-actions, .mega-field, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action,
 #explorer-more, #mega-more, #drive-options > summary.editorial-action {

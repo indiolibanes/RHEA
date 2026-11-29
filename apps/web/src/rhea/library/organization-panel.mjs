@@ -2,6 +2,16 @@ import { organizationInput, rebuildIntakeScan, rebuildLimit } from './organizati
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
 
+const previewRetryLimit = 2;
+
+export async function publicationResponse(response) {
+  if (response.type === 'opaqueredirect' || response.status === 401) return { state: 'access_required' };
+  if (response.status === 403) return { state: 'not_allowed' };
+  if (response.status === 404) return { state: 'endpoint_missing' };
+  const result = await response.json().catch(() => null);
+  return typeof result?.state === 'string' ? result : { state: 'unavailable' };
+}
+
 // `onState` follows an automatic letter write for the buttons beside the letter: checking, ready, occupied (with the
 // destinations that still hold posts), writing, done, error or idle.
 export function organizationPublication(get, endpoint, { onState = () => {} } = {}) {
@@ -24,6 +34,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   let rebuild;
   let reconstructionIds;
   let approval;
+  let approvalExpiresAt;
   let active;
   let paused;
   let approved = false;
@@ -107,7 +118,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
 
   function clear() {
     active?.abort();
-    active = selection = approval = reconstructionIds = undefined;
+    active = selection = approval = approvalExpiresAt = reconstructionIds = undefined;
     rebuild = false;
     recovery = undefined;
     queued = previewDeferred = approveAfterPreview = false;
@@ -283,10 +294,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
 
   async function request(operation, signal, confirmation) {
     const response = await fetch(endpoint + '?op=' + (rebuild ? 'rebuild' : 'organize') + operation, { method: 'POST', credentials: 'same-origin',
-      redirect: 'error', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
+      redirect: 'manual', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...selection, ...confirmation }),
     });
-    return response.json();
+    return publicationResponse(response);
   }
 
   function renderProgress(details, state) {
@@ -378,8 +389,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       mirror_idle: 'A cópia salva não tem uma aprovação ativa. Prepare uma nova revisão.',
       mirror_ineligible: 'A revisão foi bloqueada sem um motivo detalhado nesta versão do leitor. Recarregue a prévia e confira a versão do leitor no Railway.',
       disconnected: 'Reconecte o Telegram e repita a revisão.',
-      access_required: 'Entre no Private novamente para revisar a cópia.',
+      access_required: 'Sua sessão precisa ser renovada. Entre novamente nesta interface e repita a conferência.',
       not_allowed: 'A conta atual não tem acesso à revisão da cópia.',
+      unconfigured: 'A interface ainda não tem uma conexão com o leitor do Telegram. Confira a configuração do ambiente.',
+      endpoint_missing: 'Esta interface não encontrou a rota do leitor do Telegram. Confira a versão implantada.',
+      invalid_request: 'A interface e o leitor não aceitaram os dados da reconstrução. Recarregue o inventário e confira as versões implantadas se o erro persistir.',
+      unavailable: 'O leitor do Telegram não respondeu à conferência. Toque em Refazer escrita para tentar novamente.',
       busy: 'Outra leitura do Telegram está em andamento. Aguarde alguns instantes e tente novamente.',
       rate_limited: 'O Telegram pediu uma pausa. Aguarde antes de retomar.',
     };
@@ -388,10 +403,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     }
     status.textContent = recoveryMessage ?? (reason && side ? side + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
-    if (isAutomaticRebuild() && !['busy', 'unavailable', 'rate_limited'].includes(result.state)) notify('error');
+    if (isAutomaticRebuild() && result.state !== 'rate_limited') notify('error', { message: status.textContent });
   }
 
-  async function handle(action, automatic = false) {
+  async function handle(action, automatic = false, previewRetries = 0) {
     if (!selection || active || recovery || Date.now() < retryUntil) return;
     if (rebuild && activity.blocks && ['preview', 'approve'].includes(action) && !approved) return;
     if (action === 'status' && queued && activity.current?.letter === selection.letter) return;
@@ -401,6 +416,13 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     review.disabled = run.disabled = true;
     const { signal } = controller;
     let nextAction;
+    const retryPreview = result => {
+      if (previewRetries < previewRetryLimit) nextAction = 'preview';
+      else {
+        approveAfterPreview = false;
+        display(result);
+      }
+    };
     try {
       if (action === 'status') {
         const result = await request('status', signal);
@@ -414,12 +436,14 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               saveCopy();
             }
             display(result);
+          } else if (isAutomaticRebuild() && result.state === 'unavailable') {
+            status.textContent = 'Aguardando o leitor do Telegram para confirmar a situação da cópia.';
           }
           nextAction = result.state === 'mirror_progress' && !queued ? 'next' : 'status';
         } else if (result.state === 'mirror_idle' && approval && !queued) {
           nextAction = 'approve';
         } else {
-          removeSavedCopy();
+          if (['mirror_done', 'mirror_recovery', 'mirror_changed', 'mirror_idle'].includes(result.state)) removeSavedCopy();
           display(result);
         }
       } else if (action === 'next') {
@@ -433,7 +457,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           result = await request('next', signal);
           if (signal.aborted) return;
           if (['mirror_done', 'mirror_recovery', 'mirror_changed', 'mirror_idle'].includes(result.state)) removeSavedCopy();
-          display(result);
+          if (!isAutomaticRebuild() || !['busy', 'unavailable'].includes(result.state)) display(result);
           if (result.state === 'rate_limited') pauseForTelegram(result, action);
         } while (result.state === 'mirror_progress' && !paused && --remaining > 0);
         if (isAutomaticRebuild() && ['busy', 'unavailable', 'mirror_progress'].includes(result.state)) nextAction = action;
@@ -463,6 +487,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
             return;
           }
           approval = preview.approval;
+          approvalExpiresAt = preview.expiresAt;
           get('publish-targets').textContent = rebuild ? preview.source + ' → ' + (hasBackup() ? preview.localDestination + ' · ' + preview.destination : preview.destination) :
             preview.localDestination + ' · ' + preview.destination;
           if (isAutomaticRebuild()) {
@@ -481,9 +506,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
             status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
             dialog.showModal();
           }
+        } else if (isAutomaticRebuild() && action === 'preview' && ['busy', 'unavailable'].includes(result.state)) {
+          retryPreview(result);
         } else {
           if (isAutomaticRebuild() && result.queued === true) queued = true;
-          display(result);
+          if (!['busy', 'unavailable'].includes(result.state) || !isAutomaticRebuild()) display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
             if (action === 'preview' && result.issue?.code === 'rebuild_pending') void restoreFromServer(selection, activity.refresh());
@@ -508,7 +535,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       }
     } catch {
       if (!signal.aborted) {
-        if (isAutomaticRebuild()) nextAction = action === 'approve' ? 'status' : action;
+        if (isAutomaticRebuild() && action === 'preview') retryPreview({ state: 'unavailable' });
+        else if (isAutomaticRebuild()) nextAction = action === 'approve' ? 'status' : action;
         else display({ state: 'unavailable' });
       }
     } finally {
@@ -519,7 +547,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         if (!nextAction && !automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
       }
     }
-    if (nextAction && !signal.aborted) pollTimer = setTimeout(() => void handle(nextAction, true),
+    if (nextAction && !signal.aborted) pollTimer = setTimeout(() => void handle(nextAction, true,
+      action === 'preview' && nextAction === 'preview' ? previewRetries + 1 : 0),
       nextAction === 'status' ? 2000 : 1000);
   }
 
@@ -546,9 +575,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         if (active === controller) active = undefined;
         if (controller.signal.aborted) return;
         saveCopy();
-        // Recheck when caption operations ran, even when earlier edits were already current on a retry.
-        // The old approval can expire while Telegram pauses the batch.
-        if (checkedCaptions) {
+        // Renew a preview that expired during the metadata import, even if all captions were already correct.
+        if (checkedCaptions || approvalExpiresAt <= Date.now()) {
           approveAfterPreview = true;
           void handle('preview', true);
         } else void handle('approve', true);
@@ -558,7 +586,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         approved = false;
         status.textContent = error?.userMessage ??
           'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar escrita para tentar de novo.';
-        notify('ready');
+        notify('ready', { message: status.textContent });
       });
   }
 
