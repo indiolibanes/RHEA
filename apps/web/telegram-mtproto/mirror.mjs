@@ -299,6 +299,34 @@ export function mirrorControl(config, now = Date.now) {
     return { transport, posts, units, evidence, revision };
   }
 
+  // Which destinations still hold posts. An unreadable destination stops the preview.
+  async function occupiedDestinations(plan, all = false) {
+    const occupied = async read => {
+      try {
+        const posts = await read({ requireEmpty: true });
+        return posts ? posts.length > 0 : undefined;
+      } catch (error) {
+        if (error instanceof MirrorPreflightError && error.issue?.code === 'destination_not_empty') return true;
+        throw error;
+      }
+    };
+    const target = await occupied(plan.transport.readDestination);
+    if (target === undefined) throw new MirrorPreflightError('destination', 'history_unverified');
+    if (target && !all) return ['destination'];
+    const organized = local ? await occupied(plan.transport.local.read) : false;
+    if (organized === undefined) throw new MirrorPreflightError('local', 'history_unverified');
+    return [...(target ? ['destination'] : []), ...(organized ? ['local'] : [])];
+  }
+
+  // Keeps the finished record under a dated name: the audit trail stays, and this plan is free to run again.
+  async function setFinishedAside() {
+    const current = await readStored(journal);
+    const from = current && current.scope === scope ? journal : archive(scope);
+    const to = join(dirname(journal), 'letter-rebuild-' + scope + '-redone-' + now() + '.jsonl');
+    await rename(from, to);
+    await syncJournalDirectory(journal);
+  }
+
   async function approve(preview, plan) {
     let file;
     try {
@@ -478,12 +506,26 @@ export function mirrorControl(config, now = Date.now) {
     let advancing = false;
     let approval;
     try {
-      const previous = await readJournal();
-      const result = status(previous);
+      let previous = await readJournal();
+      let result = status(previous);
       const retryAt = previous?.retryAt;
       const time = now();
       if (result.state === 'mirror_progress' && (operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {
         return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
+      }
+      // A finished letter whose destinations were emptied afterwards (history cleared to redo it): the finished
+      // record is set aside and the same plan can be authorized again. While a destination still holds posts, the
+      // finished record stands and nothing new is offered.
+      let emptied;
+      if (rebuild && operation === 'mirrorpreview' && result.state === 'mirror_done' && previous) {
+        const plan = await inspect(client);
+        cached = { client, plan, at: now() };
+        const occupied = await occupiedDestinations(plan, true);
+        if (occupied.length) return { ...result, occupied };
+        await setFinishedAside();
+        previous = null;
+        result = status(previous);
+        emptied = plan;
       }
       const recoverable = operation === 'mirrornext' && previous?.batch && !previous.blocked && result.state === 'mirror_recovery';
       if (operation === 'mirrorstatus' || (!recoverable && !['mirror_idle', 'mirror_progress'].includes(result.state))) return result;
@@ -505,17 +547,11 @@ export function mirrorControl(config, now = Date.now) {
       if (operation === 'mirrorapprove' && (!approval || input.confirm !== true ||
           approval.approval !== input.approval || (!approval.authorized && approval.expiresAt <= now()))) return { state: 'mirror_changed' };
       if (operation === 'mirrorapprove' && rebuild?.order) approval.authorized = true;
-      const reused = operation === 'mirrorapprove' && rebuild?.order ? reusablePlan(client, approvalReuseMs) : undefined;
+      const reused = emptied ?? (operation === 'mirrorapprove' && rebuild?.order ? reusablePlan(client, approvalReuseMs) : undefined);
       const plan = reused ?? await inspect(client);
       if (!reused) cached = { client, plan, at: now() };
-      const target = await plan.transport.readDestination({ requireEmpty: true });
-      if (!target) throw new MirrorPreflightError('destination', 'history_unverified');
-      if (target.length) throw new MirrorPreflightError('destination', 'destination_not_empty');
-      if (local) {
-        const organized = await plan.transport.local.read({ requireEmpty: true });
-        if (!organized) throw new MirrorPreflightError('local', 'history_unverified');
-        if (organized.length) throw new MirrorPreflightError('local', 'destination_not_empty');
-      }
+      const occupied = emptied ? [] : await occupiedDestinations(plan);
+      if (occupied.length) throw new MirrorPreflightError(occupied[0], 'destination_not_empty');
       if (operation === 'mirrorapprove') {
         return plan.evidence === approval.evidence && (approval.authorized || approval.expiresAt > now())
           ? await approve(approval, plan) : { state: 'mirror_changed' };
