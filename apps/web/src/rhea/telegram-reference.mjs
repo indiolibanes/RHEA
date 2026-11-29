@@ -1,6 +1,6 @@
 import { DriveError } from './drive-files.mjs';
 
-const referenceName = 'RHEA - Referência de nomes.md';
+const referenceName = 'RHEA — Files Structured.md';
 const maxBytes = 2 * 1024 ** 2;
 const formats = new Set(['text/markdown', 'text/plain', 'text/x-markdown', 'application/octet-stream']);
 const notFound = () => new DriveError(404, 'O Drive conectado não disponibilizou o Markdown de referência.', 'reference_missing');

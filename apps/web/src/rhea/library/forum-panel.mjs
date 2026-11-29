@@ -370,7 +370,7 @@ async function refreshReference() {
         return;
       }
       notice(payload?.code === 'reference_missing' ?
-        'Nenhum Markdown de referência na pasta da RHEA no Drive. Envie o arquivo .md pela aba Armazenamento (de preferência com o nome "RHEA - Referência de nomes.md") e toque em Atualizar Markdown.' :
+        'Nenhum Markdown de referência na pasta da RHEA no Drive. Envie o arquivo .md pela aba Armazenamento (de preferência com o nome "RHEA — Files Structured.md") e toque em Atualizar Markdown.' :
         payload?.code === 'reference_ambiguous' ? 'Confira se há apenas uma referência com esse nome na pasta da RHEA.' :
         response.status === 413 || response.status === 415 ? 'Use um arquivo Markdown de até 2 MiB.' :
         'Não foi possível atualizar o Markdown do Drive. Tente novamente.');
