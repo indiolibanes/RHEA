@@ -42,7 +42,7 @@ export function verifyMirror(base) {
       if (!(path in stamp.files) && !owned(path, stamp.hostOwned)) problems.push(path + ' não veio da RHEA nem é do host.');
     }
   }
-  for (const path of stamp.hostOwned.filter(item => !item.endsWith('/') && item.endsWith('host.mjs'))) {
+  for (const path of stamp.hostOwned.filter(item => !item.endsWith('/') && /host(-site\.ts|\.mjs)$/.test(item))) {
     if (!existsSync(join(base, path))) problems.push('O host precisa ter ' + path + '.');
   }
   return problems;

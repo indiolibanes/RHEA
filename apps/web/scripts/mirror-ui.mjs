@@ -77,6 +77,6 @@ writeFileSync(join(host, manifest.stamp), JSON.stringify({
   include: manifest.include, hostOwned: manifest.hostOwned, files,
 }, null, 2) + '\n');
 
-const missingHost = manifest.hostOwned.filter(path => path.endsWith('host.mjs') && !existsSync(join(host, path)));
+const missingHost = manifest.hostOwned.filter(path => /host(-site\.ts|\.mjs)$/.test(path) && !existsSync(join(host, path)));
 console.log(sources.length + ' arquivos espelhados (' + changed + ' atualizados, ' + removed.length + ' removidos) de ' + manifest.source + '@' + commit.slice(0, 7) + '.');
-if (missingHost.length) console.log('Crie no host: ' + missingHost.join(', ') + ' (copie o da RHEA e ajuste api, header, storage e os textos).');
+if (missingHost.length) console.log('Crie no host: ' + missingHost.join(', ') + ' (copie os da RHEA e ajuste api, header, storage, os textos e rheaPages).');

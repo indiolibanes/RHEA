@@ -12,6 +12,7 @@
   ],
   "hostOwned": [
     "src/rhea/host.mjs",
+    "src/rhea/host-site.ts",
     "src/rhea/access-gate.mjs",
     "src/rhea/deployment.mjs",
     "src/rhea/drive-files.mjs",

@@ -14,29 +14,32 @@ test('mirror copies the interface, keeps host files and is verifiable without RH
   mkdirSync(join(host, 'src/rhea/mcp'), { recursive: true });
   const ownHost = "export const host = { api: '/api/relay' };\n";
   writeFileSync(join(host, 'src/rhea/host.mjs'), ownHost);
+  writeFileSync(join(host, 'src/rhea/host-site.ts'), 'export const rheaPages = !isShare;\n');
   writeFileSync(join(host, 'src/rhea/mcp/worker.mjs'), '// host server module\n');
-  mkdirSync(join(host, 'src/pages/rhea/mega'), { recursive: true });
-  writeFileSync(join(host, 'src/pages/rhea/mega/[...entry].astro'), 'old page\n');
+  mkdirSync(join(host, 'src/pages/rhea'), { recursive: true });
+  writeFileSync(join(host, 'src/pages/rhea/old-page.astro'), 'old page\n');
 
   assert.match(mirror(host), /arquivos espelhados/);
   assert.equal(readFileSync(join(host, 'src/rhea/host.mjs'), 'utf8'), ownHost, 'host.mjs stays the host\'s');
   assert.ok(existsSync(join(host, 'src/rhea/mcp/worker.mjs')));
+  assert.equal(readFileSync(join(host, 'src/rhea/host-site.ts'), 'utf8'), 'export const rheaPages = !isShare;\n');
   assert.ok(!existsSync(join(host, 'src/rhea/access-gate.mjs')), 'server modules are not mirrored');
   assert.equal(readFileSync(join(host, 'src/rhea/library/library-flow.mjs'), 'utf8'), readFileSync(join(web, 'src/rhea/library/library-flow.mjs'), 'utf8'));
   assert.ok(existsSync(join(host, 'public/rhea-ui/settings.js')) && existsSync(join(host, 'tests/rhea-library-flow-smoke.py')));
   assert.ok(existsSync(join(host, 'scripts/verify-rhea-mirror.mjs')));
 
   // A file left from the host's old layout is reported until removed.
-  assert.deepEqual(verifyMirror(host), ['src/pages/rhea/mega/[...entry].astro não veio da RHEA nem é do host.']);
+  assert.deepEqual(verifyMirror(host), ['src/pages/rhea/old-page.astro não veio da RHEA nem é do host.']);
   const run = spawnSync(process.execPath, ['scripts/verify-rhea-mirror.mjs'], { cwd: host, encoding: 'utf8' });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /\[\.\.\.entry\]\.astro/);
+  assert.match(run.stderr, /old-page\.astro/);
 });
 
 test('verification fails on an edit made in the host and passes after mirroring again', () => {
   const host = mkdtempSync(join(tmpdir(), 'rhea-host-'));
   mkdirSync(join(host, 'src/rhea'), { recursive: true });
   writeFileSync(join(host, 'src/rhea/host.mjs'), "export const host = {};\n");
+  writeFileSync(join(host, 'src/rhea/host-site.ts'), "export const rheaPages = true;\n");
   mirror(host);
   assert.deepEqual(verifyMirror(host), []);
 

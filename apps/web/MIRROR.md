@@ -12,6 +12,8 @@ a portfolio subdomain later — serve an exact copy.
 - `src/rhea/host.mjs` — the API prefix (`/api/rhea`, `/api/relay`, ...), the request header
   prefix, the browser storage prefix and the words shown in the pages (name, context line,
   home link, title suffix). Every mirrored module and page reads these values from here.
+- `src/rhea/host-site.ts` — `rheaPages`, read by the pages at build time: a host with several
+  builds (the Private also builds share.horologiarius.com) turns the RHEA pages off there.
 - Server modules (`access-gate.mjs`, `deployment.mjs`, `drive-files.mjs`, `mcp/`): each host
   keeps its own authentication, bindings and Drive root.
 
@@ -35,7 +37,7 @@ in RHEA first and mirrored again.
 
 ## A new host
 
-1. Copy `src/rhea/host.mjs` from RHEA into the host and adjust its values.
+1. Copy `src/rhea/host.mjs` and `src/rhea/host-site.ts` from RHEA into the host and adjust them.
 2. Provide the server side under the chosen API prefix (Pages Functions or a proxy to RHEA).
 3. Run the mirror, add `node scripts/verify-rhea-mirror.mjs` to the host's checks and run the
    mirrored smokes there: they read the API prefix, headers and title from `host.mjs`.
