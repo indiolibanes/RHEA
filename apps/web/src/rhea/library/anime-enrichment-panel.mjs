@@ -23,7 +23,11 @@ const get = id => root.querySelector('#enrich-' + id);
 const select = get('group');
 const title = get('title');
 const status = get('status');
-const publication = organizationPublication(get, root.dataset.telegramEndpoint);
+let writeState = { state: 'idle', detail: {} };
+const publication = organizationPublication(get, root.dataset.telegramEndpoint, { onState: (state, detail) => {
+  writeState = { state, detail };
+  renderWriteActions();
+} });
 let source;
 let groups = [];
 let active;
@@ -1278,9 +1282,41 @@ async function importLetterMetadata(plan) {
   }
   feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.');
   renderLetterWorks(plan, run);
-  })();
+  })().finally(() => {
+    run.done = true;
+    renderWriteActions();
+  });
   return run.settled;
 }
+
+// ── Write buttons ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Right after the check and the MyAnimeList import: "Autorizar escrita" writes the Markdown names, the cover sheets
+// and the copy; "Refazer escrita" checks the letter again from empty topics ("Tentar novamente" after a refusal).
+function renderWriteActions() {
+  const { state, detail } = writeState;
+  const actions = get('write-actions');
+  const authorize = get('write-authorize');
+  const redo = get('write-redo');
+  const hint = get('write-hint');
+  const alert = get('write-alert');
+  const metadataReady = !letterMetadata || letterMetadata.done === true;
+  actions.hidden = !rebuildSelection || state === 'idle';
+  authorize.disabled = state !== 'ready' || !metadataReady;
+  redo.disabled = ['checking', 'writing'].includes(state);
+  redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
+  hint.hidden = actions.hidden || !(state === 'checking' || (state === 'ready' && !metadataReady));
+  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' :
+    'Autorizar escrita fica disponível ao fim da importação das fichas do MyAnimeList.';
+  alert.hidden = state !== 'occupied';
+  if (state === 'occupied') {
+    const topics = detail.topics ?? [];
+    alert.textContent = (topics.length > 1 ? 'Os tópicos ' + topics.join(' e ') + ' já têm arquivos.' :
+      'O tópico ' + (topics[0] ?? 'de destino') + ' já tem arquivos.') +
+      ' A escrita sempre começa com os tópicos vazios: apague esses arquivos no Telegram e toque em Tentar novamente.';
+  }
+}
+get('write-authorize').addEventListener('click', () => publication.authorize());
+get('write-redo').addEventListener('click', () => publication.redo());
 
 const infoAnimeNotes = {
   confirmed: item => 'conferida no InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),

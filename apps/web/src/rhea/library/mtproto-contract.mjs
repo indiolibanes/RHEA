@@ -151,8 +151,8 @@ export function mtprotoResult(state, extra = {}, operation) {
     body.mirror = mirrorResponse(state, extra.mirror, isRebuildOperation(operation) ? rebuildLimit : undefined);
     if (!body.mirror) return mtprotoResult('unavailable');
   }
-  // A finished letter reopened: the destinations that still hold posts (empty both to run it again).
-  if (state === 'mirror_done' && Array.isArray(extra.occupied)) {
+  // The destinations of a letter that still hold posts: they must be emptied before it is written.
+  if (['mirror_ineligible', 'mirror_changed'].includes(state) && Array.isArray(extra.occupied)) {
     const occupied = extra.occupied.filter(side => ['local', 'destination'].includes(side));
     if (occupied.length === extra.occupied.length && occupied.length <= 2 && new Set(occupied).size === occupied.length) body.occupied = occupied;
   }

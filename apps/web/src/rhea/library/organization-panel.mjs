@@ -2,7 +2,9 @@ import { organizationInput, rebuildIntakeScan, rebuildLimit } from './organizati
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
 
-export function organizationPublication(get, endpoint) {
+// `onState` follows an automatic letter write for the buttons beside the letter: checking, ready, occupied (with the
+// destinations that still hold posts), writing, done, error or idle.
+export function organizationPublication(get, endpoint, { onState = () => {} } = {}) {
   const container = get('publish');
   const dialog = get('publish-dialog');
   const review = get('publish-review');
@@ -34,6 +36,11 @@ export function organizationPublication(get, endpoint) {
   let pollTimer;
   let previewDeferred = false;
   const activity = watchRebuildActivity(get, endpoint, updateActivity);
+  let writeState = 'idle';
+  const notify = (state, detail = {}) => {
+    writeState = state;
+    onState(state, detail);
+  };
 
   function updateActivity() {
     if (!rebuild) return;
@@ -114,6 +121,7 @@ export function organizationPublication(get, endpoint) {
     review.hidden = review.disabled = false;
     status.textContent = '';
     run.textContent = 'Executar cópia';
+    notify('idle');
   }
 
   function showCooldown(action) {
@@ -193,6 +201,7 @@ export function organizationPublication(get, endpoint) {
     rows.backup.bar.closest('li').hidden = rebuild && !hasBackup();
     rows.local.bar.closest('li').querySelector('span').textContent = rebuild ? 'Tópico [NEW]' : 'Mesmo grupo';
     get('publish-title').textContent = rebuild ? 'Aprovar reconstrução da letra' : 'Aprovar cópia para os dois tópicos';
+    // An automatic letter is authorized by the buttons beside the letter, not by this one.
     review.hidden = isAutomaticRebuild();
     review.textContent = isAutomaticRebuild() ? 'Autorizar e executar' : rebuild ? 'Revisar reconstrução' : 'Revisar publicação';
     get('publish-approve').textContent = isAutomaticRebuild() ? 'Autorizar e executar' : 'Aprovar cópia';
@@ -344,12 +353,18 @@ export function organizationPublication(get, endpoint) {
         (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
       status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
         queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
-      // Reopened after it finished: to run the same letter again, both destinations must be empty.
-      if (result.state === 'mirror_done' && rebuild && Array.isArray(result.occupied) && result.occupied.length) {
-        const names = { local: 'Letter ' + selection.letter + ' [NEW]', destination: hasBackup() ? 'o tópico do backup' : 'Letter ' + selection.letter + ' [NEW]' };
-        status.textContent += '. Para refazer esta letra, limpe o histórico de ' +
-          [...new Set(result.occupied.map(side => names[side]))].join(' e de ') + ' e abra a letra de novo.';
-      }
+      if (isAutomaticRebuild()) notify(result.state === 'mirror_done' ? 'done' : 'writing');
+      return;
+    }
+    // A letter is written only into empty topics: name each one that still holds posts.
+    if (rebuild && result.issue?.code === 'destination_not_empty') {
+      const occupied = (Array.isArray(result.occupied) && result.occupied.length ? result.occupied : [result.issue.side])
+        .toSorted((a, b) => (a === 'local' ? 0 : 1) - (b === 'local' ? 0 : 1));
+      const names = occupied.map(side => side === 'local' || !hasBackup() ?
+        'Letter ' + selection.letter + ' [NEW]' : 'Letter ' + selection.letter + ' do grupo de backup');
+      status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
+        'O tópico ' + names[0] + ' já tem arquivos') + '. Apague-os no Telegram e toque em Tentar novamente.';
+      notify('occupied', { topics: names });
       return;
     }
     const messages = {
@@ -369,6 +384,7 @@ export function organizationPublication(get, endpoint) {
     }
     status.textContent = recoveryMessage ?? (reason && side ? side + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
+    if (isAutomaticRebuild() && !['busy', 'unavailable', 'rate_limited'].includes(result.state)) notify('error');
   }
 
   async function handle(action, automatic = false) {
@@ -422,6 +438,7 @@ export function organizationPublication(get, endpoint) {
         }
       } else {
         status.textContent = action === 'preview' ? 'Conferindo as publicações e os dois destinos…' : 'Registrando sua autorização…';
+        if (isAutomaticRebuild()) notify(action === 'preview' && !approveAfterPreview ? 'checking' : 'writing');
         const result = await request(action, signal, action === 'approve' ? { approval, confirm: true } : undefined);
         if (signal.aborted) return;
         if (action === 'preview' && result.state === 'mirror_preview') {
@@ -453,7 +470,7 @@ export function organizationPublication(get, endpoint) {
               approveAfterPreview = false;
               approved = true;
               nextAction = 'approve';
-            } else review.hidden = false;
+            } else notify('ready');
           } else {
             get('publish-files').replaceChildren(...preview.posts.map(post =>
               Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));
@@ -504,16 +521,16 @@ export function organizationPublication(get, endpoint) {
 
   // Closing the dialog returns focus to the control that opened it, or to the next action after approval.
   dialog.addEventListener('close', () => { if (selection && !approved) review.focus(); });
-  review.addEventListener('click', () => {
-    if (isAutomaticRebuild()) {
-      if (!approval || active || activity.blocks) return;
+  // "Autorizar escrita": the caption step (Markdown names, cover sheets), then the copy, in one authorization.
+  function authorize() {
+      if (!isAutomaticRebuild() || !approval || active || activity.blocks || approved) return;
       approved = true;
       review.hidden = true;
       status.focus();
       retryUntil = 0;
       resumeAfterWait = true;
+      notify('writing');
       const step = beforeApprove;
-      beforeApprove = undefined;
       if (!step) {
         saveCopy();
         void handle('approve', true);
@@ -533,10 +550,28 @@ export function organizationPublication(get, endpoint) {
         if (active === controller) active = undefined;
         if (controller.signal.aborted) return;
         approved = false;
-        review.hidden = false;
-        status.textContent = 'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar e executar para tentar de novo.';
+        status.textContent = 'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar escrita para tentar de novo.';
+        notify('ready');
       });
-    } else void handle('preview');
+  }
+
+  // "Refazer escrita" / "Tentar novamente": the same letter is checked again from the start; the reader writes only
+  // into empty topics, so a finished or partial copy asks for its topics to be emptied first.
+  function redo() {
+    if (!selection || !isAutomaticRebuild() || active || activity.blocks || (approved && !['done', 'error', 'occupied'].includes(writeState))) return;
+    const value = selection;
+    const ids = reconstructionIds;
+    const step = beforeApprove;
+    removeSavedCopy();
+    clear();
+    configure(value, ids);
+    beforeApprove = step;
+    void handle('preview', true);
+  }
+
+  review.addEventListener('click', () => {
+    if (isAutomaticRebuild()) authorize();
+    else void handle('preview');
   });
   get('publish-approve').addEventListener('click', () => {
     if (!approval || (rebuild && activity.blocks)) return;
@@ -563,5 +598,5 @@ export function organizationPublication(get, endpoint) {
     }
     saveCopy(true);
   });
-  return { clear, prepare, restore, stopActivity: activity.stop };
+  return { clear, prepare, restore, authorize, redo, stopActivity: activity.stop, get state() { return writeState; } };
 }
