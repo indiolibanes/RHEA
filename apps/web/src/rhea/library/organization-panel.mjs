@@ -546,11 +546,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           approveAfterPreview = true;
           void handle('preview', true);
         } else void handle('approve', true);
-      }, () => {
+      }, error => {
         if (active === controller) active = undefined;
         if (controller.signal.aborted) return;
         approved = false;
-        status.textContent = 'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar escrita para tentar de novo.';
+        status.textContent = error?.userMessage ??
+          'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar escrita para tentar de novo.';
         notify('ready');
       });
   }

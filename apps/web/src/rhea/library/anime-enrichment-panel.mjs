@@ -1216,6 +1216,7 @@ async function importLetterMetadata(plan) {
   letterMetadata?.controller.abort();
   const controller = new AbortController();
   const run = letterMetadata = { key, controller, partial: new Map() };
+  renderWriteActions();
   // The authorization waits for this promise, so the covers get the entries found for their works.
   run.settled = (async () => {
   const provider = animeProviderPreference();
@@ -1292,6 +1293,24 @@ async function importLetterMetadata(plan) {
 // ── Write buttons ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Right after the check and the MyAnimeList import: "Autorizar escrita" writes the Markdown names, the cover sheets
 // and the copy; "Refazer escrita" checks the letter again from empty topics ("Tentar novamente" after a refusal).
+// The copy never runs as a plain paste: the writing opens only when the MyAnimeList import finished with entries.
+// 'waiting' = still checking or importing, 'blocked' = it cannot continue until the operator fixes something.
+function sheetGate() {
+  const run = letterMetadata;
+  if (!rebuildSelection) return { state: 'waiting', message: '' };
+  if (!run) return { state: 'waiting', message: 'Aguardando a verificação do MyAnimeList antes de liberar a escrita…' };
+  if (!run.done) return { state: 'waiting', message: 'Autorizar escrita fica disponível ao fim da importação das fichas do MyAnimeList.' };
+  const result = run.result;
+  if (!result) return { state: 'blocked', message: 'A importação das fichas foi interrompida. Toque em Refazer escrita para consultar de novo.' };
+  if (result.fatal) return { state: 'blocked', message: lookupMessage(result.fatal, animeProviderPreference()) +
+    ' A escrita só é liberada com as fichas importadas, para não copiar apenas o seu trabalho. Corrija a configuração e toque em Refazer escrita.' };
+  if (!result.imported.size) return { state: 'blocked', message: 'Nenhuma obra desta letra recebeu ficha do MyAnimeList, então a escrita não foi liberada. ' +
+    'Confira os títulos da lista acima e toque em Refazer escrita.' };
+  const open = result.unresolved.length;
+  return { state: 'ready', message: open ? open + (open === 1 ? ' obra segue sem ficha' : ' obras seguem sem ficha') +
+    ' (marcadas na lista); as demais recebem a ficha e todas recebem os nomes do Markdown.' : '' };
+}
+
 function renderWriteActions() {
   const { state, detail } = writeState;
   const actions = get('write-actions');
@@ -1299,14 +1318,15 @@ function renderWriteActions() {
   const redo = get('write-redo');
   const hint = get('write-hint');
   const alert = get('write-alert');
-  const metadataReady = !letterMetadata || letterMetadata.done === true;
+  const gate = sheetGate();
   actions.hidden = !rebuildSelection || state === 'idle';
-  authorize.disabled = state !== 'ready' || !metadataReady;
+  authorize.disabled = state !== 'ready' || gate.state !== 'ready';
   redo.disabled = ['checking', 'writing'].includes(state);
   redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
-  hint.hidden = actions.hidden || !(state === 'checking' || (state === 'ready' && !metadataReady));
-  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' :
-    'Autorizar escrita fica disponível ao fim da importação das fichas do MyAnimeList.';
+  const gateText = state === 'ready' ? gate.message : '';
+  hint.hidden = actions.hidden || !(state === 'checking' || gateText);
+  hint.dataset.tone = gate.state === 'blocked' && state === 'ready' ? 'blocked' : 'info';
+  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' : gateText;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
     const topics = detail.topics ?? [];
@@ -1330,13 +1350,18 @@ const infoAnimeNotes = {
 function captionCorrections(plan, currentPosts) {
   const originals = new Map([...source.posts, ...currentPosts].map(post => [post.id, post]));
   const topics = new Map();
+  // Captions that already carry the Markdown name or the sheet count as written; they are not a reason to stop.
+  topics.satisfied = 0;
   for (const group of plan.groups) {
     const topicId = group.origin === 'current' ? rebuildSelection.current.id : source.topicId;
     for (const post of group.posts) {
       const original = originals.get(post.id);
+      // A file Telegram already shows under its Markdown name needs no caption and is not a missing name.
+      if (!post.referenceName && original?.filename && !original.protected && source.reference?.match(original.filename)?.reason === 'exact') topics.satisfied++;
       if (!post.referenceName || !original?.filename || original.protected) continue;
       const name = source.reference?.match(original.filename)?.name;
       const caption = original.caption ?? '';
+      if (name && hasReleaseCaption(caption, name)) topics.satisfied++;
       if (!name || hasReleaseCaption(caption, name) || captionWithReleaseName(name, caption).length > 1024) continue;
       if (!topics.has(topicId)) topics.set(topicId, []);
       topics.get(topicId).push({ id: post.id, filename: original.filename, name, caption });
@@ -1346,6 +1371,7 @@ function captionCorrections(plan, currentPosts) {
     // Covers are read from the letter's own topic, also when they now lead files from Requests.
     const coverTopic = rebuildSelection.current.id;
     const candidate = letterMetadata?.result?.imported.get(group.key);
+    if (cover?.kind === 'cover' && !cover.protected && candidate && hasCoverDetails(cover.caption)) topics.satisfied++;
     if (cover?.kind === 'cover' && !cover.protected && candidate && !hasCoverDetails(cover.caption)) {
       const details = coverDetails(candidate, { caption: cover.caption ?? '', fansub: group.release ?? fansubOf(group, source.reference) });
       if (details) {
@@ -1364,11 +1390,18 @@ function captionStep(plan) {
     if (letterMetadata?.settled && !letterMetadata.result?.imported) say('Aguardando as fichas do MyAnimeList antes de escrever as legendas…');
     await letterMetadata?.settled;
     if (signal.aborted) return false;
+    // A plain paste of the operator's own work is never an outcome: no sheets and no names means stop and say why.
+    const gate = sheetGate();
+    if (gate.state !== 'ready') throw Object.assign(new Error('sheets missing'), { userMessage: gate.message || 'As fichas do MyAnimeList ainda não estão prontas.' });
     const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
     const total = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
+    if (!total && !corrections.satisfied) throw Object.assign(new Error('nothing to write'), {
+      userMessage: 'Nenhum nome do Markdown nem ficha pôde ser escrito nesta letra (nenhum arquivo casou com o Markdown e nenhuma capa foi encontrada). Nada foi copiado.' });
     if (!total) return false;
     let done = 0;
     let updated = 0;
+    const names = [];
+    const covers = [];
     for (const [topicId, posts] of corrections) {
       for (let start = 0; start < posts.length;) {
         const batch = posts.slice(start, start + catalogCaptionBatch);
@@ -1395,12 +1428,14 @@ function captionStep(plan) {
         }
         const receipts = result.state === 'catalog_captions' && catalogCaptionResponse(result.results);
         if (!response.ok || !receipts) throw new Error('caption step failed: ' + (result.state ?? response.status));
+        for (const row of receipts) if (row.outcome === 'updated') (batch.find(post => post.id === row.id)?.kind === 'cover' ? covers : names).push(row.id);
         updated += receipts.filter(row => row.outcome === 'updated').length;
         done += batch.length;
         start += batch.length;
       }
     }
-    say(updated + (updated === 1 ? ' legenda atualizada' : ' legendas atualizadas') + ' com os nomes do Markdown e as fichas. Conferindo a letra antes de copiar…');
+    say(names.length + (names.length === 1 ? ' nome do Markdown escrito' : ' nomes do Markdown escritos') + ' e ' + covers.length +
+      (covers.length === 1 ? ' ficha do MyAnimeList escrita' : ' fichas do MyAnimeList escritas') + '. Conferindo a letra antes de copiar…');
     return updated > 0;
   };
 }
