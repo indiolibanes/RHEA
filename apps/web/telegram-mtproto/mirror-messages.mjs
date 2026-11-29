@@ -18,9 +18,33 @@ const fixtureBytes = 25 * 1024 ** 2;
 const largeFixtureBytes = 4 * 1024 ** 3;
 const reusable = media => /^-?[0-9]{1,20}$/.test(media?.id?.toString() ?? '') &&
   media.fileReference?.length > 0 && Boolean(media.accessHash);
-const safeEntities = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
+const copyableEntities = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
   'MessageEntityStrike', 'MessageEntitySpoiler', 'MessageEntityCode', 'MessageEntityPre',
-  'MessageEntityUrl', 'MessageEntityTextUrl', 'MessageEntityBlockquote']);
+  'MessageEntityUrl', 'MessageEntityTextUrl', 'MessageEntityBlockquote', 'MessageEntityCustomEmoji',
+  'MessageEntityFormattedDate', 'MessageEntityMention', 'MessageEntityHashtag', 'MessageEntityCashtag',
+  'MessageEntityEmail', 'MessageEntityPhone', 'MessageEntityBotCommand']);
+
+function entitySignature(text, entities, reject) {
+  if (!Array.isArray(entities)) return reject('text_entity');
+  // Telegram expresses ranges in UTF-16 units. A range cannot split a surrogate pair.
+  const splitsCharacter = index => text.charCodeAt(index - 1) >= 0xD800 && text.charCodeAt(index - 1) <= 0xDBFF &&
+    text.charCodeAt(index) >= 0xDC00 && text.charCodeAt(index) <= 0xDFFF;
+  const signature = [];
+  for (const entity of entities) {
+    if (entity?.className === 'MessageEntityMentionName') return reject('text_mention');
+    if (!copyableEntities.has(entity?.className)) return reject('text_entity');
+    const { offset, length } = entity;
+    const end = offset + length;
+    if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 1 ||
+        end > text.length || splitsCharacter(offset) || splitsCharacter(end)) return reject('text_bounds');
+    try {
+      signature.push(Buffer.from(entity.getBytes()).toString('hex'));
+    } catch {
+      return reject('text_entity');
+    }
+  }
+  return signature;
+}
 
 function describeDocument(media, reject, byteLimit) {
   const { document } = media;
@@ -52,11 +76,11 @@ function describe(message, topicId, reject, byteLimit) {
       reply.replyFrom || reply.replyMedia || reply.quoteText || reply.quoteEntities?.length || reply.quote) return reject('reply');
   if (message.noforwards || message.ttlPeriod || message.media?.ttlSeconds) return reject('protected_or_temporary');
   if (message.viaBotId || message.fwdFrom || message.replyMarkup) return reject('forwarded_or_bot');
-  if (typeof message.message !== 'string' || message.message.length > 4096) return reject('text_format');
-  const rawEntities = message.entities ?? [];
-  if (rawEntities.some(entity => !safeEntities.has(entity.className))) return reject('text_format');
-  const contents = { text: message.message, entities: rawEntities.map(entity => Buffer.from(entity.getBytes()).toString('hex')),
-    kind: 'text' };
+  if (typeof message.message !== 'string') return reject('text_format');
+  if (message.message.length > 4096) return reject('text_length');
+  const entities = entitySignature(message.message, message.entities ?? [], reject);
+  if (!entities) return null;
+  const contents = { text: message.message, entities, kind: 'text' };
   const media = message.media;
   if (media && media.className !== 'MessageMediaEmpty') {
     if (media.className === 'MessageMediaDocument') {

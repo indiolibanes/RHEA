@@ -7,7 +7,7 @@ import { Api } from 'teleproto';
 import { mtprotoPage } from '../functions/api/rhea/telegram-mtproto.js';
 import { mtprotoControl } from './control.mjs';
 import { mirrorControl } from './mirror.mjs';
-import { openMirror, topicSnapshot } from './mirror-messages.mjs';
+import { MirrorPreflightError, openMirror, topicSnapshot } from './mirror-messages.mjs';
 import { configuration } from './server.mjs';
 
 const source = { channelId: '11111', inviteHash: 'fixtureSourceInvite', topicId: 10 };
@@ -45,6 +45,19 @@ function fixtures() {
     post(source, 12, { message: 'secret', entities: [spoiler], replyTo: { replyToMsgId: 11, replyToTopId: 10 } }),
     post(source, 13, { groupedId: 9n, media: document(701) }),
     post(source, 14, { groupedId: 9n, media: document(702) }),
+  ];
+}
+
+const formattedText = '🟦 #Anime @arquivo contato@example.test $RHEA amanhã';
+function formattedEntities() {
+  const range = value => ({ offset: formattedText.indexOf(value), length: value.length });
+  return [
+    new Api.MessageEntityCustomEmoji({ ...range('🟦'), documentId: 108n }),
+    new Api.MessageEntityHashtag(range('#Anime')),
+    new Api.MessageEntityMention(range('@arquivo')),
+    new Api.MessageEntityEmail(range('contato@example.test')),
+    new Api.MessageEntityCashtag(range('$RHEA')),
+    new Api.MessageEntityFormattedDate({ ...range('amanhã'), date: 1770000000, shortDate: true }),
   ];
 }
 const getReplies = (scope, posts) => ({ count: posts.length, messages: [...posts].reverse().concat(root(scope)) });
@@ -181,12 +194,35 @@ test('rejects partial topics, out-of-topic messages and noncontiguous albums', a
   assert.equal((await f.call('mirrorpreview')).state, 'mirror_ineligible');
 });
 
+test('checks caption ranges and distinguishes formatting that needs review', () => {
+  const caption = post(source, 1772, { message: formattedText, entities: formattedEntities(), media: photo() });
+  const inspect = publication => topicSnapshot(getReplies(source, [publication]), source.channelId, source.topicId,
+    (code, postId, detail) => { throw new MirrorPreflightError('source', code, postId, detail); });
+  assert.deepEqual(inspect(caption)[0].contents.entities,
+    caption.entities.map(entity => Buffer.from(entity.getBytes()).toString('hex')));
+  const cases = [
+    [{ entities: [new Api.MessageEntityBold({ offset: 1, length: 1 })] }, 'text_bounds'],
+    [{ entities: [new Api.MessageEntityItalic({ offset: 0, length: formattedText.length + 1 })] }, 'text_bounds'],
+    [{ entities: [new Api.MessageEntityMentionName({ offset: 3, length: 6, userId: 777n })] }, 'text_mention'],
+    [{ entities: [new Api.MessageEntityUnknown({ offset: 3, length: 6 })] }, 'text_entity'],
+    [{ message: 'a'.repeat(4097) }, 'text_length'],
+  ];
+  for (const [changes, detail] of cases) {
+    assert.throws(() => inspect({ ...caption, ...changes }), {
+      issue: { side: 'source', code: 'unsupported_post', postId: 1772, detail },
+    });
+  }
+});
+
 test('Teleproto RPCs target the pinned forum topic and reuse native files', async () => {
   const channels = [source, destination].map(scope => ({ id: BigInt(scope.channelId), accessHash: 100n,
     title: scope.channelId, creator: true, forum: true, megagroup: true }));
   const privateChat = async scope => channels.find(channel => channel.id.toString() === scope.channelId);
   const peerFor = channel => new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const posts = fixtures();
+  const entities = formattedEntities();
+  Object.assign(posts[0], { message: formattedText, entities });
+  Object.assign(posts[2], { message: formattedText, entities });
   const seen = [];
   const invoke = async (rpc, options) => {
     assert.ok(rpc.getBytes().length > 0);
@@ -211,6 +247,8 @@ test('Teleproto RPCs target the pinned forum topic and reuse native files', asyn
   assert.deepEqual(await mirror.copy(inventory.slice(1, 2), [2n], 31), [31]);
   assert.deepEqual(await mirror.copy(inventory.slice(2), [3n, 4n], null), [31, 32]);
   assert.ok(seen[0] instanceof Api.messages.SendMedia);
+  assert.equal(seen[0].message, formattedText);
+  assert.deepEqual(seen[0].entities, entities);
   assert.equal(seen[0].media.spoiler, true);
   assert.equal(seen[0].replyTo.replyToMsgId, destination.topicId);
   assert.ok(seen[1] instanceof Api.messages.SendMessage);
@@ -218,6 +256,8 @@ test('Teleproto RPCs target the pinned forum topic and reuse native files', asyn
   assert.equal(seen[1].replyTo.topMsgId, destination.topicId);
   assert.deepEqual(seen[1].entities, [spoiler]);
   assert.ok(seen[2] instanceof Api.messages.SendMultiMedia);
+  assert.equal(seen[2].multiMedia[0].message, formattedText);
+  assert.deepEqual(seen[2].multiMedia[0].entities, entities);
   assert.deepEqual(seen[2].multiMedia.map(item => item.media.id.id.toString()), ['701', '702']);
   assert.equal(await mirror.verifyMedia(inventory), true);
 
