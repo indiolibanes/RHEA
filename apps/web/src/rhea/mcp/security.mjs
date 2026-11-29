@@ -55,6 +55,15 @@ function accessPolicy(raw, tenantOnly) {
   } catch { return disabled; }
 }
 
+// Scopes and tool names are stored and published under one namespace. A deployment that already issued
+// `relay:*` grants keeps that contract with RHEA_MCP_NAMESPACE=relay; internal code only sees `rhea_*`.
+export function names(namespace = 'rhea') {
+  const scope = { read: namespace + ':read', propose: namespace + ':propose', organize: namespace + ':organize' };
+  return { namespace, scope, readPropose: scope.read + ' ' + scope.propose, readOrganize: scope.read + ' ' + scope.organize,
+    publicTool: name => namespace + name.slice(4),
+    internalTool: name => typeof name === 'string' && name.startsWith(namespace + '_') ? 'rhea' + name.slice(namespace.length) : null };
+}
+
 export function configuration(env) {
   const origin = fixedOrigin(env.RHEA_MCP_ORIGIN);
   const approval = fixedOrigin(env.RHEA_MCP_APPROVAL_ORIGIN);
@@ -73,6 +82,8 @@ export function configuration(env) {
         provider: ['gpt', 'claude', 'gemini'].includes(item.provider) ? item.provider : null,
         propose: item.propose === true, organize: item.organize === true, loopbackPort: item.loopbackPort === true });
     }
+    const namespace = env.RHEA_MCP_NAMESPACE ?? 'rhea';
+    if (!['rhea', 'relay'].includes(namespace)) return null;
     const clientId = env.RHEA_GOOGLE_CLIENT_ID;
     const clientSecret = env.RHEA_GOOGLE_CLIENT_SECRET;
     const persistent = env.RHEA_DRIVE_PERSISTENCE === 'true';
@@ -80,7 +91,7 @@ export function configuration(env) {
       /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) &&
       typeof clientSecret === 'string' && clientSecret && !/\s/.test(clientSecret)
       ? { clientId, clientSecret } : null;
-    return { origin, approval, resource: origin + '/mcp', clients, secret: env.RHEA_MCP_KEY, db: env.RHEA_MCP_DB, google, persistent, policy: accessPolicy(env.RHEA_MCP_ACCESS_POLICY, env.RHEA_MCP_TENANT_ONLY === 'true') };
+    return { origin, approval, resource: origin + '/mcp', clients, names: names(namespace), secret: env.RHEA_MCP_KEY, db: env.RHEA_MCP_DB, google, persistent, policy: accessPolicy(env.RHEA_MCP_ACCESS_POLICY, env.RHEA_MCP_TENANT_ONLY === 'true') };
   } catch { return null; }
 }
 

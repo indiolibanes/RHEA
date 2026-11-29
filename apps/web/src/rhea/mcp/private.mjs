@@ -20,7 +20,7 @@ export function privateMcp(env, origin) {
     const client = cfg.clients.get(pending?.client);
     if (!client || !await access.permits(actor, pending.client)) return null;
     const canOrganize = Boolean(access.listed(actor) && cfg.google && session?.linkId && client.organize);
-    const canPropose = access.listed(actor) && client.propose && pending.scope === 'rhea:read rhea:propose';
+    const canPropose = access.listed(actor) && client.propose && pending.scope === cfg.names.readPropose;
     return { id, client: client.label, label: pending.label, redirectOrigin: new URL(pending.redirect).origin, canOrganize, canPropose,
       account: access.listed(actor) || session?.linkId ? session?.name ?? null : null,
       proof: await proofFor(cfg, id, actor, session, nonce) };
@@ -36,9 +36,9 @@ export function privateMcp(env, origin) {
     if (accepted && (!session?.token || typeof session.account !== 'string' || session.exp <= timestamp() + 30 ||
         (!access.listed(actor) && !session.linkId))) return { reconnect: true };
     if (organize === true && (!cfg.google || !session?.linkId || !client.organize)) return null;
-    if (propose === true && (!client.propose || pending.scope !== 'rhea:read rhea:propose')) return null;
-    const approvedScope = organize === true ? 'rhea:read rhea:organize' :
-      propose === true ? 'rhea:read rhea:propose' : 'rhea:read';
+    if (propose === true && (!client.propose || pending.scope !== cfg.names.readPropose)) return null;
+    const approvedScope = organize === true ? cfg.names.readOrganize :
+      propose === true ? cfg.names.readPropose : cfg.names.scope.read;
     if (accepted && !await access.permits(actor, pending.client, approvedScope, Boolean(session?.linkId))) return null;
     const result = await db.approve(id, actor, session, accepted, approvedScope, nonce);
     if (result) await db.audit({ actor: await actorTag(actor), client: result.client,

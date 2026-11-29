@@ -1,10 +1,10 @@
 import { digest, random, secretValue, timestamp, validSubject } from './security.mjs';
 
-const isRead = scope => scope === 'rhea:read';
 export const intentLifetime = 600;
 
 export function admission(cfg) {
   const { policy } = cfg;
+  const isRead = scope => scope === cfg.names.scope.read;
   const stmt = (sql, ...args) => cfg.db.prepare(sql).bind(...args);
   const owner = actor => policy.owners.includes(actor);
   const listed = actor => owner(actor) || policy.allowed.includes(actor);
@@ -13,7 +13,7 @@ export function admission(cfg) {
   const invited = (actor, client) => stmt(`SELECT 1 FROM rhea_mcp_invites
     WHERE actor=? AND client=? AND used IS NOT NULL AND revoked IS NULL`, actor, client).first();
 
-  async function permits(actor, client, scope = 'rhea:read', link) {
+  async function permits(actor, client, scope = cfg.names.scope.read, link) {
     if (!eligible(actor) || !cfg.clients.has(client)) return false;
     if (listed(actor)) return true;
     if (!cfg.google || !isRead(scope) || link === false) return false;

@@ -73,8 +73,8 @@ export function storage(config) {
   async function allowedGrant(grant) {
     const { scope } = grant;
     const client = config.clients.get(grant.client);
-    return (scope !== 'rhea:read rhea:propose' || client?.propose) &&
-      (scope !== 'rhea:read rhea:organize' || client?.organize) &&
+    return (scope !== config.names.readPropose || client?.propose) &&
+      (scope !== config.names.readOrganize || client?.organize) &&
       await policy.permits(grant.actor, grant.client, scope, Boolean(durableId(grant.google))) && await validLink(grant);
   }
 
@@ -122,7 +122,7 @@ export function storage(config) {
     if (!grant || grant.client !== client || grant.revoked != null || grant.expires <= time || grant.token_expires <= time ||
         !await allowedGrant(grant)) return null;
     const currentScope = grant.token_scope ?? grant.scope;
-    if (requestedScope && requestedScope !== currentScope && requestedScope !== 'rhea:read') return null;
+    if (requestedScope && requestedScope !== currentScope && requestedScope !== config.names.scope.read) return null;
     const accessScope = requestedScope ?? currentScope;
     const rotation = kind => proofDigest(config.secret, JSON.stringify(['rhea-refresh-rotation', kind, config.resource, client, grant.id, token]));
     // A short retry window can reproduce the same pair without storing bearer credentials.

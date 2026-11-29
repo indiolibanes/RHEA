@@ -32,7 +32,7 @@ export function proposals(cfg) {
   const stmt = (sql, ...args) => cfg.db.prepare(sql).bind(...args);
   const event = async (id, state, actor, client, action) => stmt(stateEvent, id, state,
     await proofDigest(cfg.secret, 'rhea-proposal-audit:' + actor), client, action, timestamp());
-  const valid = (grantId, actor, account) => storage(cfg).grantActive(grantId, actor, account, 'rhea:propose');
+  const valid = (grantId, actor, account) => storage(cfg).grantActive(grantId, actor, account, cfg.names.scope.propose);
   const activeGrant = 'EXISTS(SELECT 1 FROM oauth_grants g WHERE g.id=p.grant_id AND g.revoked IS NULL AND g.expires>?)';
 
   async function create(grant, action, args, token, fetcher) {

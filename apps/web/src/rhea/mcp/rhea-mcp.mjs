@@ -4,7 +4,7 @@ import { organizationTools, organizeTool } from './organize.mjs';
 import { proposals, writeTools } from './proposals.mjs';
 import { acceptsRedirect, boundedText, configuration, decryptGoogle, digest, json, one, redirect, safeHeaders, timestamp } from './security.mjs';
 import { storage } from './storage.mjs';
-import { readTool, readTools, validate } from './tools.mjs';
+import { readTool, readTools, shield, validate } from './tools.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const codeVerifier = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -16,17 +16,19 @@ const oauthError = (error, status = 400) => json({ error }, status, { Pragma: 'n
 const rpc = (id, result) => json({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id, error: { code, message } }, status);
 const safeId = id => typeof id === 'string' && id.length <= 160 || Number.isSafeInteger(id);
-const scopes = cfg => ['rhea:read', 'rhea:propose', ...(cfg.google ? ['rhea:organize'] : [])];
+const scopes = cfg => [cfg.names.scope.read, cfg.names.scope.propose, ...(cfg.google ? [cfg.names.scope.organize] : [])];
 function normalizeScope(scope, client, cfg) {
-  if (scope == null) return 'rhea:read';
+  const { read, propose, organize } = cfg.names.scope;
+  if (scope == null) return read;
   const requested = new Set(scope.split(/\s+/).filter(Boolean));
-  if (!requested.has('rhea:read')) return null;
-  if (requested.size === 1) return 'rhea:read';
+  if (!requested.has(read)) return null;
+  if (requested.size === 1) return read;
   if (requested.size !== 2) return null;
-  if (client?.propose && requested.has('rhea:propose')) return 'rhea:read rhea:propose';
-  if (cfg.google && client?.organize && requested.has('rhea:organize')) return 'rhea:read rhea:organize';
+  if (client?.propose && requested.has(propose)) return cfg.names.readPropose;
+  if (cfg.google && client?.organize && requested.has(organize)) return cfg.names.readOrganize;
   return null;
 }
+const hasScope = (grant, scope) => grant.scope?.split(' ').includes(scope);
 
 function resourceMetadata(cfg) {
   return { resource: cfg.resource, authorization_servers: [cfg.origin], scopes_supported: scopes(cfg),
@@ -106,7 +108,7 @@ async function mcp(request, cfg, db, fetcher) {
   if (origin && !allowedOrigins.has(origin) && origin !== cfg.origin) return new Response(null, { status: 403, headers: safeHeaders });
   const auth = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get('Authorization') ?? '');
   const grant = await db.access(auth?.[1]);
-  const authHeader = 'Bearer resource_metadata="' + cfg.origin + '/.well-known/oauth-protected-resource/mcp", scope="rhea:read"';
+  const authHeader = 'Bearer resource_metadata="' + cfg.origin + '/.well-known/oauth-protected-resource/mcp", scope="' + cfg.names.scope.read + '"';
   if (!grant) return json({ error: 'invalid_token' }, 401, { 'WWW-Authenticate': authHeader });
   if (!await db.rate('mcp:' + grant.actor, 45)) {
     return json({ error: 'rate_limit' }, 429, { 'Retry-After': '60' });
@@ -133,14 +135,17 @@ async function mcp(request, cfg, db, fetcher) {
       serverInfo: { name: 'rhea', title: 'RHEA', version: '0.9.2' } });
   }
   if (call.method === 'ping') return rpc(call.id, {});
-  if (!grant.scope?.split(' ').includes('rhea:read')) return json({ error: 'insufficient_scope' }, 403, { 'WWW-Authenticate': authHeader });
-  const canPropose = cfg.clients.get(grant.client)?.propose && grant.scope.split(' ').includes('rhea:propose');
+  if (!hasScope(grant, cfg.names.scope.read)) {
+    return json({ error: 'insufficient_scope' }, 403, { 'WWW-Authenticate': authHeader.replace('Bearer ', 'Bearer error="insufficient_scope", ') });
+  }
+  const canPropose = cfg.clients.get(grant.client)?.propose && hasScope(grant, cfg.names.scope.propose);
   const linkId = durableId(grant.google);
-  const canOrganize = Boolean(linkId && cfg.google && cfg.clients.get(grant.client)?.organize && grant.scope.split(' ').includes('rhea:organize'));
+  const canOrganize = Boolean(linkId && cfg.google && cfg.clients.get(grant.client)?.organize && hasScope(grant, cfg.names.scope.organize));
   const tools = canOrganize ? [...readTools, ...organizationTools] : canPropose ? [...readTools, ...writeTools] : readTools;
-  if (call.method === 'tools/list') return rpc(call.id, { tools });
+  if (call.method === 'tools/list') return rpc(call.id, { tools: tools.map(item => ({ ...item, name: cfg.names.publicTool(item.name) })) });
   if (call.method !== 'tools/call') return rpcError(call.id, -32601, 'Method not found');
-  const tool = tools.find(tool => tool.name === call.params?.name);
+  const internalName = cfg.names.internalTool(call.params?.name);
+  const tool = tools.find(tool => tool.name === internalName);
   const args = call.params?.arguments ?? {};
   if (!tool || !validate(tool, args)) return rpcError(call.id, -32602, 'Unknown tool or invalid arguments');
   const audit = { actor: await digest(cfg.secret + ':audit:' + grant.actor), client: grant.client, action: tool.name };
@@ -151,10 +156,11 @@ async function mcp(request, cfg, db, fetcher) {
     if (!token) throw new DriveError(401, 'Reconnect the Google Drive account.');
     const permit = async () => {
       const active = await db.access(auth[1]);
-      if (!active?.scope.split(' ').includes('rhea:organize')) throw new DriveError(403, 'The grant was revoked.');
+      if (!active || !hasScope(active, cfg.names.scope.organize)) throw new DriveError(403, 'The grant was revoked.');
     };
-    const output = tool.annotations.readOnlyHint ? await readTool(tool.name, args, token, fetcher) : canOrganize ?
+    const result = tool.annotations.readOnlyHint ? await readTool(tool.name, args, token, fetcher) : canOrganize ?
       await organizeTool(tool.name, args, token, fetcher, permit) : await proposals(cfg).create(grant, tool.name, args, token, fetcher);
+    const output = tool.annotations.readOnlyHint || canOrganize ? shield(result) : result;
     if (canOrganize && tool.name === 'rhea_connection_status') output.permissions.push('organize');
     if (!await db.access(auth[1])) throw new DriveError(403, 'The grant was revoked.');
     const serialized = JSON.stringify(output);

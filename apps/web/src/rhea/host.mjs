@@ -8,6 +8,8 @@ export const host = Object.freeze({
   header: 'X-Rhea',
   // Prefix of browser storage that must survive a reload (IndexedDB, BroadcastChannel).
   storage: 'rhea',
+  // Namespace of the MCP scopes and tool names this host serves (`rhea_*`; the Private keeps `relay_*`).
+  tools: 'rhea',
   // Words shown in the pages.
   name: 'RHEA',
   context: '',
