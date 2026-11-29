@@ -192,8 +192,8 @@ export function organizationPublication(get, endpoint) {
 
   // A clean browser (no saved copy) asks the reader which approved reconstruction it is running.
   let queueRequest;
-  async function restoreFromServer() {
-    if (selection || queueRequest) return;
+  async function restoreFromServer(expected) {
+    if (selection !== expected || queueRequest) return;
     const request = new AbortController();
     queueRequest = request;
     try {
@@ -201,7 +201,17 @@ export function organizationPublication(get, endpoint) {
         cache: 'no-store', signal: request.signal });
       const result = await response.json();
       const plan = result.state === 'rebuild_queue' ? organizationInput('rebuildstatus', result.selection) : null;
-      if (request.signal.aborted || selection || !plan?.order) return;
+      if (request.signal.aborted || selection !== expected) return;
+      if (!plan?.order) {
+        if (expected) status.textContent = 'Há uma reconstrução pendente. O leitor precisa localizar o plano autorizado no servidor.';
+        return;
+      }
+      if (expected && ['letter', 'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId']
+        .some(key => expected[key] !== plan[key])) {
+        status.textContent = 'Há outra reconstrução pendente no servidor, da letra ' + plan.letter +
+          '. Consulte essa letra para acompanhar ou recuperar a cópia.';
+        return;
+      }
       configure(plan, plan.order);
       container.closest('details').open = true;
       queued = approved = resumeAfterWait = true;
@@ -255,6 +265,14 @@ export function organizationPublication(get, endpoint) {
     const details = result.mirror;
     const side = { local: rebuild ? 'No tópico [NEW]' : 'No mesmo grupo', destination: rebuild && !hasBackup() ? 'No tópico [NEW]' : 'No backup',
       source: 'Na origem', account: 'Na conexão Telegram' }[result.issue?.side];
+    const recoveryMessage = {
+      checkpoint_invalid: 'A RHEA não conseguiu ler o registro da cópia no servidor. O registro e os tópicos precisam ser conferidos antes de iniciar outra cópia.',
+      checkpoint_write_failed: 'A RHEA não conseguiu salvar o progresso no servidor. Confira o armazenamento do leitor no Railway antes de tentar novamente.',
+      rebuild_pending: 'Já existe uma reconstrução pendente no servidor. A RHEA procura a autorização anterior para esta letra.',
+      receipt_unconfirmed: 'A RHEA não conseguiu confirmar ' + (side ? side[0].toLowerCase() + side.slice(1) : 'no destino') +
+        ' a cópia da publicação ' + (result.issue?.postId ? 'de origem #' + result.issue.postId : 'pendente') +
+        '. Preserve as cópias encontradas até concluir a conferência.',
+    }[result.issue?.code];
     const postReason = {
       service_event: 'é um evento de serviço do Telegram.',
       reply: 'tem uma resposta com vínculo que a RHEA não conseguiu preservar.',
@@ -307,7 +325,7 @@ export function organizationPublication(get, endpoint) {
     }
     const messages = {
       mirror_disabled: 'A publicação piloto precisa ser habilitada no Railway.',
-      mirror_recovery: 'A RHEA interrompeu a cópia porque não conseguiu confirmar a última publicação no Telegram.',
+      mirror_recovery: 'A cópia precisa ser recuperada pelo leitor. Consulte o registro e preserve as publicações nos destinos.',
       mirror_changed: 'O histórico mudou depois da conferência. A RHEA interrompeu a operação.',
       mirror_idle: 'A cópia salva não tem uma aprovação ativa. Prepare uma nova revisão.',
       mirror_ineligible: 'A revisão foi bloqueada sem um motivo detalhado nesta versão do leitor. Recarregue a prévia e confira a versão do leitor no Railway.',
@@ -320,8 +338,8 @@ export function organizationPublication(get, endpoint) {
     if (result.state === 'mirror_recovery' && details?.copies && (!hasBackup() || details.localCopies)) {
       renderProgress(details, 'recovery');
     }
-    status.textContent = reason && side ? side + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
-      messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.';
+    status.textContent = recoveryMessage ?? (reason && side ? side + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
+      messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
   }
 
   async function handle(action, automatic = false) {
@@ -403,12 +421,13 @@ export function organizationPublication(get, endpoint) {
           status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
           dialog.showModal();
         } else {
-          // The reader says whether it now owns the copy; the first progress line must already say so.
-          if (isAutomaticRebuild() && action === 'approve' && result.queued === true) queued = true;
+          if (isAutomaticRebuild() && result.queued === true) queued = true;
           display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
-            if (action === 'approve' && result.state === 'mirror_progress' && lastProgress) {
+            if (action === 'preview' && result.issue?.code === 'rebuild_pending') void restoreFromServer(selection);
+            if (result.state === 'mirror_progress' && lastProgress) {
+              approved = true;
               queued = result.queued === true;
               retryUntil = 0;
               resumeAfterWait = true;

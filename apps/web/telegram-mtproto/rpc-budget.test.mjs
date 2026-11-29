@@ -11,6 +11,10 @@ import { telegramClient } from './telegram.mjs';
 import { rebuildJournalLimit } from '../src/rhea/library/organization-contract.mjs';
 
 // Synthetic case K with two destinations: Letter K [NEW] in the titular group and Letter K in the backup group.
+// A synthetic StringSession for the fake client; the real constructor still parses its binary format.
+const session = '1' + Buffer.concat([
+  Buffer.from([2, 0, 9]), Buffer.from('127.0.0.1'), Buffer.from([1, 187]), Buffer.alloc(256),
+]).toString('base64');
 const base = { actor: 'test-access-subject', ownerId: '700', key: 'x'.repeat(43), rebuildEnabled: true,
   forum: { channelId: '11111', inviteHash: 'test-titular' }, backupForum: { channelId: '22222', inviteHash: 'test-backup' } };
 const doc = (id, name, parent, channel = 11111n, extra = {}) => ({ className: 'Message', id, message: 'Caption ' + id, peerId: { channelId: channel },
@@ -83,7 +87,7 @@ async function world(t, { pooled = false, current = 206, selected = 37, requests
     } });
   const transport = telegramClient(pooled ? { ...config, keepAliveMs: 60_000, peerCacheMs: 900_000 } : config, provider);
   let clock = 1_000_000;
-  const start = () => mtprotoControl(config, { read: async () => 'test' }, (_s, fn, options) => transport('test', fn, options), () => clock);
+  const start = () => mtprotoControl(config, { read: async () => session }, (saved, fn, options) => transport(saved, fn, options), () => clock);
   let adapter = start();
   const call = async (operation, body) => (await adapter(new Request('https://adapter.example/v1/rebuild' + operation, { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();

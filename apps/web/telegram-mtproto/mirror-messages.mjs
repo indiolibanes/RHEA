@@ -383,6 +383,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
           new Api.messages.SendMedia({ ...single, media: inputMedia(post) });
       }
       const result = await invoke(request, { maxRetryCount: 0 });
+      if (unit.length === 1 && result.className === 'UpdateShortSentMessage') return [result.id];
       const mapped = new Map(result.updates?.filter(item => item.className === 'UpdateMessageID')
         .map(item => [item.randomId?.toString(), item.id]));
       return randomIds.map(id => mapped.get(id.toString()));

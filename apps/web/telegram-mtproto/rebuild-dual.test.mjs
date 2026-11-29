@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -31,7 +31,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   const store = { 8: old, 1: intake, 9: [], 18: [] };
   const sends = { 9: [], 18: [] };
   const reads = { count: 0 };
-  const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false, pauseAfter: -1, loseReceipt: false, readFlood: 0 };
+  const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false, pauseAfter: -1, loseReceipt: false, readFlood: 0, omitReceipt: false, hidePublicationReads: 0, shortReceipt: false };
   const names = { 8: 'Letter K', 9: 'Letter K [NEW]', 18: 'Letter K', ...titles };
   const provider = () => ({ connect: async () => {}, destroy: async () => {}, updateManager: { stop() {} },
     async invoke({ query }) {
@@ -53,6 +53,10 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         if (fault.readFlood) { const seconds = fault.readFlood; fault.readFlood = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
         const backup = query.peer.channelId.toString() === '22222';
         const all = store[backup ? 18 : query.msgId];
+        if (!backup && query.msgId === 9 && all.length && fault.hidePublicationReads > 0) {
+          fault.hidePublicationReads--;
+          return { className: 'messages.ChannelMessages', count: 0, messages: [] };
+        }
         const sorted = [...all].reverse().filter(item => !query.offsetId || item.id < query.offsetId);
         return { className: 'messages.ChannelMessages', count: all.length, offsetIdOffset: all.length - sorted.length, messages: sorted.slice(0, query.limit) };
       }
@@ -77,6 +81,8 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
       }
       if (fault.loseReceipt) { fault.loseReceipt = false; throw new Error('Connection dropped after send'); }
+      if (fault.omitReceipt) { fault.omitReceipt = false; return { updates: [] }; }
+      if (fault.shortReceipt && updates.length === 1) return { className: 'UpdateShortSentMessage', id: updates[0].id };
       return { updates };
     } });
   const transport = telegramClient(config, provider);
@@ -266,4 +272,44 @@ test('an authorization accepted before the Telegram read wait survives beyond th
   w.advance(601_000);
   assert.equal((await w.call('approve', approval)).state, 'mirror_progress');
   assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
+
+test('an incomplete receipt stays queued and recovers after Telegram shows the outgoing post', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  w.fault.omitReceipt = true;
+  w.fault.hidePublicationReads = 1;
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  const tracked = await w.call('preview', plan);
+  assert.equal(tracked.state, 'mirror_progress');
+  assert.equal(tracked.queued, true);
+  const changed = await w.call('preview', { ...plan, order: [...plan.order].reverse() });
+  assert.deepEqual(changed.issue, { side: 'journal', code: 'rebuild_pending' });
+  let status;
+  for (let attempt = 0; attempt < 160; attempt++) {
+    status = await w.call('status', plan);
+    if (status.state === 'mirror_done') break;
+    assert.ok(['mirror_progress', 'busy'].includes(status.state), JSON.stringify(status));
+    await delay(50);
+  }
+  assert.equal(status.state, 'mirror_done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('short Telegram receipts are verified and a broken journal reports its own cause', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  w.fault.shortReceipt = true;
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  const local = await w.call('next', plan);
+  assert.equal(local.state, 'mirror_progress');
+  assert.deepEqual(local.mirror.localCopies.map(copy => copy.sourceId), plan.order);
+  await writeFile(w.journal, 'invalid journal');
+  const result = await w.call('preview', plan);
+  assert.deepEqual(result, { state: 'mirror_recovery', issue: { side: 'journal', code: 'checkpoint_invalid' } });
+  assert.deepEqual(w.sends, { 9: plan.order, 18: [] });
 });

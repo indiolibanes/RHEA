@@ -160,15 +160,28 @@ def respond(route):
                 {'id': 9, 'title': 'Letter T'}, {'id': 41, 'title': 'Letter T [NEW]'}]}})
     elif operation == 'forumpage':
         route.fulfill(json=page_of(data['topicId'], data.get('cursor')))
+    elif operation == 'rebuildqueue' and state.get('saved_plan'):
+        route.fulfill(json={'state': 'rebuild_queue', 'selection': state['saved_plan']})
     elif operation == 'rebuildpreview':
         current = data['currentTopicId']
         order = data['order']
         assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        if state.get('recover_existing'):
+            state['saved_plan'] = {**data, 'order': list(reversed(order))}
+            route.fulfill(status=409, json={'state': 'mirror_recovery',
+                'issue': {'side': 'journal', 'code': 'rebuild_pending'}})
+            return
         state['verified_order'] = order
         targets = {'localDestination': 'Tópico [NEW]'} if data.get('backupTopicId') else {}
         route.fulfill(json={'state': 'mirror_preview', 'mirror': {
             'approval': 'fixture', 'source': 'Origem', 'destination': 'Destino', **targets,
             'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
+    elif operation == 'rebuildstatus' and state.get('recover_existing'):
+        assert data == state['saved_plan']
+        verified = [{'sourceId': id, 'destinationId': 4000 + i} for i, id in enumerate(data['order'][:8])]
+        route.fulfill(status=409, json={'state': 'mirror_recovery',
+            'issue': {'side': 'local', 'code': 'receipt_unconfirmed', 'postId': data['order'][8]},
+            'mirror': {'total': len(data['order']), 'copies': [], 'localCopies': verified}})
     elif operation in ('rebuildapprove', 'rebuildstatus'):
         assert state.get('execute') and data['order'] == state['verified_order']
         if operation == 'rebuildapprove':
@@ -331,6 +344,19 @@ def scenario_execute(playwright):
     browser.close()
 
 
+def scenario_recover_existing(playwright):
+    fresh_state(recover_existing=True)
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    expect(page.locator('#enrich-publish-status')).to_contain_text('no tópico [NEW]')
+    expect(page.locator('#enrich-progress-local-text')).to_contain_text('8 de 243 verificadas')
+    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    assert not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_context(playwright):
     # A held K read, then the operator switches to T: the late K answer must not touch the screen.
     fresh_state(hold={('forumpage', 30, None)})
@@ -433,6 +459,7 @@ with sync_playwright() as playwright:
         scenario_letter_k(playwright, {'width': 390, 'height': 844}, True, 'mobile')
         scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
         scenario_execute(playwright)
+        scenario_recover_existing(playwright)
         scenario_context(playwright)
         scenario_backup_closed(playwright)
 print(json.dumps(report))
