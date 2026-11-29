@@ -1,3 +1,4 @@
+import { storage } from './storage.mjs';
 import { DriveError, driveFiles, requireName, uploadMetadata } from '../drive-files.mjs';
 import { proofDigest, random, secretValue, timestamp } from './security.mjs';
 
@@ -31,10 +32,11 @@ export function proposals(cfg) {
   const stmt = (sql, ...args) => cfg.db.prepare(sql).bind(...args);
   const event = async (id, state, actor, client, action) => stmt(stateEvent, id, state,
     await proofDigest(cfg.secret, 'rhea-proposal-audit:' + actor), client, action, timestamp());
+  const valid = (grantId, actor, account) => storage(cfg).grantActive(grantId, actor, account, 'rhea:propose');
   const activeGrant = 'EXISTS(SELECT 1 FROM oauth_grants g WHERE g.id=p.grant_id AND g.revoked IS NULL AND g.expires>?)';
 
   async function create(grant, action, args, token, fetcher) {
-    const service = driveFiles(token, fetcher);
+    const service = driveFiles(token, fetcher, { mcp: true });
     const data = {};
     if (args.file_id) {
       const { file, root } = await service.authorize(args.file_id);
@@ -62,16 +64,20 @@ export function proposals(cfg) {
   }
 
   async function list(actor, account) {
-    const results = await stmt(`SELECT id,client,action,payload,state FROM rhea_proposals AS p WHERE actor=? AND account=?
+    const results = await stmt(`SELECT id,grant_id,client,action,payload,state FROM rhea_proposals AS p WHERE actor=? AND account=?
       AND expires>? AND ${activeGrant} ORDER BY created DESC LIMIT 20`, actor, account, timestamp(), timestamp()).all();
-    return results.results.map(row => ({ ...row, client: cfg.clients.get(row.client)?.label ?? 'RHEA', payload: JSON.parse(row.payload) }));
+    const rows = await Promise.all(results.results.map(async row => await valid(row.grant_id, actor, account) ? row : null));
+    return rows.filter(Boolean).map(({ grant_id, ...row }) => ({ ...row, client: cfg.clients.get(row.client)?.label ?? 'RHEA', payload: JSON.parse(row.payload) }));
   }
 
   async function transition(id, actor, account, from, to) {
     if (!secretValue(id)) return null;
     const now = timestamp();
+    const row = await stmt('SELECT grant_id FROM rhea_proposals WHERE id=? AND actor=? AND account=?',
+      id, actor, account).first();
+    if (!row || !await valid(row.grant_id, actor, account)) return null;
     const state = await stmt(`UPDATE rhea_proposals AS p SET state=? WHERE id=? AND actor=? AND account=? AND state=?
-      AND expires>? AND ${activeGrant} RETURNING id, action, payload, client`, to, id, actor, account, from, now, now).first();
+      AND expires>? AND ${activeGrant} RETURNING id, grant_id, action, payload, client`, to, id, actor, account, from, now, now).first();
     if (state) await (await event(id, to, actor, state.client, state.action)).run();
     return state;
   }
@@ -93,7 +99,10 @@ export function proposals(cfg) {
     };
     try {
       const p = JSON.parse(executing.payload);
-      const service = driveFiles(session.token, fetcher);
+      const permit = async () => {
+        if (!await valid(executing.grant_id, actor, session.account)) throw new DriveError(403, 'A autorização foi revogada.');
+      };
+      const service = driveFiles(session.token, fetcher, { mcp: true, beforeWrite: permit });
       if (p.source) {
         const current = (await service.authorize(p.source.id)).file;
         if (JSON.stringify(sourceState(current)) !== JSON.stringify(p.source)) {
@@ -106,6 +115,7 @@ export function proposals(cfg) {
           throw new DriveError(409, 'O destino mudou desde a proposta. Solicite uma nova proposta.');
         }
       }
+      await permit();
       let result;
       switch (executing.action) {
         case 'rhea_create_folder': result = await service.createFolder(p.destination.id, p.name); break;

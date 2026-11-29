@@ -104,7 +104,7 @@ test('translates Access redirects for the status API while keeping clean top-lev
 
 test('blocks a foreign-origin mutation and permits the Google top-level callback', async () => {
   const mutation = await run({
-    request: new Request(origin + '/api/rhea/start', { method: 'POST', headers: { Origin: 'https://other.example' } }),
+    request: new Request(origin + '/api/rhea/mcp-approve', { method: 'POST', headers: { Origin: 'https://other.example' } }),
   });
   assert.equal(mutation.response.status, 403);
   assert.equal(mutation.next, 0);
@@ -112,4 +112,15 @@ test('blocks a foreign-origin mutation and permits the Google top-level callback
     request: new Request(origin + '/api/rhea/callback', { headers: { 'Sec-Fetch-Site': 'cross-site' } }),
   });
   assert.equal(redirect.response.status, 200);
+});
+
+test('a tenant deployment keeps Telegram routes behind its existing private deployment', async () => {
+  const bindings = { RHEA_MCP_TENANT_ONLY: 'true' };
+  for (const path of ['telegram', 'telegram-mtproto?op=status', 'telegram-reference']) {
+    const result = await run({ bindings, request: new Request(origin + '/api/rhea/' + path) });
+    assert.equal(result.next, 0);
+    assert.equal((await result.response.json()).code, 'RHEA_TENANT_ROUTE');
+  }
+  assert.equal((await run({ bindings, request: new Request(origin + '/api/rhea/mcp-grants') })).next, 1);
+  assert.equal((await run({ request: new Request(origin + '/api/rhea/telegram') })).next, 1);
 });

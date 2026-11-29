@@ -3,7 +3,7 @@ export const uploadEndpoint = 'https://www.googleapis.com/upload/drive/v3/files'
 export const folderType = 'application/vnd.google-apps.folder';
 const shortcutType = 'application/vnd.google-apps.shortcut';
 export const maxFile = 512 * 1024 ** 2;
-const nodeFields = 'id,name,mimeType,parents,trashed,size,createdTime,modifiedTime,md5Checksum,appProperties';
+const nodeFields = 'id,name,mimeType,parents,trashed,size,createdTime,modifiedTime,md5Checksum,appProperties,ownedByMe,driveId';
 const contentTypes = /^[\w.+-]+\/[\w.+-]+$/;
 const rootName = 'RHEA';
 const orders = new Set(['name', 'modifiedTime', 'createdTime', 'mimeType']);
@@ -81,7 +81,8 @@ export async function driveRequest(url, token, options = {}, fetcher = fetch) {
   throw new DriveError(502, 'O Google Drive não concluiu a operação.');
 }
 
-export function driveFiles(token, fetcher = fetch) {
+export function driveFiles(token, fetcher = fetch, { mcp = false, beforeWrite } = {}) {
+  const permittedOwner = file => !mcp || (file.ownedByMe === true && !file.driveId);
   const call = (url, options) => driveRequest(url, token, options, fetcher);
   const read = async (url, options) => (await call(url, options)).json();
   const raw = id => read(query(api + '/files/' + requireId(id), { fields: nodeFields }));
@@ -105,7 +106,7 @@ export function driveFiles(token, fetcher = fetch) {
     // to the metadata from that filtered response before using it as the trust boundary.
     const actual = await raw(candidate.id);
     if (actual.id !== candidate.id || actual.name !== rootName || actual.mimeType !== folderType ||
-        actual.trashed !== false || actual.parents?.length !== 1 || candidate.parents?.length !== 1 ||
+        actual.trashed !== false || !permittedOwner(actual) || actual.parents?.length !== 1 || candidate.parents?.length !== 1 ||
         !validId(candidate.parents[0]) || actual.parents[0] !== candidate.parents[0] ||
         actual.appProperties?.rheaWorkspace !== 'folder') {
       throw new DriveError(409, 'A pasta raiz precisa ser autorizada pela RHEA.', 'unapproved_root');
@@ -142,13 +143,22 @@ export function driveFiles(token, fetcher = fetch) {
         return { root: base, file, chain: [base, ...chain.reverse()] };
       }
       const file = await raw(current);
-      if (file.id !== current || file.trashed !== false || file.mimeType === shortcutType ||
+      if (file.id !== current || file.trashed !== false || !permittedOwner(file) || file.mimeType === shortcutType ||
           file.parents?.length !== 1 || !validId(file.parents[0]) ||
           (depth > 0 && file.mimeType !== folderType)) throw absent();
       chain.push(file);
       current = file.parents[0];
     }
     throw absent();
+  }
+
+  async function checkAncestry(snapshot) {
+    if (!mcp) return;
+    // Refresh the cached boundary too: the RHEA folder may have moved since initial resolution.
+    resolveRoot = findRoot();
+    const current = await authorize(snapshot.file.id);
+    const lineage = ({ chain }) => chain.map(({ id, parents, mimeType }) => [id, parents, mimeType]);
+    if (JSON.stringify(lineage(snapshot)) !== JSON.stringify(lineage(current))) throw absent();
   }
 
   async function listing({ id = null, page = '', search = '', sort = 'modifiedTime', direction = 'desc', kind = '', sizeSort = false } = {}) {
@@ -158,7 +168,8 @@ export function driveFiles(token, fetcher = fetch) {
     }
     const base = await root();
     if (!base && id == null) return { files: [], page: '', folderId: null, breadcrumbs: [] };
-    const { file, chain } = await authorize(id, true);
+    const location = await authorize(id, true);
+    const { file, chain } = location;
     const conditions = [quote(file.id) + ' in parents', 'trashed = false', 'mimeType != ' + quote(shortcutType)];
     if (search.trim()) conditions.push('name contains ' + quote(search.trim()));
     if (kind === 'folder') conditions.push('mimeType = ' + quote(folderType));
@@ -169,7 +180,8 @@ export function driveFiles(token, fetcher = fetch) {
     const result = await list(conditions.join(' and '), { orderBy: driveSort + (direction === 'desc' ? ' desc' : ''),
       ...(page ? { pageToken: page } : {}) });
     if (result.incompleteSearch) throw new DriveError(503, 'O Google Drive retornou uma lista incompleta.');
-    const files = (result.files ?? []).filter(item => item.trashed === false && item.mimeType !== shortcutType &&
+    await checkAncestry(location);
+    const files = (result.files ?? []).filter(item => permittedOwner(item) && item.trashed === false && item.mimeType !== shortcutType &&
       item.parents?.length === 1 && item.parents[0] === file.id).map(publicFile);
     if (sizeSort || sort === 'mimeType') {
       const compare = sizeSort ? (a, b) => (a.size ?? -1) - (b.size ?? -1) : (a, b) => a.mimeType.localeCompare(b.mimeType);
@@ -180,15 +192,18 @@ export function driveFiles(token, fetcher = fetch) {
 
   async function matches(parent, name) {
     const result = await list(quote(parent) + ' in parents and trashed = false and name = ' + quote(name), { pageSize: '10' });
-    if (result.incompleteSearch || (result.nextPageToken && !result.files?.length)) throw new DriveError(503, 'A verificação de nomes no Google Drive está incompleta.');
+    if (result.incompleteSearch || (result.nextPageToken && (mcp || !result.files?.length))) throw new DriveError(503, 'A verificação de nomes no Google Drive está incompleta.');
     return (result.files ?? []).filter(file => file.trashed === false && file.parents?.length === 1 &&
       file.parents[0] === parent && file.name === name);
   }
 
   async function createFolder(parent, name) {
     requireName(name);
-    const { file } = await authorize(parent, true);
+    const location = await authorize(parent, true);
+    const { file } = location;
     if ((await matches(file.id, name)).length) throw new DriveError(409, 'Já existe um item com este nome nesta pasta.', 'name_conflict');
+    await checkAncestry(location);
+    await beforeWrite?.();
     const made = await read(api + '/files', jsonOptions({ name, parents: [file.id], mimeType: folderType }));
     const verified = await authorize(made.id, true);
     if (verified.file.parents[0] !== file.id || verified.file.name !== name) throw new DriveError(502, 'A pasta não foi confirmada pelo Drive.');
@@ -196,11 +211,13 @@ export function driveFiles(token, fetcher = fetch) {
   }
 
   async function change(action, id, input) {
-    const { root: base, file } = await authorize(requireId(id));
+    const source = await authorize(requireId(id));
+    const { root: base, file } = source;
     if (file.id === base.id) throw new DriveError(403, 'A pasta raiz da RHEA está protegida.');
     let params = { fields: nodeFields };
     let body;
     let destination;
+    let target;
     if (action === 'rename') {
       const name = requireName(input.name);
       if ((await matches(file.parents[0], name)).some(item => item.id !== id)) {
@@ -208,7 +225,7 @@ export function driveFiles(token, fetcher = fetch) {
       }
       body = { name };
     } else if (action === 'move') {
-      const target = await authorize(requireId(input.parent), true);
+      target = await authorize(requireId(input.parent), true);
       destination = target.file.id;
       if (target.chain.some(item => item.id === id)) throw new DriveError(409, 'A pasta não pode ser movida para dentro dela mesma.');
       if (destination === file.parents[0]) return publicFile(file);
@@ -222,6 +239,9 @@ export function driveFiles(token, fetcher = fetch) {
     } else {
       throw new DriveError(400, 'Operação ou confirmação inválida.');
     }
+    await checkAncestry(source);
+    if (target) await checkAncestry(target);
+    await beforeWrite?.();
     await read(query(api + '/files/' + id, params), jsonOptions(body, 'PATCH'));
     if (action === 'trash') {
       const trashed = await raw(id);
@@ -250,5 +270,5 @@ export function driveFiles(token, fetcher = fetch) {
     return result.ids[0];
   }
 
-  return { root, bootstrap, authorize, listing, matches, createFolder, change, media, reserveId, call };
+  return { root, bootstrap, authorize, checkAncestry, listing, matches, createFolder, change, media, reserveId, call };
 }

@@ -67,7 +67,8 @@ async function walk(service, start, maxDepth, query = '') {
 }
 
 async function textPreview(service, id) {
-  const file = publicFile((await service.authorize(id)).file);
+  const snapshot = await service.authorize(id);
+  const file = publicFile(snapshot.file);
   const format = previewType(file);
   if (format?.kind !== 'text') throw new DriveError(415, 'No text preview is available for this file.');
   const max = 8 * 1024;
@@ -86,12 +87,13 @@ async function textPreview(service, id) {
       if (total >= max) break;
     }
   } finally { await reader.cancel().catch(() => {}); }
+  await service.checkAncestry(snapshot);
   return { file, text: content + decoder.decode(), truncated: file.size == null ? total >= max : file.size > total,
     untrustedContent: true };
 }
 
 export async function readTool(name, input, googleToken, fetcher) {
-  const service = driveFiles(googleToken, fetcher);
+  const service = driveFiles(googleToken, fetcher, { mcp: true });
   switch (name) {
     case 'rhea_connection_status': {
       const root = await service.root();
@@ -108,6 +110,7 @@ export async function readTool(name, input, googleToken, fetcher) {
     }
     case 'rhea_get_file_metadata': {
       const found = await service.authorize(input.file_id);
+      await service.checkAncestry(found);
       return { file: publicFile(found.file), breadcrumbs: found.chain.map(publicFile) };
     }
     case 'rhea_get_text_preview':
@@ -118,7 +121,9 @@ export async function readTool(name, input, googleToken, fetcher) {
     }
     case 'rhea_get_upload_status': {
       if (!validId(input.file_id)) throw new DriveError(400, 'Invalid file ID.');
-      const item = (await service.authorize(input.file_id)).file;
+      const snapshot = await service.authorize(input.file_id);
+      await service.checkAncestry(snapshot);
+      const item = snapshot.file;
       const synced = item.appProperties?.rheaUpload === item.id && item.size != null;
       return { status: synced ? 'synced' : 'no_rhea_receipt', file: publicFile(item) };
     }

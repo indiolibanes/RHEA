@@ -165,19 +165,45 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           <h2 id="h-assistant">Assistentes conectados</h2>
           <div id="mcp-review" hidden>
             <div class="section-line">
-              <h3>Conexões MCP</h3>
+              <h3>Central de segurança MCP</h3>
               <button type="button" id="mcp-refresh" class="editorial-action">Atualizar conexões</button>
             </div>
             <p class="meta" id="mcp-notice" role="status"></p>
+            <p class="meta" id="mcp-policy"></p>
+            <details id="mcp-security-details" hidden>
+              <summary>Identidade, convites e atividade</summary>
+              <p id="mcp-identities"></p>
+              <form id="mcp-invite-create" class="rhea-controls" hidden>
+                <label>Identidade Access <input name="subject" maxlength="160" required></label>
+                <button type="submit" class="editorial-action">Gerar convite para o cliente selecionado</button>
+              </form>
+              <form id="mcp-invite-redeem" class="rhea-controls" hidden>
+                <label>Código de convite <input name="code" maxlength="43" autocomplete="off" required></label>
+                <button type="submit" class="editorial-action">Aceitar convite</button>
+              </form>
+              <output id="mcp-invite-code"></output>
+              <ul id="mcp-invites" class="file-list" aria-label="Convites"></ul>
+              <ul id="mcp-events" class="file-list" aria-label="Atividade de segurança"></ul>
+            </details>
+            <form id="mcp-provision" class="rhea-controls" hidden>
+              <label>Cliente OAuth <select id="mcp-client" name="client"></select></label>
+              <label>Nome da conexão <input name="label" maxlength="60" placeholder="Ex.: ChatGPT Business"></label>
+              <button type="submit" class="editorial-action">Preparar conexão</button>
+            </form>
             <div id="mcp-approval" hidden>
               <p id="mcp-consent-text"></p>
               <div class="rhea-controls">
                 <button class="editorial-action" id="mcp-approve" type="button">Autorizar leitura</button>
+                <button class="editorial-action" id="mcp-allow-propose" type="button" hidden>Permitir propostas</button>
                 <button class="editorial-action rhea-primary" id="mcp-allow-organize" type="button" hidden>Permitir leitura e organização</button>
                 <button class="editorial-action" id="mcp-deny" type="button">Recusar</button>
               </div>
             </div>
             <ul id="mcp-grants" class="file-list" aria-label="Conexões autorizadas"></ul>
+            <div class="rhea-controls">
+              <button class="editorial-action" id="mcp-revoke-all" type="button" hidden>Revogar minhas autorizações</button>
+              <button class="editorial-action" id="mcp-revoke-global" type="button" hidden>Revogação de emergência da instância</button>
+            </div>
           </div>
           <div id="mcp-proposals" hidden>
             <div class="section-line"><h3>Propostas de alteração</h3>
@@ -198,6 +224,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
                 <input id="mcp-endpoint" type="url" placeholder="Gateway ainda indisponível" readonly spellcheck="false">
               </div>
               <ol id="mcp-steps" class="mcp-steps"></ol>
+              <a id="mcp-setup-guide" href="https://developers.openai.com/plugins/deploy/connect-chatgpt" target="_blank" rel="noopener noreferrer">Guia oficial · ChatGPT</a>
               <div class="rhea-controls">
                 <a class="editorial-action" id="assistant-external" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Abrir ChatGPT ↗</a>
                 <button class="editorial-action rhea-primary" id="mcp-copy-prompt" type="button">Copiar mensagem para o chat</button>
