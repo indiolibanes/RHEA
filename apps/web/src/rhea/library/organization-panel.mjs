@@ -357,6 +357,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. A RHEA interrompeu a operação.',
       album_or_reply: 'a seleção dividiria um álbum ou uma resposta.',
       insertion_splits_album: 'o ponto de inserção divide um álbum. Escolha o começo do lote ou a publicação seguinte.',
+      cover_order: 'um álbum ou uma resposta impede a ordem do bloco da capa' +
+        (result.issue?.postId ? ' #' + result.issue.postId : '') + '. A cópia não começou.',
       unsupported_post: postReason ? 'a publicação ' + postReason : 'uma publicação selecionada exige conferência no Telegram.',
     }[result.issue?.code];
     run.hidden = isAutomaticRebuild() || result.state !== 'mirror_progress';

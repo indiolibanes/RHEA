@@ -49,6 +49,19 @@ test('leaves stale captions and posts from another topic untouched', async () =>
   assert.equal(mtprotoResult('catalog_captions', { results: [{ id: 10, outcome: 'updated' }] }, 'forumpage').status, 503);
 });
 
+test('an omitted original caption on an album attachment can be filled and read back', async () => {
+  const message = { id: 10, className: 'Message', peerId: peer, replyTo: { replyToTopId: 5 }, groupedId: 77n,
+    media: { document: { id: 99n, attributes: [{ className: 'DocumentAttributeFilename', fileName: filename }] } } };
+  const transport = async query => {
+    if (query instanceof Api.channels.GetMessages) return { messages: [message] };
+    assert.ok(query instanceof Api.messages.EditMessage);
+    assert.equal(query.message, name);
+    message.message = query.message;
+  };
+  const result = await editCatalogCaptions(chat, peer, { ...input, posts: [{ ...input.posts[0], caption: '' }] }, transport);
+  assert.deepEqual(result.results, [{ id: 10, outcome: 'updated' }]);
+});
+
 test('appends the MyAnimeList sheet below a cover caption once, keeping its entities and photo', async () => {
   const { coverDetails } = await import('../src/rhea/library/catalog-caption-contract.mjs');
   const heading = 'Kestrel Fixture [19.26GB]';

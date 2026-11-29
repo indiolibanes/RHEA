@@ -148,7 +148,7 @@ export function mirrorUnits(posts) {
 }
 
 // Use the planned title order as a priority. An album is a single unit and each reply follows its parent.
-function rebuildTimeline(current, incoming, order) {
+function rebuildTimeline(current, incoming, order, coverIds = []) {
   const posts = [...current, ...incoming];
   const byId = new Map(posts.map(post => [post.id, post]));
   if (order.length !== posts.length || byId.size !== posts.length || order.some(id => !byId.has(id))) {
@@ -175,6 +175,13 @@ function rebuildTimeline(current, incoming, order) {
     timeline.push(...unit);
   }
   for (const id of order) append(units.get(id));
+  const positions = new Map(timeline.map((post, index) => [post.id, index]));
+  for (const coverId of coverIds) {
+    const planned = order.indexOf(coverId);
+    const actual = positions.get(coverId);
+    const movedAcrossCover = order.some((id, index) => (index < planned) !== (positions.get(id) < actual));
+    if (movedAcrossCover) throw new MirrorPreflightError('source', 'cover_order', coverId);
+  }
   return timeline;
 }
 
@@ -195,13 +202,14 @@ function inputMedia(post) {
 
 // `paged` histories were read newest-first across several verified pages and stop shortly after the oldest
 // selected file, so they cannot be compared with the topic's total count. Single-page reads keep the old rules.
-function organizedSource(result, channelId, topicId, orderedIds, reject, paged = false) {
+function organizedSource(result, channelId, topicId, orderedIds, reject, paged = false, coverIds = []) {
   const history = result?.messages;
   const count = result?.className === 'messages.Messages' ? history?.length : result?.count;
   if (result?.inexact || result?.offsetIdOffset > 0 || !Number.isInteger(count) || count < 0 ||
       !Array.isArray(history) || (!paged && (count > forumPageSize || history.length > forumPageSize ||
         count > history.length + 1))) return reject('history_limit');
   const selected = new Set(orderedIds);
+  const covers = new Set(coverIds);
   const albums = new Map();
   const posts = new Map();
   for (const [index, message] of history.entries()) {
@@ -218,7 +226,8 @@ function organizedSource(result, channelId, topicId, orderedIds, reject, paged =
       albums.get(album).unshift(id);
     }
     if (!selected.has(id)) continue;
-    if (message.className !== 'Message' || !message.media?.document || id === topicId) return reject('selection_changed');
+    const cover = covers.has(id) && message.media?.photo && album == null && message.message?.trim();
+    if (message.className !== 'Message' || (!message.media?.document && !cover) || id === topicId) return reject('selection_changed');
     const post = describe(message, topicId, detail => reject('unsupported_post', id, detail), largeFixtureBytes);
     posts.set(id, post);
   }
@@ -345,7 +354,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
           const { rows, count, complete } = await verifiedPages(page, topicId, { budget: rebuildIntakeScan, stop }, reject);
           const ids = rebuild?.order ? [...rebuild.ids].sort((a, b) => a - b) : (rebuild ?? organization).ids;
           const snapshot = organizedSource({ className: 'messages.ChannelMessages', count: count ?? rows.length, messages: rows },
-            scope.channelId, topicId, ids, reject, !complete || rows.length > forumPageSize);
+            scope.channelId, topicId, ids, reject, !complete || rows.length > forumPageSize, rebuild?.coverIds);
           sourceRevision = snapshot.revision;
           return snapshot.posts;
         }
@@ -373,7 +382,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (!rebuild) return current;
     const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
-    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild.order);
+    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild.order, rebuild.coverIds);
     const byId = new Map(incoming.map(post => [post.id, post]));
     const timeline = [];
     let start = 0;

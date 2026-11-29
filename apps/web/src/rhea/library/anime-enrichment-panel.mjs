@@ -558,11 +558,13 @@ function prepareReconstruction(plan) {
   const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
   const names = [...corrections.values()].flat().filter(post => post.kind !== 'cover').length;
   const covers = plan.groups.filter(group => group.header).length;
+  const coverIds = plan.groups.filter(group => group.header && group.posts.length).map(group => group.header.id);
   get('rebuild-summary').textContent += names || covers ? ' · ao autorizar, antes da cópia: ' + [
     names ? names + (names === 1 ? ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown') : '',
     covers ? 'as capas recebem a ficha técnica do MyAnimeList' : ''].filter(Boolean).join(' e ') : '';
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
-    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order,
+    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
+    ...(coverIds.length && { coverIds }) }, plan.order,
     { beforeApprove: captionStep(plan) });
   setStep('review');
 }
@@ -769,7 +771,7 @@ function renderRebuildPlan({ posts, complete }) {
     { ...group, title: selection.confirmed.preview.title } : group).filter(group => letterFor(group.title) === selection.letter);
   const partial = !complete || !source.complete;
   const plan = partial ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
-    reference: source.reference, complete: true });
+    intakePosts: source.posts, reference: source.reference, complete: true });
   const backupState = selection.backup?.state ?? 'checking';
   const blocker = !selection.current || !selection.target ? 'A letra precisa do tópico atual e de um tópico [NEW] aberto.' :
     partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
@@ -1232,6 +1234,8 @@ function renderLetterWorks(plan, run) {
     const names = group.posts.filter(post => post.referenceName).length;
     row.append(node('strong', workLabel(group)), ' ', node('span', [
       group.header && group.posts.length ? 'abertura antes dos arquivos' : '',
+      group.posts.length && !group.header && !plan.groups.some(item => item.header && item.title === group.title &&
+        item.season === group.season && item.edition === group.edition) ? 'sem capa vinculada' : '',
       group.posts.length ? group.posts.length + (group.posts.length === 1 ? ' arquivo' : ' arquivos') : 'capa',
       group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
       names ? names + (names === 1 ? ' nome do Markdown' : ' nomes do Markdown') : '',
@@ -1421,8 +1425,7 @@ function captionCorrections(plan, currentPosts) {
     }
     // The cover of the work gets the technical sheet of the entry imported for it, below its own caption.
     const cover = group.header && originals.get(group.header.id);
-    // Covers are read from the letter's own topic, also when they now lead files from Requests.
-    const coverTopic = rebuildSelection.current.id;
+    const coverTopic = group.header?.origin === 'intake' ? source.topicId : rebuildSelection.current.id;
     const candidate = letterMetadata?.result?.imported.get(group.key);
     if (cover?.kind === 'cover' && !cover.protected && candidate && hasCoverDetails(cover.caption)) topics.satisfied++;
     if (cover?.kind === 'cover' && !cover.protected && candidate && !hasCoverDetails(cover.caption)) {
@@ -1455,11 +1458,17 @@ function captionStep(plan) {
     let confirmed = corrections.satisfied;
     const names = [];
     const covers = [];
+    const refusedNames = [];
     for (const [topicId, posts] of corrections) {
       for (let start = 0; start < posts.length;) {
         const batch = posts.slice(start, start + catalogCaptionBatch);
         const input = catalogCaptionInput({ channelId, topicId, confirm: true, posts: batch });
-        if (!input) { start += batch.length; done += batch.length; continue; }
+        if (!input) {
+          refusedNames.push(...batch.filter(post => post.kind !== 'cover').map(post => post.id));
+          start += batch.length;
+          done += batch.length;
+          continue;
+        }
         say('Aplicando os nomes do Markdown e as fichas às legendas · ' + done + '/' + total + '…');
         const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
@@ -1494,12 +1503,17 @@ function captionStep(plan) {
         }
         for (const [index, row] of receipts.entries()) {
           if (row.outcome === 'updated' || row.outcome === 'current') confirmed++;
+          else if (batch[index].kind !== 'cover') refusedNames.push(row.id);
           if (row.outcome === 'updated') (batch[index].kind === 'cover' ? covers : names).push(row.id);
         }
         done += batch.length;
         start += batch.length;
       }
     }
+    if (refusedNames.length) throw Object.assign(new Error('caption correction not confirmed'), {
+      userMessage: 'O Telegram não confirmou ' + refusedNames.length + ' legendas do Markdown. Publicações: ' +
+        refusedNames.slice(0, 8).map(id => '#' + id).join(', ') + (refusedNames.length > 8 ? '…' : '.') +
+        ' Releia a origem e tente de novo. A cópia ainda não começou.' });
     if (!confirmed) throw Object.assign(new Error('no caption confirmed'), {
       userMessage: 'O Telegram não confirmou nenhum nome nem ficha desta letra. Releia o tópico antes de autorizar a escrita.' });
     say(names.length + (names.length === 1 ? ' nome do Markdown escrito' : ' nomes do Markdown escritos') + ' e ' + covers.length +

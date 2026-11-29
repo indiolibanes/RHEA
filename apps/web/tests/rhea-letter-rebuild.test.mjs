@@ -53,8 +53,8 @@ test('previews an alphabetical combination and keeps duplicate works and attachm
   const plan = planLetterRebuild(input);
   assert.deepEqual(plan.groups.map(g => [g.title, g.origin]), [['Tapestry', 'current'], ['Timber', 'intake'], ['Tundra', 'current']]);
   assert.deepEqual(plan.groups[1].posts.map(post => post.episode), [2, 10]);
-  assert.equal(plan.checks.unclassified, 2);
-  assert.deepEqual(plan.order, [12, 32, 31, 11, 13, 14]);
+  assert.equal(plan.checks.unclassified, 1);
+  assert.deepEqual(plan.order, [12, 32, 31, 14, 11, 13]);
   const duplicate = planLetterRebuild({ ...input, intakeTitle: 'Tundra', complete: false });
   assert.equal(duplicate.checks.incomplete, true);
   assert.equal(duplicate.groups.length, 3);
@@ -153,4 +153,43 @@ test('places a single-file special under its own cover when the disc numbers it 
   assert.deepEqual(planLetterRebuild(input).order, [10, 11, 13, 12]);
   currentPosts[1].sizeBytes = 739_000_001;
   assert.deepEqual(planLetterRebuild(input).order, [10, 11, 12, 13]);
+});
+
+test('a film cover bearing the year leads the multipart archive, even with a technical sheet and no bold text', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const reference = filenameReference('## Movies\n### Standalone\n- `[SubVision] Totsukuni no Shoujo (2022) [1080p] [CE402180]`');
+  const currentPosts = [
+    { id: 10, kind: 'document', filename: '[SubVision] Totsukuni no Shoujo (2022) [1080p] [CE402180].part1.rar', albumId: '99' },
+    { id: 11, kind: 'document', filename: '[SubVision] Totsukuni no Shoujo (2022) [1080p] [CE402180].part2.rar', albumId: '99' },
+    { id: 12, kind: 'cover', caption: 'Totsukuni no Shoujo (2022) [6.76GB]\n\nFicha técnica · Totsukuni no Shoujo (2022)' },
+  ];
+  const plan = planLetterRebuild({ letter: 'T', currentPosts, intakeWorks: [], reference, complete: true });
+  assert.deepEqual(plan.order, [12, 10, 11]);
+});
+
+test('a plain series cover leads the regular season when a separately listed OVA has the same filename title', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const base = 'Kobayashi-san Chi no Maid Dragon';
+  const regular = '[Team] ' + base + ' - 01 [1080p]';
+  const ova = '[Team] ' + base + ' - 14 [1080p]';
+  const reference = filenameReference('## Animes\n### ' + base + '\n#### 1st Season\n- `' + regular + '`\n#### OVA\n- `' + ova + '`');
+  const currentPosts = [
+    { id: 10, kind: 'document', filename: regular + '.mkv' },
+    { id: 11, kind: 'cover', heading: 'Kobayashi-san Chi no Maidragon' },
+    { id: 12, kind: 'document', filename: ova + '.mkv' },
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts, intakeWorks: [], reference, complete: true });
+  assert.deepEqual(plan.order, [11, 10, 12]);
+});
+
+test('copies a matched Tsuki ga Kirei cover from Requests ahead of the files, including files already in the letter', () => {
+  const title = 'Tsuki ga Kirei';
+  const currentPosts = [{ id: 10, kind: 'document', filename: '[Team] ' + title + ' - 01.mkv' }];
+  const intakePosts = [{ id: 22, kind: 'cover', heading: 'Tsukigakirei' }];
+  const plan = planLetterRebuild({ letter: 'T', currentPosts, intakePosts, intakeWorks: [], complete: true });
+  assert.deepEqual(plan.order, [22, 10]);
+  assert.deepEqual(plan.ids, [22]);
+  assert.equal(plan.groups[0].header.origin, 'intake');
+  const missing = planLetterRebuild({ letter: 'T', currentPosts, intakeWorks: [], complete: true });
+  assert.equal(missing.groups[0].header, undefined);
 });

@@ -5,7 +5,7 @@ export const mirrorTestTopic = 'RHEA Mirror Test';
 const operations = new Set(['mirrorstatus', 'mirrorpreview', 'mirrorapprove', 'mirrornext']);
 const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_not_forum',
   'group_not_owned', 'group_protected', 'topic_missing', 'topic_name', 'dual_topic_name', 'topic_closed',
-  'history_unverified', 'history_limit', 'unsupported_post', 'album_or_reply', 'insertion_splits_album',
+  'history_unverified', 'history_limit', 'unsupported_post', 'album_or_reply', 'insertion_splits_album', 'cover_order',
   'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty', 'destination_not_empty', 'selection_changed', 'backup_unconfigured']);
 
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
@@ -28,7 +28,7 @@ export function mirrorIssue(issue) {
       (issue.code === 'backup_unconfigured' && issue.side !== 'destination')) return undefined;
   const result = { side: issue.side, code: issue.code };
   if (issue.code === 'history_limit' && issue.side === 'source' && issue.detail === 'scan_budget') return { ...result, detail: issue.detail };
-  if (issue.code === 'insertion_splits_album' && issue.side === 'source' && forumId(issue.postId)) {
+  if (['insertion_splits_album', 'cover_order'].includes(issue.code) && issue.side === 'source' && forumId(issue.postId)) {
     return { ...result, postId: issue.postId };
   }
   if (issue.code === 'unsupported_post' && forumId(issue.postId) && postDetails.has(issue.detail)) {

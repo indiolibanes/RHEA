@@ -283,16 +283,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (rebuild && (cancellation || queueLoading)) return { state: 'busy' };
       if (rebuild ? !config.rebuildEnabled : !config.organizationEnabled) return { state: 'mirror_disabled' };
       const { sourceTopicId, localTopicId, backupTopicId, letter, ids } = input;
-      const { currentTopicId, replacementTopicId, beforeId, insertions, order } = input;
+      const { currentTopicId, replacementTopicId, beforeId, insertions, order, coverIds } = input;
       // A reconstruction may also request the backup group's Letter topic as a second, independently verified destination.
       if (rebuild && backupTopicId !== undefined && !config.backupForum) {
         return { state: 'mirror_ineligible', issue: { side: 'destination', code: 'backup_unconfigured' } };
       }
       const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions,
-        ...(order ? [order] : [])]);
+        ...(order ? [order] : []), ...(coverIds ? [coverIds] : [])]);
       const selection = queueEnabled && rebuild && order ? organizationInput('rebuildstatus',
         { sourceTopicId, currentTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }),
-          beforeId, letter, ids, order }) : undefined;
+          beforeId, letter, ids, order, ...(coverIds && { coverIds }) }) : undefined;
       if (organization?.key !== key) {
         const scope = rebuild ? rebuildMirror(config, input, selection) : {
           source: { ...config.forum, topicId: sourceTopicId },

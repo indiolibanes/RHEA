@@ -117,8 +117,10 @@ export function groupTopicDocuments(posts, reference) {
     const captionTitle = caption && stripFansubPrefix(caption, reference);
     if (post.kind === 'cover' || (post.kind === 'note' && captionTitle)) {
       const explicit = captionTitle || (post.kind === 'cover' ? coverHeading(post.heading) : undefined);
-      const hint = explicit || (post.kind === 'cover' ? coverHeading(post.caption) : undefined);
-      if (hint) sections.push({ id: post.id, title: hint, trusted: Boolean(explicit) });
+      const hasSheet = post.kind === 'cover' && /(?:^|\n)Ficha técnica\b/iu.test(post.caption ?? '');
+      const firstLine = post.caption?.split(/\r?\n/u, 1)[0];
+      const hint = explicit || (post.kind === 'cover' ? coverHeading(hasSheet ? firstLine : post.caption) : undefined);
+      if (hint) sections.push({ id: post.id, title: hint, trusted: Boolean(explicit || hasSheet || post.declaredSize) });
       section = explicit ? sections.at(-1) : undefined;
     }
     if (post.kind !== 'document') continue;
