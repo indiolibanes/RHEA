@@ -737,6 +737,8 @@ async function loadBackup(context) {
 }
 
 function startRebuild(local, letter, confirmed) {
+  // The Markdown may have changed on the Drive since this page loaded it: read it again, the plan follows a new version.
+  root.dispatchEvent(new Event('rhea:reference-refresh'));
   const current = local.topic;
   const target = local.replacement.state === 'found' ? local.replacement.topic : undefined;
   rebuildSelection = { channelId: local.channelId, current, target, letter, confirmed, requestsPages: 0 };
@@ -1212,6 +1214,16 @@ const workLabel = group => (group.referenceSeries ?? group.title) +
 const fichaLine = candidate => [candidate.titles?.[0], animeFormats[candidate.format], candidate.year,
   candidate.episodes && candidate.episodes + ' episódios'].filter(Boolean).join(' · ');
 
+// Why the first unnamed file did not match the Markdown, in words the operator can act on.
+function referenceReasonText(post) {
+  return {
+    ambiguous: 'o nome aparece mais de uma vez no Markdown',
+    truncated: 'o nome do arquivo está cortado e serve para mais de uma linha do Markdown',
+    tag: 'só o código final bateu, o resto do nome é diferente',
+    unmatched: 'o nome não consta no Markdown carregado (atualize o Markdown no Drive se ele foi alterado)',
+  }[post.referenceReason] ?? 'sem correspondência';
+}
+
 function renderLetterWorks(plan, run) {
   const list = get('rebuild-work-list');
   const unresolved = new Map(run.result?.unresolved.map(item => [item.group.key, item.reason]) ?? []);
@@ -1225,6 +1237,9 @@ function renderLetterWorks(plan, run) {
     ].filter(Boolean).join(' · ')));
     const example = group.posts.find(post => post.referenceName)?.referenceName;
     if (example) row.append(node('small', 'Nome do Markdown: ' + example));
+    const unnamed = group.posts.filter(post => post.referenceReason && !post.referenceName);
+    if (source.reference && unnamed.length) row.append(node('small', unnamed.length + (unnamed.length === 1 ? ' arquivo sem nome no Markdown' : ' arquivos sem nome no Markdown') +
+      ' · ' + referenceReasonText(unnamed[0]) + ' (' + unnamed[0].filename + ')'));
     const candidate = run.result?.imported.get(group.key) ?? run.partial?.get(group.key);
     const line = document.createElement('small');
     if (candidate) {

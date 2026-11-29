@@ -53,6 +53,13 @@ function transportKey(value) {
 // Telegram may also glue neighbouring words when it drops a bracket ("FLAC][8908" → "FLAC8908"). The compact
 // key keeps letters and digits only, with no separators at all.
 const compactKey = value => transportKey(value.replace(/['’`´]/gu, '')).replace(/ /gu, '');
+// Some clients also drop accents ("FênixFansub" → "FenixFansub", "Pâncreas" → "Pancreas"): the last fallback compares
+// the compact key without combining marks.
+const foldedKey = value => compactKey(value).normalize('NFD').replace(/\p{M}+/gu, '');
+// A name cut short by the client ("…Osananajimi_Datta_Ken_-_0") keeps its beginning: it is read as the start of one
+// reference name only when a good part of the name is there and a real piece is missing, so "… 01" never becomes "… 01v2".
+const truncationMinimum = 40;
+const truncationLoss = 8;
 
 // A filename shortened by a client keeps its beginning: accept it when it is the start of exactly one reference
 // name, covers most of it and still includes the episode number.
@@ -125,6 +132,7 @@ export function filenameReference(markdown) {
   const byTag = new Map();
   const byTransport = new Map();
   const byCompact = new Map();
+  const byFolded = new Map();
   const prefixes = new Set();
   let parent = '';
   let series = '';
@@ -212,6 +220,9 @@ export function filenameReference(markdown) {
     const compact = compactKey(name);
     if (!byCompact.has(compact)) byCompact.set(compact, new Map());
     byCompact.get(compact).set(identity, entry);
+    const folded = foldedKey(name);
+    if (!byFolded.has(folded)) byFolded.set(folded, new Map());
+    byFolded.get(folded).set(identity, entry);
     const prefix = bracketedPrefix.exec(key);
     if (prefix && /\p{L}/u.test(prefix[1]) && prefix[1].length <= 64) {
       const tag = prefixKey(prefix[1]);
@@ -228,6 +239,17 @@ export function filenameReference(markdown) {
   const escaped = [...prefixes].sort((a, b) => b.length - a.length)
     .map(prefix => prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replaceAll(' ', '[ ._]+'));
   const unbracketed = escaped.length ? new RegExp('^(' + escaped.join('|') + ')[ ._-]+(?=\\S)', 'iu') : knownFansub;
+  // Reference names that begin like a shortened filename (same compact key, folded), one entry per distinct name.
+  const truncatedEntries = filename => {
+    const key = foldedKey(filename);
+    if (key.length < truncationMinimum) return undefined;
+    const found = new Map();
+    for (const [candidate, entries] of byFolded) {
+      if (candidate.length < key.length + truncationLoss || !candidate.startsWith(key)) continue;
+      for (const entry of entries.values()) found.set(entry.name, entry);
+    }
+    return found.size ? [...found.values()] : undefined;
+  };
   return {
     count,
     stripPrefix: filename => filename.replace(unbracketed, '').replace(knownFansub, ''),
@@ -244,6 +266,12 @@ export function filenameReference(markdown) {
       const shortened = shortenedMatch(transportKey(filename), [...byTransport.keys()]);
       if (shortened === null) return { reason: 'ambiguous' };
       if (shortened && byTransport.get(shortened).size === 1) return { ...byTransport.get(shortened).values().next().value, reason: 'exact' };
+      const folded = byFolded.get(foldedKey(filename));
+      if (folded?.size === 1) return { ...folded.values().next().value, reason: 'exact' };
+      if (folded?.size > 1) return { reason: 'ambiguous' };
+      const truncated = truncatedEntries(filename);
+      if (truncated?.length === 1) return { ...truncated[0], reason: 'exact', truncated: true };
+      if (truncated?.length > 1) return { reason: 'ambiguous', truncated: true };
       const markers = [...new Set([...transportKey(filename).matchAll(tokenCrc)].map(match => match[1].toUpperCase()))];
       if (markers.length !== 1) return { reason: 'unmatched' };
       const candidates = byTag.get(markers[0]);

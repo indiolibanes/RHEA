@@ -449,6 +449,7 @@ root.addEventListener('rhea:telegram-show', () => {
   // Opening the tab reads the topic list once (a single read RPC); later visits reuse it.
   if (!topics.size && !active) void readTopics(null);
 });
+root.addEventListener('rhea:reference-refresh', () => { if (shown && reference) void refreshReference(); });
 root.addEventListener('rhea:telegram-hide', () => { shown = false; closeReference(); });
 root.addEventListener('rhea:forum-clear', reset);
 window.addEventListener('pagehide', closeReference);

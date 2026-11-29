@@ -167,7 +167,10 @@ export function groupTopicDocuments(posts, reference) {
     if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
       referenceSeries: exact?.series, ...(exact?.title && { referenceTitle: exact.title }), ...(exact?.film && { film: true }), posts: [] });
     const group = groups.get(groupKey);
+    // Why a file has no Markdown name, so the plan can say it instead of leaving the file as Telegram shows it.
+    const referenceReason = reference && !exact && match ? (match.truncated ? 'truncated' : match.reason) : undefined;
     group.posts.push({ id: post.id, filename, ...(canonical && canonical !== filename && { referenceName: canonical }),
+      ...(referenceReason && { referenceReason }),
       albumId: post.albumId, sizeBytes: post.sizeBytes,
       protected: post.protected === true, ...metadata });
   }
