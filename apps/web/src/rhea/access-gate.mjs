@@ -19,6 +19,13 @@ function validationError(jwt, domain, aud) {
   return null;
 }
 
+const tenantRoutes = new Set([
+  'status', 'connect', 'callback', 'disconnect', 'files', 'preview', 'download', 'metadata',
+  'bootstrap', 'reserve', 'start', 'chunk', 'folder', 'rename', 'move', 'trash',
+  'mcp-grants', 'mcp-review', 'mcp-approve', 'mcp-unlink', 'mcp-start', 'mcp-revoke-all',
+  'mcp-invite', 'mcp-plans', 'mcp-plan-review', 'mcp-plan-execute',
+]);
+
 export async function guardRhea(context, { origin, productionBranch, accessPlugin }) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -70,6 +77,10 @@ export async function guardRhea(context, { origin, productionBranch, accessPlugi
         if (invalid) {
           console.warn('[rhea-gate] access_claim_rejected', { code: invalid });
           return fail(403, invalid, 'O Cloudflare Access recusou a sessão deste aplicativo. Entre novamente na RHEA.');
+        }
+        if (env.RHEA_MCP_TENANT_ONLY === 'true' &&
+            (!url.pathname.startsWith('/api/rhea/') || !tenantRoutes.has(url.pathname.slice('/api/rhea/'.length)))) {
+          return fail(403, 'RHEA_TENANT_ROUTE', 'Esta operação não está disponível no ambiente multiusuário.');
         }
         return context.next(...args);
       },

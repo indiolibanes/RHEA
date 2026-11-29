@@ -219,13 +219,20 @@ def mock(route):
             response = {'files': files.copy(), 'folderId': root['id'], 'breadcrumbs': [root], 'page': ''}
     elif action == 'mcp-grants':
         if mcp_available:
-            response = {'endpoint': 'https://mcp.example.test/mcp', 'grants': [
-                {'id': 'synthetic-grant', 'client': 'ChatGPT', 'scope': 'rhea:read', 'provider': 'gpt',
-                 'persistent': True, 'expires': 253402300799}] if mcp_granted else []}
+            response = {'endpoint': 'https://mcp.example.test/mcp', 'mode': 'private', 'configured': True,
+                        'drive': 'connected', 'subject': 'synthetic-actor', 'owner': True,
+                        'identities': ['synthetic-actor'], 'invites': [], 'events': [],
+                        'clients': [{'id': 'synthetic-gpt', 'label': 'ChatGPT', 'provider': 'gpt', 'auth': 'none'}],
+                        'grants': [{'id': 'synthetic-grant', 'client': 'ChatGPT', 'scope': 'rhea:read', 'provider': 'gpt',
+                                    'active': True, 'persistent': True, 'expires': 253402300799}] if mcp_granted else []}
         else:
             status = 503
     elif action == 'mcp-plans':
         response = {'plans': []}
+    elif action == 'mcp-start':
+        assert request.post_data_json == {'client': 'synthetic-gpt', 'label': 'Conta de teste'}
+        route.fulfill(status=204)
+        return
     elif action == 'mcp-unlink':
         assert request.post_data_json == {'id': 'synthetic-grant'}
         mcp_granted = False
@@ -303,6 +310,10 @@ with sync_playwright() as playwright:
     expect(page.locator('#mcp-endpoint')).to_have_value('https://mcp.example.test/mcp')
     expect(page.locator('#mcp-copy-prompt')).to_be_enabled()
     expect(page.locator('#assistant-mcp-state')).to_contain_text('somente leitura')
+    expect(page.locator('#mcp-policy')).to_contain_text('Modo Privado')
+    page.locator('#mcp-provision input').fill('Conta de teste')
+    page.locator('#mcp-provision button').click()
+    expect(page.locator('#mcp-notice')).to_contain_text('Conexão preparada')
     page.reload()
     expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
     page.get_by_role('button', name='Revogar ChatGPT').click()

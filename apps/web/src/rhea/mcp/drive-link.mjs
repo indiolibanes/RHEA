@@ -20,7 +20,7 @@ export function driveLinks(cfg, fetcher = fetch) {
     return encryptGoogle(cfg.secret, JSON.stringify(credential), actor, storageAccount(account), linkId);
   }
   async function read(row) {
-    return JSON.parse(await decryptGoogle(cfg.secret, row.sealed, row.actor, storageAccount(row.account)));
+    return JSON.parse(await decryptGoogle(cfg.secret, row.sealed, row.actor, storageAccount(row.account), row.link_id));
   }
 
   async function connect(actor, session, refreshToken) {
@@ -34,8 +34,8 @@ export function driveLinks(cfg, fetcher = fetch) {
       stmt(`INSERT INTO rhea_drive_links(actor,account,link_id,sealed,access_expires,updated)
         VALUES(?,?,?,?,?,?) ON CONFLICT(actor) DO UPDATE SET account=excluded.account,link_id=excluded.link_id,
         sealed=excluded.sealed,access_expires=excluded.access_expires,renew_lock=NULL,renew_until=NULL,updated=excluded.updated
-        WHERE rhea_drive_links.link_id IS ? AND rhea_drive_links.updated IS ?`,
-      actor, session.account, linkId, value, session.exp, time, previous?.link_id ?? null, previous?.updated ?? null),
+        WHERE rhea_drive_links.link_id IS ? AND rhea_drive_links.sealed IS ?`,
+      actor, session.account, linkId, value, session.exp, time, previous?.link_id ?? null, previous?.sealed ?? null),
       stmt(`UPDATE oauth_grants SET revoked=? WHERE actor=? AND account<>? AND revoked IS NULL AND ${currentLink}`,
         time, actor, session.account, actor, session.account, linkId, value),
       stmt(`DELETE FROM oauth_requests WHERE actor=? AND account<>? AND ${currentLink}`,
@@ -51,6 +51,7 @@ export function driveLinks(cfg, fetcher = fetch) {
         account=NULL,link_id=NULL,sealed=NULL,access_expires=NULL,renew_lock=NULL,renew_until=NULL,updated=excluded.updated`, actor, now),
       stmt('UPDATE oauth_grants SET revoked=? WHERE actor=? AND revoked IS NULL', now, actor),
       stmt('DELETE FROM oauth_requests WHERE actor=?', actor),
+      stmt('DELETE FROM rhea_mcp_intents WHERE actor=?', actor),
     ]);
   }
 
@@ -85,7 +86,7 @@ export function driveLinks(cfg, fetcher = fetch) {
       }
       if (typeof payload?.access_token !== 'string' || !payload.access_token || payload.access_token.length > 4096 ||
           !Number.isFinite(payload.expires_in) || payload.expires_in < 60 ||
-          (payload.scope != null && (typeof payload.scope !== 'string' || !payload.scope.split(/\s+/).includes(scope)))) {
+          (payload.scope != null && (typeof payload.scope !== 'string' || payload.scope.trim() !== scope))) {
         throw new DriveError(502, 'O Google retornou uma sessão inválida.');
       }
       const refreshed = { ...credential, token: payload.access_token };

@@ -10,7 +10,7 @@ the saved Google refresh credential when the access token approaches expiration.
 
 1. In the workspace, choose **Conectar ao Google Drive** and approve offline access. If a
    legacy temporary session is present, use **Manter o Drive conectado** once.
-2. Authorize each desired assistant once. Choose **Autorizar leitura** or, for an
+2. Prepare one connection at a time in the security center and authorize in the intended assistant account in the same browser. Choose **Autorizar leitura** or, for an
    allowlisted client with a durable link, **Permitir leitura e organização**.
 3. Refresh tool discovery in the assistant after a scope change. If
    `rhea_connection_status` reports organization and the tools are absent, check
@@ -29,7 +29,7 @@ Google OAuth application credentials belong in the Pages and Worker environments
 
 ## Runtime setup
 
-- Apply `apps/web/mcp-gateway/0003_drive_links.sql` before enabling persistence. Both
+- Apply `apps/web/mcp-gateway/0003_drive_links.sql` before enabling persistence. Apply `0005_mcp_security.sql` before deploying the security center and new gateway. Both
   services need the same D1 database, encryption key, Google OAuth client and
   `RHEA_DRIVE_PERSISTENCE=true`.
 - The client allowlist controls `organize: true` eligibility on both services. This
@@ -42,3 +42,5 @@ Google OAuth application credentials belong in the Pages and Worker environments
   Use a disposable account and synthetic data for live renewal and revocation tests.
 
 References: [Google offline OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Google refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration), [assistant connections](assistant-connections.md).
+
+[Multi-account provisioning](mcp-multi-account.md)

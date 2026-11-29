@@ -3,19 +3,20 @@ import { mountMcpPanel } from './mcp-panel.mjs';
 const byId = id => document.getElementById(id);
 const instructions = {
   gpt: {
-    name: 'ChatGPT', url: 'https://chatgpt.com/', link: 'Abrir ChatGPT ↗',
+    name: 'ChatGPT', guide: 'https://developers.openai.com/plugins/deploy/connect-chatgpt', url: 'https://chatgpt.com/', link: 'Abrir ChatGPT ↗',
     steps: ['Se o app já estiver conectado, ative-o na conversa e teste a mensagem abaixo.',
-      'Na primeira configuração, abra Configurações → Apps no ChatGPT web. Em uma conta elegível, ative o modo desenvolvedor, adicione a RHEA com a URL acima e confirme a autorização.',
+      'Na conta desejada, abra Plugins no ChatGPT web e adicione um servidor MCP personalizado com a URL acima. Em Business, a publicação é feita pelo proprietário ou administrador do workspace.',
+      'Prepare a conexão na Central de segurança antes de iniciar o OAuth. Confira o guia oficial para as opções da sua conta.',
       'Atualize a lista de ferramentas nas configurações do app se tiver mudado as permissões.'],
   },
   claude: {
-    name: 'Claude', url: 'https://claude.ai/', link: 'Abrir Claude ↗',
+    name: 'Claude', guide: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp', url: 'https://claude.ai/', link: 'Abrir Claude ↗',
     steps: ['Se o conector já estiver ativo no Claude, teste a mensagem abaixo.',
       'Na primeira configuração, abra Personalizar → Conectores → Adicionar conector personalizado. Use a URL acima e a identidade OAuth cadastrada para o Claude.',
       'Confirme a autorização na RHEA. Após mudar a permissão, confira a lista de ferramentas no Claude.'],
   },
   gemini: {
-    name: 'Gemini CLI', url: 'https://geminicli.com/docs/tools/mcp-server/', link: 'Guia do Gemini CLI ↗',
+    name: 'Gemini CLI', guide: 'https://geminicli.com/docs/tools/mcp-server/', url: 'https://geminicli.com/docs/tools/mcp-server/', link: 'Guia do Gemini CLI ↗',
     steps: ['Use /mcp no Gemini CLI para conferir o estado e as ferramentas disponíveis.',
       'Na primeira configuração, adicione rheaDrive à seção mcpServers de .gemini/settings.json.',
       'Execute /mcp auth rheaDrive quando precisar autorizar. Com a conexão ativa, teste a mensagem abaixo.'],
@@ -33,6 +34,8 @@ export function mountAssistantConnect() {
   function render() {
     const provider = instructions[selector.value];
     const url = endpoint.value;
+    byId('mcp-setup-guide').href = provider.guide;
+    byId('mcp-setup-guide').textContent = 'Guia oficial · ' + provider.name;
     byId('assistant-external').href = provider.url;
     byId('assistant-external').textContent = provider.link;
     steps.replaceChildren(...(url ? provider.steps : []).map(step => {

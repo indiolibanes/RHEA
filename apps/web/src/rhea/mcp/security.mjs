@@ -20,8 +20,9 @@ export async function encryptGoogle(secret, credential, actor, account, requestI
   return requestId + '.' + base64(iv) + '.' + base64(new Uint8Array(encrypted));
 }
 
-export async function decryptGoogle(secret, value, actor, account) {
+export async function decryptGoogle(secret, value, actor, account, expectedId) {
   const [requestId, iv, encrypted] = value.split('.');
+  if (expectedId != null && requestId !== expectedId) throw new Error('Credential binding mismatch');
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: from64(iv),
     additionalData: bytes.encode(JSON.stringify([actor, account, requestId])) }, await cryptKey(secret), from64(encrypted));
   return decoder.decode(plain);
@@ -40,6 +41,18 @@ function approvedRedirect(value) {
     return !url.username && !url.password && !url.hash && (url.protocol === 'https:' ||
       (url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)));
   } catch { return false; }
+}
+
+const modes = ['private', 'invite', 'multi-user'];
+export const validSubject = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value);
+function accessPolicy(raw, tenantOnly) {
+  const disabled = { mode: 'private', configured: false, owners: [], allowed: [] };
+  try {
+    const { mode = 'private', owners, allowed = [] } = JSON.parse(raw);
+    if (!modes.includes(mode) || (mode !== 'private' && !tenantOnly) || !Array.isArray(owners) || !owners.length || !Array.isArray(allowed) ||
+        owners.length + allowed.length > 100 || ![...owners, ...allowed].every(validSubject)) return disabled;
+    return { mode, configured: true, owners: [...new Set(owners)], allowed: [...new Set(allowed)] };
+  } catch { return disabled; }
 }
 
 export function configuration(env) {
@@ -67,7 +80,7 @@ export function configuration(env) {
       /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) &&
       typeof clientSecret === 'string' && clientSecret && !/\s/.test(clientSecret)
       ? { clientId, clientSecret } : null;
-    return { origin, approval, resource: origin + '/mcp', clients, secret: env.RHEA_MCP_KEY, db: env.RHEA_MCP_DB, google, persistent };
+    return { origin, approval, resource: origin + '/mcp', clients, secret: env.RHEA_MCP_KEY, db: env.RHEA_MCP_DB, google, persistent, policy: accessPolicy(env.RHEA_MCP_ACCESS_POLICY, env.RHEA_MCP_TENANT_ONLY === 'true') };
   } catch { return null; }
 }
 

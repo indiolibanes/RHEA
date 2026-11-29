@@ -1,3 +1,4 @@
+import { intentLifetime } from '../../../src/rhea/mcp/admission.mjs';
 import { storage } from '../../../src/rhea/mcp/storage.mjs';
 import { driveLinks } from '../../../src/rhea/mcp/drive-link.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
@@ -12,6 +13,7 @@ const google = 'https://www.googleapis.com';
 const drive = google + '/drive/v3';
 const scope = 'https://www.googleapis.com/auth/drive.file';
 const stateCookie = '__Host-rhea-oauth';
+const mcpIntentCookie = '__Host-rhea-mcp-intent';
 const sessionCookie = '__Host-rhea-drive';
 const chunkSize = 2 * 1024 ** 2;
 const encoder = new TextEncoder();
@@ -170,7 +172,7 @@ async function callback(env, request, url, sub) {
   if (typeof token !== 'string' || !token || !Number.isFinite(duration) || duration < 60) {
     return oauthFailure('oauth_token_response');
   }
-  if (typeof granted !== 'string' || !granted.split(/\s+/).includes(scope)) return oauthFailure('oauth_scope');
+  if (typeof granted !== 'string' || granted.trim() !== scope) return oauthFailure('oauth_scope');
   let user;
   try {
     const about = await googleFetch(query(drive + '/about', { fields: 'user(displayName,emailAddress,permissionId)' }),
@@ -349,7 +351,7 @@ async function download(url, service) {
 
 const methods = { status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', 'telegram-reference': 'GET', bootstrap: 'POST', reserve: 'POST',
-  start: 'POST', chunk: 'PUT', 'mcp-grants': 'GET', 'mcp-review': 'GET', 'mcp-approve': 'POST', 'mcp-unlink': 'POST', 'mcp-plans': 'GET', 'mcp-plan-review': 'POST', 'mcp-plan-execute': 'POST', folder: 'POST', rename: 'POST', move: 'POST', trash: 'POST' };
+  start: 'POST', chunk: 'PUT', 'mcp-grants': 'GET', 'mcp-review': 'GET', 'mcp-approve': 'POST', 'mcp-unlink': 'POST', 'mcp-start': 'POST', 'mcp-revoke-all': 'POST', 'mcp-invite': 'POST', 'mcp-plans': 'GET', 'mcp-plan-review': 'POST', 'mcp-plan-execute': 'POST', folder: 'POST', rename: 'POST', move: 'POST', trash: 'POST' };
 
 export async function onRequest({ request, env, data, params }) {
   const sub = data.cloudflareAccess?.JWT?.payload?.sub;
@@ -376,7 +378,23 @@ export async function onRequest({ request, env, data, params }) {
     if (action.startsWith('mcp-')) {
       const mcp = privateMcp(env, url.origin);
       if (!mcp) throw new RheaError(503, 'O gateway MCP da RHEA ainda precisa ser configurado.');
-      if (action === 'mcp-grants') return json({ endpoint: mcp.endpoint, grants: await mcp.grants(sub) });
+      if (action === 'mcp-grants') return json({ endpoint: mcp.endpoint, ...await mcp.state(sub) });
+      if (action === 'mcp-start') {
+        const nonce = await mcp.start(sub, await bodyJson(request));
+        if (!nonce) throw new RheaError(403, 'Esta conexão não está habilitada para sua identidade RHEA.');
+        return new Response(null, { status: 204, headers: { ...headers, 'Set-Cookie': cookie(mcpIntentCookie, nonce, intentLifetime) } });
+      }
+      if (action === 'mcp-revoke-all') {
+        const input = await bodyJson(request);
+        if (input?.confirmed !== true) throw new RheaError(400, 'Confirme a revogação.');
+        if (!await mcp.revokeAll(sub, input.global === true)) throw new RheaError(403, 'Revogação global restrita ao proprietário.');
+        return json({ revoked: true });
+      }
+      if (action === 'mcp-invite') {
+        const result = await mcp.invite(sub, await bodyJson(request));
+        if (!result) throw new RheaError(403, 'Operação de convite indisponível.');
+        return json(result);
+      }
       if (action === 'mcp-unlink') return json({ revoked: await mcp.revoke((await bodyJson(request))?.id, sub) });
       const session = driveIssue ? null : await driveSession(env, request, sub);
       if (action === 'mcp-plans') return json({ plans: session ? await mcp.proposals.list(sub, session.account) : [] });
@@ -386,13 +404,14 @@ export async function onRequest({ request, env, data, params }) {
         if (action === 'mcp-plan-review') return json({ reviewed: await mcp.proposals.review(input?.id, sub, session.account) });
         return json(await mcp.proposals.execute(input, sub, session));
       }
+      const nonce = readCookie(request, mcpIntentCookie);
       if (action === 'mcp-review') {
-        const pending = await mcp.review(url.searchParams.get('id'), sub, session);
-        if (!pending) throw new RheaError(404, 'A solicitação de conexão expirou. Inicie novamente no assistente.');
+        const pending = await mcp.review(url.searchParams.get('id'), sub, session, nonce);
+        if (!pending) throw new RheaError(404, 'A conexão precisa ser preparada neste navegador antes de iniciar a autorização no assistente.');
         return json(pending);
       }
       const input = await bodyJson(request);
-      const result = await mcp.approve(input, sub, session);
+      const result = await mcp.approve(input, sub, session, nonce);
       if (result?.reconnect) throw new RheaError(401, 'Reconecte a conta Google antes de autorizar.');
       if (!result) throw new RheaError(409, 'Atualize a solicitação e confirme com a conta Google atual.');
       return json(result);

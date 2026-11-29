@@ -17,14 +17,13 @@ export const organizationTools = [
     { folder_path: list(name, 6), file_ids: list(id, 24) }, ['folder_path', 'file_ids']),
 ];
 
-async function ensureFolder(service, parent, name, permit) {
+async function ensureFolder(service, parent, name) {
   requireName(name);
   const existing = await service.matches(parent, name);
   if (existing.length === 1 && existing[0].mimeType === folderType) {
     return publicFile((await service.authorize(existing[0].id, true)).file);
   }
   if (existing.length) throw new DriveError(409, 'An existing item prevents using this folder name.');
-  await permit();
   try { return await service.createFolder(parent, name); }
   catch (error) {
     if (error.code !== 'name_conflict') throw error;
@@ -41,14 +40,13 @@ async function validateFile(service, id) {
 }
 
 export async function organizeTool(action, args, token, fetcher, permit) {
-  const service = driveFiles(token, fetcher);
+  const service = driveFiles(token, fetcher, { mcp: true, beforeWrite: permit });
   if (action === 'rhea_create_folder') {
     const { file } = await service.authorize(args.parent_id ?? null, true);
-    return { file: await ensureFolder(service, file.id, args.name, permit) };
+    return { file: await ensureFolder(service, file.id, args.name) };
   }
   if (action === 'rhea_move_file') {
     await validateFile(service, args.file_id);
-    await permit();
     return { file: await service.change('move', args.file_id, { parent: args.parent_id }) };
   }
 
@@ -62,7 +60,7 @@ export async function organizeTool(action, args, token, fetcher, permit) {
   }
   args.folder_path.forEach(requireName);
   let { file: destination } = await service.authorize(null, true);
-  for (const label of args.folder_path) destination = await ensureFolder(service, destination.id, label, permit);
+  for (const label of args.folder_path) destination = await ensureFolder(service, destination.id, label);
 
   for (const file of source) {
     const conflicts = await service.matches(destination.id, file.name);
@@ -72,7 +70,6 @@ export async function organizeTool(action, args, token, fetcher, permit) {
   for (let index = 0; index < source.length; index++) {
     const file = source[index];
     try {
-      await permit();
       completed.push(await service.change('move', file.id, { parent: destination.id }));
     } catch {
       return { state: 'PARTIAL', destination: publicFile(destination), completed,

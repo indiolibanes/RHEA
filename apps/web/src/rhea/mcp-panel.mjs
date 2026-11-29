@@ -1,4 +1,4 @@
-import { json } from './tools.mjs';
+import { json, request } from './tools.mjs';
 
 const hasScope = (item, scope) => item.scope.split(' ').includes(scope);
 
@@ -14,7 +14,13 @@ export function mountMcpPanel() {
   const entries = byId('mcp-grants');
   const approve = byId('mcp-approve');
   const deny = byId('mcp-deny');
+  const allowPropose = byId('mcp-allow-propose');
   const allowOrganize = byId('mcp-allow-organize');
+  const provision = byId('mcp-provision');
+  const clientSelect = byId('mcp-client');
+  const inviteCode = byId('mcp-invite-code');
+  const createInvite = byId('mcp-invite-create');
+  const redeemInvite = byId('mcp-invite-redeem');
   let id;
   let pending;
   let revision = 0;
@@ -27,8 +33,99 @@ export function mountMcpPanel() {
   const planStatus = byId('mcp-proposal-status');
   let planGeneration = 0;
 
+  const names = { gpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini' };
+  const modes = { private: 'Privado', invite: 'Convite', 'multi-user': 'Multiusuário' };
+  const driveStates = { connected: 'conectado', disconnected: 'desconectado', disabled: 'desabilitado',
+    reauthorization_required: 'requer nova autorização Google', misconfigured: 'configuração incompleta',
+    account_conflict: 'bloqueado por conflito de conta Google' };
+  const date = time => new Date(time * 1000).toLocaleString('pt-BR');
+  const item = text => Object.assign(document.createElement('li'), { textContent: text });
+  const events = { oauth_user_review: 'Consentimento', oauth_revoke: 'Revogação', oauth_revoke_all: 'Revogação da conta',
+    oauth_revoke_global: 'Revogação da instância', oauth_refresh_replay: 'Reutilização de token de renovação',
+    invite_created: 'Convite criado', invite_redeemed: 'Convite aceito', invite_revoked: 'Convite revogado' };
+  const outcomes = { approved: 'aprovado', approved_organization: 'organização aprovada', denied: 'recusado',
+    revoked: 'revogado', started: 'iniciado', succeeded: 'concluído', partially_completed: 'conclusão parcial',
+    refused_or_failed: 'recusado ou interrompido' };
+
+  function renderSecurity(result) {
+    byId('mcp-policy').textContent = `Modo ${modes[result.mode]} · Drive persistente ${driveStates[result.drive]}` +
+      (result.configured ? '' : ' · Política de acesso indisponível');
+    byId('mcp-security-details').hidden = false;
+    byId('mcp-identities').textContent = ['Sua identidade Access: ' + result.subject,
+      result.identities.length ? 'Identidades na configuração: ' + result.identities.join(', ') : ''].filter(Boolean).join(' · ');
+    byId('mcp-events').replaceChildren(...result.events.map(event => item(
+      [date(event.created), event.client, events[event.action] ?? event.action, outcomes[event.result]].filter(Boolean).join(' · '))));
+    byId('mcp-revoke-all').hidden = !result.grants.length && !result.clients.length;
+    byId('mcp-revoke-global').hidden = !result.owner;
+    const selected = clientSelect.value;
+    clientSelect.replaceChildren(...result.clients.map(client => new Option(
+      [client.label, names[client.provider], client.id, client.auth].filter(Boolean).join(' · '), client.id)));
+    if (result.clients.some(client => client.id === selected)) clientSelect.value = selected;
+    provision.hidden = !result.clients.length;
+    createInvite.hidden = !result.owner || result.mode !== 'invite' || !result.clients.length;
+    redeemInvite.hidden = !result.canRedeemInvite;
+    byId('mcp-invites').replaceChildren(...result.invites.map(invite => {
+      const row = item(invite.actor + ' · ' + invite.client + (invite.accepted ? ' · aceito' : ' · pendente'));
+      const button = Object.assign(document.createElement('button'), { type: 'button', className: 'editorial-action',
+        textContent: 'Revogar convite' });
+      button.addEventListener('click', () => perform(async () => {
+        await json('mcp-invite', body({ action: 'revoke', subject: invite.actor, client: invite.client }));
+        inviteCode.value = '';
+        await refresh('Convite revogado.');
+      }));
+      row.append(' ', button);
+      return row;
+    }));
+  }
+
+  async function perform(operation) {
+    try { await operation(); }
+    catch (error) { notice.textContent = error.message; }
+  }
+
+  provision.addEventListener('submit', event => {
+    event.preventDefault();
+    void perform(async () => {
+      const { client, label } = Object.fromEntries(new FormData(provision));
+      await request('mcp-start', body({ client, label }));
+      clearRequest();
+      notice.textContent = 'Conexão preparada por 10 minutos. Inicie a autorização na conta desejada do assistente, neste navegador.';
+    });
+  });
+
+  createInvite.addEventListener('submit', event => {
+    event.preventDefault();
+    void perform(async () => {
+      const subject = new FormData(createInvite).get('subject').trim();
+      const result = await json('mcp-invite', body({ action: 'create', subject, client: clientSelect.value }));
+      inviteCode.value = result.code;
+      await refresh('Convite de leitura criado. Válido até ' + date(result.expires) + '.');
+    });
+  });
+  redeemInvite.addEventListener('submit', event => {
+    event.preventDefault();
+    void perform(async () => {
+      const code = new FormData(redeemInvite).get('code').trim();
+      const result = await json('mcp-invite', body({ action: 'redeem', code }));
+      if (!result.accepted) throw new Error('Convite inválido, expirado ou já utilizado.');
+      redeemInvite.reset();
+      await refresh('Convite aceito. Prepare sua conexão usando seu Drive.');
+    });
+  });
+  for (const [id, global] of [['mcp-revoke-all', false], ['mcp-revoke-global', true]]) {
+    byId(id).addEventListener('click', () => {
+      if (!window.confirm(global ? 'Revogar todas as autorizações MCP de todas as identidades desta instância?'
+        : 'Revogar todas as autorizações MCP desta conta RHEA?')) return;
+      void perform(async () => {
+        await json('mcp-revoke-all', body({ confirmed: true, global }));
+        clearRequest();
+        await refresh('Autorizações MCP revogadas.');
+      });
+    });
+  }
+
   function updateProvider() {
-    const selected = grants?.filter(item => item.provider === provider.value) ?? [];
+    const selected = grants?.filter(item => item.active && item.provider === provider.value) ?? [];
     state.textContent = !grants ? 'A autorização MCP pela RHEA ainda está indisponível.' : !selected.length ? 'Sem autorização MCP nesta sessão.' :
       selected.some(item => hasScope(item, 'rhea:organize')) ? 'MCP autorizado · leitura e organização até revogação.' :
       selected.some(item => hasScope(item, 'rhea:propose')) ? 'MCP autorizado · leitura e propostas sujeitas à sua confirmação.' :
@@ -121,12 +218,15 @@ export function mountMcpPanel() {
     approval.hidden = true;
   }
 
-  async function refresh() {
+  async function refresh(feedback = '') {
     const current = ++revision;
     try {
       const result = await json('mcp-grants');
       if (current !== revision) return;
       panel.hidden = false;
+      if (!Array.isArray(result.clients) || !Array.isArray(result.events)) {
+        throw new Error('A Central de segurança precisa da versão atual da API RHEA.');
+      }
       grants = result.grants;
       updateProvider();
       void loadPlans();
@@ -134,15 +234,16 @@ export function mountMcpPanel() {
         byId('mcp-endpoint').value = result.endpoint;
         byId('mcp-endpoint').dispatchEvent(new Event('change'));
       }
-      notice.textContent = result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.';
+      notice.textContent = feedback || (result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.');
+      renderSecurity(result);
       entries.replaceChildren();
       for (const grant of result.grants) {
         const row = document.createElement('li');
         row.className = 'rhea-controls';
         const label = document.createElement('span');
-        label.textContent = grant.client + ' · ' + (grant.persistent
-          ? (hasScope(grant, 'rhea:organize') ? 'Leitura e organização até revogação' : 'Leitura até revogação')
-          : 'Autorização até ' + new Date(grant.expires * 1000).toLocaleTimeString('pt-BR'));
+        label.textContent = [grant.label, grant.client, names[grant.provider], grant.scope,
+          grant.active ? (grant.persistent ? 'Drive persistente' : 'Até ' + date(grant.expires)) : 'Inativa',
+          grant.lastActivity ? 'Última atividade ' + date(grant.lastActivity) : 'Sem uso registrado'].filter(Boolean).join(' · ');
         const revoke = document.createElement('button');
         revoke.className = 'editorial-action';
         revoke.type = 'button';
@@ -158,22 +259,22 @@ export function mountMcpPanel() {
       }
       if (!id) return;
       pending = null;
-      approve.disabled = allowOrganize.disabled = deny.disabled = true;
+      approve.disabled = allowPropose.disabled = allowOrganize.disabled = deny.disabled = true;
       try {
         const result = await json('mcp-review?' + new URLSearchParams({ id }));
         if (current !== revision) return;
         pending = result;
         approval.hidden = false;
         approve.disabled = !pending.account;
-        allowOrganize.disabled = deny.disabled = false;
+        allowPropose.disabled = allowOrganize.disabled = deny.disabled = false;
         allowOrganize.hidden = !pending.canOrganize;
-        approve.textContent = hasScope(pending, 'rhea:propose') ? 'Autorizar leitura e propostas' : 'Autorizar leitura';
+        allowPropose.hidden = !pending.canPropose;
         if (displayedRequest !== id) {
           displayedRequest = id;
           approval.scrollIntoView({ block: 'nearest' });
         }
-        byId('mcp-consent-text').textContent = pending.client + ' solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
-          (hasScope(pending, 'rhea:propose') ? ' e propor alterações para sua aprovação' : '') +
+        byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + pending.redirectOrigin + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
+          (pending.canPropose ? ' e propor alterações para sua aprovação' : '') +
           (pending.account ? ' na conta ' + pending.account + '.' : '. Conecte sua conta na seção Google Drive.') +
           (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '');
       } catch (error) {
@@ -185,18 +286,23 @@ export function mountMcpPanel() {
       if (current !== revision) return;
       panel.hidden = false;
       plans.hidden = true;
+      approval.hidden = true;
+      provision.hidden = true;
+      createInvite.hidden = redeemInvite.hidden = byId('mcp-security-details').hidden = true;
+      byId('mcp-revoke-all').hidden = byId('mcp-revoke-global').hidden = true;
+      entries.replaceChildren();
       grants = null;
       updateProvider();
       notice.textContent = error.message;
     }
   }
 
-  for (const [control, accepted, organize] of [[approve, true, false], [allowOrganize, true, true], [deny, false, false]]) {
+  for (const [control, accepted, organize, propose] of [[approve, true], [allowOrganize, true, true], [allowPropose, true, false, true], [deny, false]]) {
     control.addEventListener('click', async () => {
       if (!pending) return;
-      approve.disabled = allowOrganize.disabled = deny.disabled = true;
+      approve.disabled = allowPropose.disabled = allowOrganize.disabled = deny.disabled = true;
       try {
-        const result = await json('mcp-approve', body({ id, accepted, organize, proof: pending.proof }));
+        const result = await json('mcp-approve', body({ id, accepted, organize, propose, proof: pending.proof }));
         clearRequest();
         location.assign(result.callback);
       } catch (error) {
@@ -205,7 +311,7 @@ export function mountMcpPanel() {
           void refresh();
           return;
         }
-        deny.disabled = allowOrganize.disabled = false;
+        deny.disabled = allowPropose.disabled = allowOrganize.disabled = false;
         approve.disabled = !pending?.account;
       }
     });

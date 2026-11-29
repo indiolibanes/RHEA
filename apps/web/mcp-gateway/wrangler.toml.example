@@ -10,7 +10,7 @@ crons = ["17 * * * *"]
 [vars]
 RHEA_MCP_ORIGIN = "https://mcp.example.com"
 RHEA_MCP_APPROVAL_ORIGIN = "https://workspace.example.com"
-# Supply RHEA_MCP_KEY and RHEA_MCP_CLIENTS as Worker secrets. Bind the same D1 database
+# Supply RHEA_MCP_KEY, RHEA_MCP_CLIENTS and RHEA_MCP_ACCESS_POLICY as Worker secrets. Bind the same D1 database
 # and supply matching configuration in the Access-protected Pages environment.
 
 [[d1_databases]]

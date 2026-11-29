@@ -2,7 +2,7 @@ import { DriveError } from '../drive-files.mjs';
 import { driveLinks, durableId } from './drive-link.mjs';
 import { organizationTools, organizeTool } from './organize.mjs';
 import { proposals, writeTools } from './proposals.mjs';
-import { acceptsRedirect, boundedText, configuration, decryptGoogle, digest, json, one, redirect, safeHeaders } from './security.mjs';
+import { acceptsRedirect, boundedText, configuration, decryptGoogle, digest, json, one, redirect, safeHeaders, timestamp } from './security.mjs';
 import { storage } from './storage.mjs';
 import { readTool, readTools, validate } from './tools.mjs';
 
@@ -45,6 +45,7 @@ function serverMetadata(cfg) {
 }
 
 async function authorize(request, url, cfg, db) {
+  if (!cfg.policy.configured) return oauthError('temporarily_unavailable', 503);
   if (url.href.length > 4096 || !await db.rate('authorize:' + (request.headers.get('CF-Connecting-IP') ?? 'local'), 30)) {
     return oauthError('temporarily_unavailable', 429);
   }
@@ -85,7 +86,7 @@ async function credentials(request, cfg, db, action) {
   }
   const resource = one(p, 'resource');
   if (p.getAll('resource').length > 1 || (resource !== null && resource !== cfg.resource) ||
-      p.has('scope') && !normalizeScope(one(p, 'scope'), client, cfg)) return oauthError('invalid_target');
+      p.getAll('scope').length > 1 || (p.has('scope') && !normalizeScope(one(p, 'scope'), client, cfg))) return oauthError('invalid_target');
   const flow = one(p, 'grant_type');
   let token;
   if (flow === 'authorization_code') {
@@ -107,7 +108,7 @@ async function mcp(request, cfg, db, fetcher) {
   const grant = await db.access(auth?.[1]);
   const authHeader = 'Bearer resource_metadata="' + cfg.origin + '/.well-known/oauth-protected-resource/mcp", scope="rhea:read"';
   if (!grant) return json({ error: 'invalid_token' }, 401, { 'WWW-Authenticate': authHeader });
-  if (!await db.rate('mcp:' + grant.actor + ':' + grant.client, 45)) {
+  if (!await db.rate('mcp:' + grant.actor, 45)) {
     return json({ error: 'rate_limit' }, 429, { 'Retry-After': '60' });
   }
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...safeHeaders, Allow: 'POST' } });
@@ -143,7 +144,7 @@ async function mcp(request, cfg, db, fetcher) {
   const args = call.params?.arguments ?? {};
   if (!tool || !validate(tool, args)) return rpcError(call.id, -32602, 'Unknown tool or invalid arguments');
   const audit = { actor: await digest(cfg.secret + ':audit:' + grant.actor), client: grant.client, action: tool.name };
-  await db.audit({ ...audit, result: 'started' });
+  await Promise.all([db.audit({ ...audit, result: 'started' }), db.activity(grant.id, timestamp())]);
   try {
     const token = linkId ? (await driveLinks(cfg, fetcher)?.session(grant.actor, grant.account, linkId))?.session?.token :
       await decryptGoogle(cfg.secret, grant.google, grant.actor, grant.account);
@@ -155,6 +156,7 @@ async function mcp(request, cfg, db, fetcher) {
     const output = tool.annotations.readOnlyHint ? await readTool(tool.name, args, token, fetcher) : canOrganize ?
       await organizeTool(tool.name, args, token, fetcher, permit) : await proposals(cfg).create(grant, tool.name, args, token, fetcher);
     if (canOrganize && tool.name === 'rhea_connection_status') output.permissions.push('organize');
+    if (!await db.access(auth[1])) throw new DriveError(403, 'The grant was revoked.');
     const serialized = JSON.stringify(output);
     if (new TextEncoder().encode(serialized).length > 48 * 1024) throw new Error('Response too large');
     await db.audit({ ...audit, result: output.state === 'PARTIAL' ? 'partially_completed' : 'succeeded' });

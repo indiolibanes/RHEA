@@ -8,7 +8,7 @@ Copy **URL do MCP** from your authenticated workspace. Keep the existing URL and
 
 | Client | Browser setup and qualification |
 | --- | --- |
-| ChatGPT | On an eligible ChatGPT web workspace, enable Developer mode in Settings → Apps, then create a custom app using the RHEA MCP URL. Register the exact CIMD ID and redirect URI displayed or documented by ChatGPT. The published stable pair is `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/connector_platform_oauth_redirect` when the issuer requirements are met. Callback-specific registrations may apply. Full MCP is documented for Business and Enterprise/Edu, and Pro can test read/fetch. Do not assume Plus or the Android ChatGPT app can install the custom app. |
+| ChatGPT | Use Plugins → Add custom MCP server in an eligible ChatGPT web account. Business owners and admins can test and publish to their workspace. See the [multi-account guide](mcp-multi-account.md) for exact client and callback registration, personal availability and individual consent. |
 | Claude | In Claude web, open Customize → Connectors → Add custom connector, enter the RHEA MCP URL, then select manual OAuth credentials or allowlist Claude's published identity with its exact redirect. Anthropic documents `https://claude.ai/api/mcp/auth_callback` for a manually registered OAuth client. Open the RHEA consent screen and authorize only the intended account. Claude mobile can use an existing eligible connector. |
 | Gemini | Google documents custom web Connected Apps for adults in the US with a personal Google account, History enabled and an English interface. Do not assume eligibility in Brazil. Gemini Apps Developer Mode is for supported accounts and deployment tests. Gemini CLI can use an approved remote Streamable HTTP endpoint with OAuth, and the standalone repository retains the local stdio documentation server. |
 
@@ -16,7 +16,7 @@ On Gemini CLI, add a separate `mcpServers.rheaDrive` entry with `httpUrl` set to
 
 ## Publish and refresh connector tools
 
-Set the connector display name to **RHEA**. Use your deployment's MCP URL and registered OAuth identity. Use **Assistentes conectados → Atualizar conexões** to inspect the workspace grant. After changing a client's grant, refresh its tool discovery in the client and check whether `rhea_create_folder`, `rhea_move_file` and `rhea_organize_files` actually appear. A successful status result with organization permission does not establish that a client has refreshed or approved its tool catalog.
+Set the connector display name to **RHEA**. Use your deployment's MCP URL and registered OAuth identity. Use **Assistentes conectados → Central de segurança MCP** to prepare the connection before starting OAuth and to inspect or revoke the resulting grant. After changing a client's grant, refresh its tool discovery in the client and check whether `rhea_create_folder`, `rhea_move_file` and `rhea_organize_files` actually appear. A successful status result with organization permission does not establish that a client has refreshed or approved its tool catalog.
 
 ## Identify repeated prompts
 
