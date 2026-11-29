@@ -1,9 +1,9 @@
 .mega-main {
-  --mega-red: #c92b4c;
-  --mega-ink: #ffdbe1;
+  --mega-red: rgb(154 24 50 / 89%);
+  --mega-ink: #fff;
   --mega-border: rgb(247 105 133 / 40%);
-  --mega-wash: rgb(140 20 47 / 29%);
-  --mega-glow: rgb(205 44 76 / 22%);
+  --mega-wash: rgb(146 18 42 / 32%);
+  --mega-glow: rgb(220 40 67 / 22%);
   --color-accent: #ffafbd;
   --color-text-heading: var(--mega-ink);
   padding-block: clamp(2rem, 7vw, 6rem);
@@ -35,7 +35,7 @@
 .mega-field { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: .4rem .6rem; }
 .mega-field input { flex: 1 1 16rem; min-inline-size: 0; }
 .mega-panel .mega-primary { background: var(--mega-red); border-color: transparent; color: #fff; font-weight: 700; }
-.mega-panel .mega-primary:hover:not(:disabled) { background: #af2340; }
+.mega-panel .mega-primary:hover:not(:disabled) { background: rgb(124 18 40 / 94%); }
 .mega-panel .mega-primary:disabled { opacity: .72; }
 .mega-panel input[aria-invalid='true'] { border-color: var(--color-accent); }
 .mega-panel h2 { min-inline-size: 0; }

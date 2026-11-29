@@ -346,6 +346,10 @@ with sync_playwright() as playwright:
     drive_requests_before_library = requests.copy()
     page.locator('.section-nav a[href="/rhea/library"]').click()
     expect(page).to_have_title('Telegram · ' + NAME + TITLE)
+    telegram_tab = page.locator('.section-nav a[aria-current="page"]')
+    expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
+    expect(telegram_tab).to_have_css('background-color', 'rgba(14, 77, 145, 0.89)')
+    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
     page.wait_for_timeout(300)
     assert_library_calls(telegram=1)
@@ -464,6 +468,10 @@ with sync_playwright() as playwright:
     page.get_by_role('link', name='MEGA', exact=True).click()
     expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
     expect(page.get_by_role('link', name='MEGA', exact=True)).to_have_attribute('aria-current', 'page')
+    mega_tab = page.locator('.section-nav a[href="/rhea/mega"]')
+    expect(mega_tab).to_have_css('color', 'rgb(255, 255, 255)')
+    expect(mega_tab).to_have_css('background-color', 'rgba(154, 24, 50, 0.89)')
+
     policy = page.locator('meta[http-equiv="content-security-policy"]').get_attribute('content')
     assert "connect-src 'self' https://g.api.mega.co.nz" in policy
     link_field = page.get_by_label('Link da pasta compartilhada')

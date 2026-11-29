@@ -1,3 +1,23 @@
+body.library {
+  --color-accent: #a4dbff;
+  --telegram-fill: rgb(14 77 145 / 89%);
+  --telegram-fill-hover: rgb(10 63 121 / 94%);
+}
+
+[data-theme='light'] body.library { --color-accent: #155994; }
+
+body.library .library-hero h1 { color: var(--color-accent); }
+body.library .library :is(.rhea-primary, .relay-primary).editorial-action:not(:disabled),
+body.library .library-flow li[data-state='current'] .library-flow-num,
+body.library .library-step-num {
+  background: var(--telegram-fill);
+  color: #fff;
+}
+body.library .library :is(.rhea-primary, .relay-primary).editorial-action:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--telegram-fill-hover);
+  color: #fff;
+}
+
 .library-main { max-width: 74rem; margin-inline: auto; padding-bottom: 4rem; }
 .library-main h1 { margin: 0; line-height: 1.05; }
 .library-main p { max-width: 66ch; }

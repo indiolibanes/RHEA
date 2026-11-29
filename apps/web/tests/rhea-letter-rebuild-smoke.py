@@ -139,7 +139,10 @@ def respond(route):
             route.fulfill(status=404, json={'state': 'invalid_request'})
         return
     if '/anime-metadata' in url and request.method == 'GET':
-        route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
+        if state.get('mal_probe_offline'):
+            route.fulfill(status=503, json={'state': 'unavailable'})
+        else:
+            route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
         return
     if '/anime-metadata' in url:
         data = request.post_data_json
@@ -598,7 +601,7 @@ def scenario_markdown_and_metadata(playwright):
     # The letter's first work has a cover written by the operator; it receives the MyAnimeList sheet below it.
     TOPICS[30] = [{'id': 2000, 'kind': 'cover', 'heading': 'Kestrel Acorn', 'caption': 'Kestrel Acorn [1.2GB]'}] + original_k
     try:
-        fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True)
+        fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True, mal_probe_offline=True)
         browser, page, errors = launch(playwright)
         page.goto(base)
         # Opening the tab loads the Markdown from Drive and the topic list on its own.
@@ -683,6 +686,12 @@ def scenario_never_plain_paste(playwright):
         snap_element(page, '#enrich-rebuild', 'mobile-12-' + label.replace(' ', '-'))
         assert copies() == [] and 'captioned' not in state, (label, calls)
         assert not telegram(operation='rebuildapprove'), label
+        # Recover the same letter after the credential/results become available.
+        state.update(mal_binding=True, lookup_echo=True)
+        lookups_before = len(lookups)
+        page.get_by_role('button', name='Refazer escrita').click()
+        import_done(page)
+        assert len(lookups) > lookups_before and not telegram(operation='rebuildapprove'), label
         assert not errors, errors
         browser.close()
 
