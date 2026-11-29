@@ -186,7 +186,7 @@ test('case K through the background queue: larger batches, one pause of 30 min h
 
 test('a clean browser session finds the approved reconstruction on the reader, before and after a restart', async t => {
   const w = await world(t, { current: 8, selected: 1, requests: 20, pooled: true });
-  assert.deepEqual(await w.queue(), { state: 'mirror_idle' });
+  assert.deepEqual(await w.queue(), { state: 'mirror_idle', activity: { phase: 'idle' } });
   await w.enableQueue();
   const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
   const preview = await w.call('preview', plan);

@@ -84,16 +84,34 @@ function overview(value) {
   return { channelId: value.channelId, revision: value.revision, complete: value.complete, messages };
 }
 
+function queueActivity(value) {
+  const phase = value?.phase;
+  if (['idle', 'legacy', 'unreadable'].includes(phase)) return { phase };
+  if (!['running', 'waiting', 'verifying', 'stopped', 'done'].includes(phase) ||
+      typeof value.letter !== 'string' || !/^[A-Z]$/.test(value.letter) ||
+      !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildLimit ||
+      nonnegative(value.local) === undefined || value.local > value.total ||
+      (value.backup !== undefined && (nonnegative(value.backup) === undefined || value.backup > value.total)) ||
+      (phase === 'waiting' && (!Number.isSafeInteger(value.retryAt) || value.retryAt < 1))) return null;
+  const issue = mirrorIssue(value.issue);
+  return { phase, letter: value.letter, total: value.total, local: value.local,
+    ...(value.backup !== undefined && { backup: value.backup }),
+    ...(phase === 'waiting' && { retryAt: value.retryAt }), ...(issue && { issue }) };
+}
+
 export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
   if (['rebuildpreview', 'rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
-  // The approved reconstruction kept by the reader, so a clean browser session can follow it without local data.
-  if (state === 'rebuild_queue') {
-    const selection = operation === 'rebuildqueue' ? organizationInput('rebuildstatus', extra.selection) : null;
-    if (!selection?.order) return mtprotoResult('unavailable');
-    body.selection = selection;
+  // Only the authenticated, read-only queue route may disclose an activity or its pinned plan.
+  if (state === 'rebuild_queue' && operation !== 'rebuildqueue') return mtprotoResult('unavailable');
+  if (operation === 'rebuildqueue' && ['rebuild_queue', 'mirror_idle'].includes(state)) {
+    const activity = queueActivity(extra.activity);
+    const selection = state === 'rebuild_queue' ? organizationInput('rebuildstatus', extra.selection) : null;
+    if (state === 'rebuild_queue' && !activity && !selection?.order) return mtprotoResult('unavailable');
+    if (activity) body.activity = activity;
+    if (selection?.order) body.selection = selection;
   }
   if (state === 'inventory') {
     const safe = overview(extra.inventory);

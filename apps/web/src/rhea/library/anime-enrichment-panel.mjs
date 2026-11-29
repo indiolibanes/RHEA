@@ -1102,8 +1102,14 @@ root.addEventListener('rhea:forum-inventory-change', () => {
 });
 let shown = root.dataset.telegramAutoload === 'true';
 root.addEventListener('rhea:telegram-show', () => { shown = true; publication.restore(); });
-root.addEventListener('rhea:telegram-hide', () => { shown = false; });
-window.addEventListener('pagehide', reset);
+root.addEventListener('rhea:telegram-hide', () => {
+  shown = false;
+  publication.stopActivity();
+});
+window.addEventListener('pagehide', () => {
+  publication.stopActivity();
+  reset();
+});
 window.addEventListener('pageshow', event => { if (event.persisted && shown) publication.restore(); });
 reset();
 if (shown) publication.restore();

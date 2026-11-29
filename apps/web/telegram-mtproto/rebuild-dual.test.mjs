@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -72,6 +72,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const everything = [...old, ...intake];
       const updates = [];
       for (const item of items) {
+        if (fault.holdSend) await fault.holdSend;
         const original = everything.find(post => post.media.document.id.toString() === (item.media.id.id).toString());
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
@@ -91,8 +92,10 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   let adapter = start();
   const call = async (operation, body) => (await adapter(new Request('https://adapter.example/v1/rebuild' + operation, { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
+  const queue = async () => (await adapter(new Request('https://adapter.example/v1/rebuildqueue', { method: 'GET',
+    headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor } }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
-  return { plan, call, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
+  return { plan, call, queue, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
@@ -236,6 +239,8 @@ test('one authorization starts the server queue, verifies a partial batch after 
   };
   const wait = await waitFor('rate_limited');
   assert.equal(wait.retryAfter, 1800);
+  assert.deepEqual((await w.queue()).activity,
+    { phase: 'waiting', letter: 'K', total: 9, local: 0, backup: 0, retryAt: wait.retryAt });
   assert.deepEqual(w.sends[9], plan.order.slice(0, 3));
   assert.deepEqual(w.sends[18], []);
   w.restart();
@@ -312,4 +317,35 @@ test('short Telegram receipts are verified and a broken journal reports its own 
   const result = await w.call('preview', plan);
   assert.deepEqual(result, { state: 'mirror_recovery', issue: { side: 'journal', code: 'checkpoint_invalid' } });
   assert.deepEqual(w.sends, { 9: plan.order, 18: [] });
+});
+
+
+test('queue progress stays readable during a Telegram write and distinguishes old and damaged records', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  let release;
+  w.fault.holdSend = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  for (let i = 0; i < 100; i++) {
+    if ((await w.call('status', plan)).state === 'busy') break;
+    await delay(30);
+  }
+  assert.equal((await w.call('status', plan)).state, 'busy');
+  const reads = w.reads.count;
+  assert.deepEqual((await w.queue()).activity, { phase: 'running', letter: 'K', total: 4, local: 0, backup: 0 });
+  assert.equal(w.reads.count, reads, 'opening the progress panel makes no Telegram request');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  release();
+
+  for (let i = 0; i < 110 && (await w.queue()).activity?.phase !== 'done'; i++) await delay(30);
+  assert.deepEqual((await w.queue()).activity, { phase: 'done', letter: 'K', total: 4, local: 4, backup: 4 });
+  const [header, ...events] = (await readFile(w.journal, 'utf8')).split('\n');
+  const { selection, ...legacy } = JSON.parse(header);
+  await writeFile(w.journal, [JSON.stringify(legacy), ...events].join('\n'));
+  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'legacy' } });
+  await writeFile(w.journal, 'unreadable');
+  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'unreadable' } });
 });

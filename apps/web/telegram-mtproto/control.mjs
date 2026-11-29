@@ -4,7 +4,7 @@ import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/
 import { stagingControl } from './staging.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
-import { approvedRebuild, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
+import { rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const enrollmentTtl = 5 * 60_000;
@@ -39,6 +39,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let expiresTimer;
   let queueEnabled = false;
   let queuedPlan;
+  let executingRebuild;
   let queueTimer;
   let failures = 0;
   let confirmationAttempts = 0;
@@ -186,12 +187,6 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       return { state: 'disconnected' };
     }
-    if (operation === 'rebuildqueue') {
-      // Journal only: no Telegram call, no wait. Reports the approved plan this reader keeps running.
-      if (!config.rebuildEnabled) return { state: 'mirror_disabled' };
-      const plan = queuedPlan ?? await approvedRebuild(config.file);
-      return plan ? { state: 'rebuild_queue', selection: plan } : { state: 'mirror_idle' };
-    }
     // Status and approval bookkeeping never touch Telegram; a batch needs reads and writes; everything else reads.
     const batch = operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
     const held = operation === 'rebuildstatus' || operation === 'organizestatus' || operation === 'mirrorstatus' ? 0 :
@@ -227,15 +222,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         { sourceTopicId, currentTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }),
           beforeId, letter, ids, order }) : undefined;
       if (organization?.key !== key) {
-        const scope = rebuild ? {
-          source: { ...config.forum, topicId: currentTopicId },
-          intake: { ...config.forum, topicId: sourceTopicId },
-          ...(backupTopicId === undefined ? { destination: { ...config.forum, topicId: replacementTopicId } } : {
-            local: { ...config.forum, topicId: replacementTopicId },
-            destination: { ...config.backupForum, topicId: backupTopicId },
-          }),
-          rebuild: { letter, ids, beforeId, insertions, order, selection },
-        } : {
+        const scope = rebuild ? rebuildMirror(config, input, selection) : {
           source: { ...config.forum, topicId: sourceTopicId },
           local: { ...config.forum, topicId: localTopicId },
           destination: { ...config.backupForum, topicId: backupTopicId },
@@ -246,7 +233,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const action = organizationOperations[operation];
       const controller = organization.controller;
       const tracked = selection && queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(selection);
-      const readStatus = action === 'mirrorstatus' || (action === 'mirrorpreview' && tracked);
+      const readStatus = action === 'mirrorstatus' || (tracked &&
+        (action === 'mirrorpreview' || (action === 'mirrornext' && !background)));
       const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
           background ? { batchSize: backgroundBatchSize } : undefined), background ? { deadline: backgroundDeadline } : undefined);
@@ -319,6 +307,19 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (url.search || !operationAllowed(operation, request.method)) return mtprotoResult('invalid_request');
     const acceptsBody = acceptsInput(operation);
     if (acceptsBody && !request.body) return mtprotoResult('invalid_request');
+    if (operation === 'rebuildqueue') {
+      if (request.body) return mtprotoResult('invalid_request');
+      if (!config.rebuildEnabled) return mtprotoResult('mirror_disabled');
+      // Read-only journal snapshot: available even during a long Telegram batch.
+      const log = await rebuildRecord(config);
+      if (busy && !log) return mtprotoResult('busy');
+      const running = Boolean(log?.selection && [queuedPlan, executingRebuild]
+        .some(plan => JSON.stringify(log.selection) === JSON.stringify(plan)));
+      const reconciling = confirmationStep !== undefined && confirmationStep === log?.step;
+      const activity = rebuildActivity(log, running, now(), waitFor('read', 'write'), reconciling);
+      const state = log === null ? 'mirror_idle' : 'rebuild_queue';
+      return mtprotoResult(state, { activity, selection: log?.selection }, operation);
+    }
     if (busy) return mtprotoResult('busy');
     busy = true;
     try {
@@ -326,6 +327,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const value = request.body ? await boundedTelegramJson(request, limit).catch(() => null) : undefined;
       const input = inputFor(operation, value);
       if (!input) return mtprotoResult('invalid_request');
+      if (operation === 'rebuildnext') executingRebuild = input;
       const result = await operate(operation, input);
       if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
       return mtprotoResult(result.state, result, operation);
@@ -336,6 +338,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       return mtprotoResult(result.state, result, operation);
     } finally {
+      executingRebuild = undefined;
       busy = false;
     }
   }
@@ -343,7 +346,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   handle.resumeRebuilds = async () => {
     queueEnabled = Boolean(config.rebuildEnabled);
     if (!queueEnabled) return;
-    const plan = await approvedRebuild(config.file);
+    const plan = (await rebuildRecord(config))?.selection;
     if (!queuedPlan && plan) {
       queuedPlan = plan;
       scheduleRebuild(1000);

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
-import { organizationInput, rebuildJournalLimit, rebuildLimit, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
+import { organizationInput, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
 import { MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
@@ -25,22 +25,86 @@ export function telegramWaitSeconds(error) {
 
 const rebuildJournalPath = file => join(dirname(file), 'letter-rebuild-pilot.jsonl');
 
-export async function approvedRebuild(file) {
-  let handle;
+export function rebuildMirror(config, input, selection) {
+  const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order } = input;
+  return {
+    source: { ...config.forum, topicId: currentTopicId },
+    intake: { ...config.forum, topicId: sourceTopicId },
+    ...(backupTopicId === undefined ? { destination: { ...config.forum, topicId: replacementTopicId } } : {
+      local: { ...config.forum, topicId: replacementTopicId },
+      destination: { ...config.backupForum, topicId: backupTopicId },
+    }),
+    rebuild: { letter, ids, beforeId, insertions, order, selection },
+  };
+}
+
+const targetScope = destination => digest([destination.channelId, destination.topicId]);
+
+function planScope(config, { source, destination, local, rebuild, intake, organization }) {
+  const ordered = organization ?? rebuild;
+  return digest([config.actor, config.ownerId, source.channelId, source.topicId, targetScope(destination), ...(local ? [local.topicId] : []),
+    ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
+    ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : [])]);
+}
+
+async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes }) {
+  let file;
   try {
-    handle = await open(rebuildJournalPath(file), 'r');
-    // The header can contain both a maximum-size plan and its list of execution units.
-    const buffer = Buffer.alloc(rebuildRequestLimit + rebuildLimit * 16 + 1024);
-    const { bytesRead } = await handle.read(buffer);
-    const line = buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
-    const header = JSON.parse(line);
-    const selection = organizationInput('rebuildstatus', header.selection);
-    if (header.type === 'approved' && header.batch === true && selection?.order) return selection;
-  } catch {
-    // Missing or unreadable journals have no runnable job.
+    file = await open(path, 'r');
+    const { size } = await file.stat();
+    if (size < 1 || size > maxBytes) return false;
+    const bytes = Buffer.alloc(size);
+    if ((await file.read(bytes, 0, size, 0)).bytesRead !== size) return false;
+    const contents = bytes.toString('utf8');
+    if (!contents.endsWith('\n')) return false;
+    const lines = contents.trimEnd().split('\n').map(line => JSON.parse(line));
+    const header = lines[0];
+    if (!/^[a-f0-9]{64}$/.test(header?.scope ?? '')) return false;
+    const hasBackup = header.selection ? header.selection.backupTopicId !== undefined : dual;
+    const parse = dual => readLog(lines, scope ?? header.scope, dual, ordered, limit);
+    return (hasBackup === undefined ? parse(false) ?? parse(true) : parse(hasBackup)) ?? false;
+  } catch (error) {
+    return error.code === 'ENOENT' ? null : false;
   } finally {
-    await handle?.close();
+    await file?.close();
   }
+}
+
+export async function rebuildRecord(config) {
+  const log = await readJournalFile(rebuildJournalPath(config.file),
+    { ordered: true, limit: rebuildLimit, maxBytes: rebuildJournalLimit });
+  if (!log) return log;
+  if (log.selection === undefined) return { legacy: true };
+  const selection = organizationInput('rebuildstatus', log.selection);
+  if (!selection?.order || !log.batch || !config.forum || (selection.backupTopicId !== undefined && !config.backupForum) ||
+      log.scope !== planScope(config, rebuildMirror(config, selection))) return false;
+  return { ...log, selection };
+}
+
+function verifiedCopies(log, dual) {
+  if (!log.batch) return { copies: log.copies, ...(dual && { localCopies: log.localCopies }) };
+  const postsThrough = end => log.units.slice(0, end).reduce((count, unit) => count + unit.length, 0);
+  const localUnits = dual ? log.units.length : 0;
+  return { copies: log.copies.slice(0, postsThrough(Math.max(0, log.validated - localUnits))),
+    ...(dual && { localCopies: log.localCopies.slice(0, postsThrough(Math.min(localUnits, log.validated))) }) };
+}
+
+export function rebuildActivity(log, running, now, retryAt, reconciling) {
+  if (log === false) return { phase: 'unreadable' };
+  if (!log) return { phase: 'idle' };
+  if (log.legacy) return { phase: 'legacy' };
+  const deadline = Math.max(retryAt, log.retryAt);
+  const checkingReceipt = log.intent && !log.receipt && !log.retryAt;
+  const dual = log.selection.backupTopicId !== undefined;
+  const { copies, localCopies } = verifiedCopies(log, dual);
+  const done = copies.length === log.total;
+  const phase = done ? 'done' : log.blocked || !running ? 'stopped' :
+    deadline > now ? 'waiting' : checkingReceipt && reconciling ? 'verifying' : 'running';
+  const side = dual && log.step < log.units.length ? 'local' : 'destination';
+  const issue = log.blocked?.issue ?? (checkingReceipt && phase === 'stopped' ? { side, code: 'receipt_unconfirmed' } : undefined);
+  return { phase, letter: log.selection.letter, total: log.total, local: (localCopies ?? copies).length,
+    ...(dual && { backup: copies.length }), ...(phase === 'waiting' && { retryAt: deadline }),
+    ...(issue && { issue }) };
 }
 
 function readLog(lines, scope, dual, ordered, limit) {
@@ -129,12 +193,9 @@ export function mirrorControl(config, now = Date.now) {
   const { rebuild, intake, organization } = config.mirror;
   const ordered = organization ?? rebuild;
   const limit = rebuild ? rebuildLimit : mirrorLimit;
-  const target = digest([destination.channelId, destination.topicId]);
-  const scope = digest([config.actor, config.ownerId, source.channelId, source.topicId, target, ...(local ? [local.topicId] : []),
-    ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
-    ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : [])]);
+  const scope = planScope(config, config.mirror);
   const journal = rebuild ? rebuildJournalPath(config.file) :
-    join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + target + '.jsonl');
+    join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + targetScope(destination) + '.jsonl');
   const archive = scope => join(dirname(journal), 'letter-rebuild-' + scope + '.jsonl');
   let pending;
   let active = false;
@@ -143,30 +204,13 @@ export function mirrorControl(config, now = Date.now) {
   let verified;
   const reusablePlan = (client, window) => cached && cached.client === client && now() - cached.at < window ? cached.plan : undefined;
 
-  async function readJournalFile(path, expectedScope) {
-    let file;
-    try {
-      file = await open(path, 'r');
-      const { size } = await file.stat();
-      if (size < 1 || size > (rebuild ? rebuildJournalLimit : 16384)) return false;
-      const contents = await file.readFile('utf8');
-      if (!contents.endsWith('\n')) return false;
-      const lines = contents.trimEnd().split('\n').map(line => JSON.parse(line));
-      const recordedScope = lines[0]?.scope;
-      if (!/^[a-f0-9]{64}$/.test(recordedScope ?? '')) return false;
-      const dual = lines[0].selection ? lines[0].selection.backupTopicId !== undefined : Boolean(local);
-      return readLog(lines, expectedScope ?? recordedScope, dual, Boolean(ordered), limit) ?? false;
-    } catch (error) {
-      return error.code === 'ENOENT' ? null : false;
-    } finally {
-      await file?.close();
-    }
-  }
+  const readStored = (path, scope) => readJournalFile(path,
+    { scope, dual: Boolean(local), ordered: Boolean(ordered), limit, maxBytes: rebuild ? rebuildJournalLimit : 16384 });
 
   async function readJournal() {
-    const current = await readJournalFile(journal, rebuild ? undefined : scope);
+    const current = await readStored(journal, rebuild ? undefined : scope);
     if (!rebuild || current === false || current?.scope === scope) return current;
-    const saved = await readJournalFile(archive(scope), scope);
+    const saved = await readStored(archive(scope), scope);
     if (saved !== null) return saved;
     if (current && status(current).state !== 'mirror_done') return 'other_plan';
     return null;
@@ -192,13 +236,7 @@ export function mirrorControl(config, now = Date.now) {
   }
 
   function progress(state, log) {
-    if (log.batch) {
-      const localTotal = local ? log.units.length : 0;
-      const postsThrough = end => log.units.slice(0, end).reduce((count, unit) => count + unit.length, 0);
-      return { state, mirror: { total: log.total, copies: log.copies.slice(0, postsThrough(Math.max(0, log.validated - localTotal))),
-        ...(local && { localCopies: log.localCopies.slice(0, postsThrough(Math.min(localTotal, log.validated))) }) } };
-    }
-    return { state, mirror: { total: log.total, copies: log.copies, ...(local && { localCopies: log.localCopies }) } };
+    return { state, mirror: { total: log.total, ...verifiedCopies(log, Boolean(local)) } };
   }
 
   async function inspect(client) {
@@ -220,7 +258,7 @@ export function mirrorControl(config, now = Date.now) {
     let file;
     try {
       if (rebuild) {
-        const previous = await readJournalFile(journal);
+        const previous = await readStored(journal);
         if (previous !== null) {
           if (!previous) return status(previous);
           if (previous.scope === scope || status(previous).state !== 'mirror_done') return status('other_plan');
