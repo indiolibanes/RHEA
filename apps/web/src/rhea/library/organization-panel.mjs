@@ -1,4 +1,4 @@
-import { organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
+import { insertedCovers, organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
 
@@ -46,7 +46,6 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   let queued = false;
   let pollTimer;
   let previewDeferred = false;
-  let beforeApprove;
   let approveAfterPreview = false;
   const activity = watchRebuildActivity(get, endpoint, updateActivity);
   let writeState = 'idle';
@@ -122,7 +121,6 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     rebuild = false;
     recovery = undefined;
     queued = previewDeferred = approveAfterPreview = false;
-    beforeApprove = undefined;
     clearTimeout(pollTimer);
     clearInterval(retryTimer);
     wait.hidden = true;
@@ -212,7 +210,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     clear();
     selection = value;
     rebuild = value.replacementTopicId !== undefined;
-    reconstructionIds = rebuildIds;
+    const order = value.order ?? rebuildIds;
+    reconstructionIds = order && [...order, ...Array.from(insertedCovers(order, value.excludeIds, value.publications).values(), cover => cover.id)];
     rows.backup.bar.closest('li').hidden = rebuild && !hasBackup();
     rows.local.bar.closest('li').querySelector('span').textContent = rebuild ? 'Tópico [NEW]' : 'Mesmo grupo';
     get('publish-title').textContent = rebuild ? 'Aprovar reconstrução da letra' : 'Aprovar cópia para os dois tópicos';
@@ -223,16 +222,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     container.hidden = false;
   }
 
-  function prepare(value, rebuildIds, options = {}) {
+  function prepare(value, rebuildIds) {
     // A read-only refresh can render the same plan while its review or copy is in progress.
     if (isAutomaticRebuild() && approved) return;
-    if (JSON.stringify(value) === JSON.stringify(selection) &&
-        JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) {
-      beforeApprove = options.beforeApprove;
-      return;
-    }
+    if (JSON.stringify(value) === JSON.stringify(selection)) return;
     configure(value, rebuildIds);
-    beforeApprove = options.beforeApprove;
     if (activity.blocks && rebuild) updateActivity();
     else if (retryUntil > Date.now()) showCooldown('preview');
     else if (isAutomaticRebuild()) void handle('preview', true);
@@ -501,7 +495,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
               [preview.localDestination, preview.destination].filter(Boolean).join(' · ');
             if (approveAfterPreview) {
-              // The operator already authorized; the plan was only checked again after the caption step.
+              // The operator already authorized, so the refreshed preview can proceed.
               approveAfterPreview = false;
               approved = true;
               nextAction = 'approve';
@@ -560,7 +554,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
 
   // Closing the dialog returns focus to the control that opened it, or to the next action after approval.
   dialog.addEventListener('close', () => { if (selection && !approved) review.focus(); });
-  // "Autorizar escrita": the caption step (Markdown names, cover sheets), then the copy, in one authorization.
+  // The approval covers the destination publications already included in the preview.
   function authorize() {
       if (!isAutomaticRebuild() || !approval || active || activity.blocks || approved) return;
       approved = true;
@@ -569,31 +563,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       retryUntil = 0;
       resumeAfterWait = true;
       notify('writing');
-      const step = beforeApprove;
-      if (!step) {
-        saveCopy();
-        void handle('approve', true);
-        return;
-      }
-      const controller = new AbortController();
-      active = controller;
-      void step(controller.signal, text => { status.textContent = text; }).then(checkedCaptions => {
-        if (active === controller) active = undefined;
-        if (controller.signal.aborted) return;
-        saveCopy();
-        // Renew a preview that expired during the metadata import, even if all captions were already correct.
-        if (checkedCaptions || approvalExpiresAt <= Date.now()) {
-          approveAfterPreview = true;
-          void handle('preview', true);
-        } else void handle('approve', true);
-      }, error => {
-        if (active === controller) active = undefined;
-        if (controller.signal.aborted) return;
-        approved = false;
-        status.textContent = error?.userMessage ??
-          'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar escrita para tentar de novo.';
-        notify('ready', { message: status.textContent });
-      });
+      saveCopy();
+      if (approvalExpiresAt <= Date.now()) {
+        approveAfterPreview = true;
+        void handle('preview', true);
+      } else void handle('approve', true);
   }
 
   // "Refazer escrita" / "Tentar novamente": the same letter is checked again from the start; the reader writes only
@@ -602,11 +576,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (!selection || !isAutomaticRebuild() || active || activity.blocks || (approved && !['done', 'error', 'occupied'].includes(writeState))) return;
     const value = selection;
     const ids = reconstructionIds;
-    const step = beforeApprove;
     removeSavedCopy();
     clear();
     configure(value, ids);
-    beforeApprove = step;
     void handle('preview', true);
   }
 

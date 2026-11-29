@@ -1,7 +1,8 @@
 import { Api } from 'teleproto';
 import { forumId, forumPageSize } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit, mirrorTestTopic } from '../src/rhea/library/mirror-contract.mjs';
-import { rebuildIntakeScan, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { insertedCovers, rebuildIntakeScan, rebuildLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
+import { captionWithReleaseName, hasReleaseCaption } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
 import { belongsToGeneral } from './forum.mjs';
 
@@ -204,6 +205,7 @@ function inputPhoto({ id, accessHash, fileReference }) {
 }
 
 function inputMedia(post) {
+  if (post.coverUrl) return new Api.InputMediaPhotoExternal({ url: post.coverUrl });
   const { document, photo, videoCover } = post.message.media;
   const { spoiler, videoTimestamp } = post.contents;
   if (document) {
@@ -212,6 +214,52 @@ function inputMedia(post) {
       videoTimestamp, ...(videoCover && { videoCover: inputPhoto(videoCover) }) });
   }
   return new Api.InputMediaPhoto({ spoiler, id: inputPhoto(photo) });
+}
+
+function withCaption(post, text, entities) {
+  const signature = entitySignature(text, entities, detail => {
+    throw new MirrorPreflightError('source', 'unsupported_post', post.id, detail);
+  });
+  return { ...post, contents: { ...post.contents, text, entities: signature },
+    message: { ...post.message, entities } };
+}
+
+function enrichTimeline(timeline, { order, excludeIds, publications }) {
+  if (!publications) return timeline;
+  const covers = insertedCovers(order, excludeIds, publications);
+  const names = new Map(publications.filter(item => item.kind === 'name').map(item => [item.id, item]));
+  const sheets = new Map(publications.filter(item => item.kind === 'sheet').map(item => [item.id, item]));
+  const sheetEntities = item => {
+    const entities = [new Api.MessageEntityBold({ offset: 0, length: item.bold })];
+    const link = /https:\/\/myanimelist\.net\/anime\/\d+$/u.exec(item.text);
+    if (link) entities.push(new Api.MessageEntityUrl({ offset: link.index, length: link[0].length }));
+    return entities;
+  };
+  return timeline.flatMap(post => {
+    const result = [];
+    const cover = covers.get(post.id);
+    if (cover) {
+      const contents = cover.url ? { text: '', entities: [], kind: 'photo', spoiler: false } : { text: '', entities: [], kind: 'text' };
+      result.push(withCaption({ id: cover.id, album: null, parent: null, contents, message: {},
+        ...(cover.url && { coverUrl: cover.url }) }, cover.text, sheetEntities(cover)));
+    }
+    const sheet = sheets.get(post.id);
+    const name = names.get(post.id);
+    if (sheet) {
+      if (post.contents.kind !== 'photo' && !post.contents.mimeType?.startsWith('image/')) {
+        throw new MirrorPreflightError('source', 'selection_changed', post.id);
+      }
+      result.push(withCaption(post, sheet.text, sheetEntities(sheet)));
+    } else if (name && !hasReleaseCaption(post.contents.text, name.text)) {
+      const text = captionWithReleaseName(name.text, post.contents.text);
+      if (!post.contents.filename || text.length > 1024) throw new MirrorPreflightError('source', 'unsupported_post', post.id, 'text_length');
+      const offset = text.length - post.contents.text.length;
+      const entities = (post.message.entities ?? []).map(entity =>
+        Object.assign(Object.create(Object.getPrototypeOf(entity)), entity, { offset: entity.offset + offset }));
+      result.push(withCaption(post, text, entities));
+    } else result.push(post);
+    return result;
+  });
 }
 
 // `paged` histories were read newest-first across several verified pages and stop shortly after the oldest
@@ -355,10 +403,11 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
           peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0,
         }), 'history_unverified');
         if (rebuild && !ordered && !requireEmpty) {
-          const { rows } = await verifiedPages(page, topicId, { budget: rebuildLimit + 1, countLimit: rebuildLimit + 1,
+          const limit = side === 'source' ? rebuildLimit : rebuildPublicationLimit;
+          const { rows } = await verifiedPages(page, topicId, { budget: limit + 1, countLimit: limit + 1,
             stop: () => false }, reject);
           return topicSnapshot({ className: 'messages.Messages', messages: rows }, scope.channelId, topicId,
-            (code, id, detail) => reject(code, id, detail === 'file_size' ? 'large_file_size' : detail), byteLimit, rebuildLimit);
+            (code, id, detail) => reject(code, id, detail === 'file_size' ? 'large_file_size' : detail), byteLimit, limit);
         }
         if (ordered && (rebuild ?? organization).ids.length) {
           // Selected files can sit anywhere in a long Requests history. Read newest-first until the oldest
@@ -396,7 +445,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (!rebuild) return current;
     const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
-    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild);
+    if (rebuild.order) return enrichTimeline(rebuildTimeline(current, incoming, rebuild), rebuild);
     const byId = new Map(incoming.map(post => [post.id, post]));
     const timeline = [];
     let start = 0;

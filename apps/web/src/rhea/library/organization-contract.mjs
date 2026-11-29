@@ -1,5 +1,6 @@
 import { forumId } from './forum-contract.mjs';
 import { mirrorLimit, mirrorInput } from './mirror-contract.mjs';
+import { validMalCover } from './catalog-caption-contract.mjs';
 
 export const organizationOperations = Object.freeze({
   organizepreview: 'mirrorpreview', organizeapprove: 'mirrorapprove',
@@ -17,20 +18,54 @@ export const isRebuildOperation = operation => isOrganizationOperation(operation
 export const rebuildLimit = 480;
 export const rebuildIntakeLimit = 60;
 export const rebuildIntakeScan = 1200;
-export const rebuildRequestLimit = 24_576;
+export const rebuildPublicationLimit = rebuildLimit * 2;
+export const rebuildRequestLimit = 1_900_000;
 // Journal budget: a plan with two destinations records at most two copies per publication. Measured at about
 // 136 bytes per copy on the 243-publication fixture; 320 leaves room for retries, deferrals and cooldown records.
 export const rebuildJournalBytesPerCopy = 320;
-export const rebuildJournalLimit = rebuildLimit * 2 * rebuildJournalBytesPerCopy;
+export const rebuildJournalLimit = rebuildRequestLimit + rebuildPublicationLimit * 2 * rebuildJournalBytesPerCopy;
+
+// Inserted covers use stable plan IDs so the same approval and receipts can be restored after a restart.
+export function insertedCovers(order, excludeIds, publications) {
+  const reserved = new Set([...order, ...(excludeIds ?? [])]);
+  const covers = new Map();
+  let id = 2_147_483_647;
+  for (const item of publications ?? []) {
+    if (item.kind !== 'insert') continue;
+    while (reserved.has(id)) id--;
+    covers.set(item.id, { ...item, id: id-- });
+  }
+  return covers;
+}
+
+function validPublications(items, included) {
+  if (!Array.isArray(items) || !items.length || items.length > rebuildPublicationLimit) return false;
+  const used = new Set();
+  for (const item of items) {
+    if (!item || !included.has(item.id) || typeof item.text !== 'string' || !item.text.trim()) return false;
+    const key = item.id + ':' + item.kind;
+    if (used.has(key)) return false;
+    used.add(key);
+    if (item.kind === 'name') {
+      if (Object.keys(item).length !== 3 || item.text.length > 512 || /[\p{Cc}\u2028\u2029]/u.test(item.text)) return false;
+    } else if (!['sheet', 'insert'].includes(item.kind) || item.text.length > 1024 ||
+        /[\x00-\x09\x0b-\x1f\x7f]/u.test(item.text) ||
+        !Number.isInteger(item.bold) || item.bold < 1 || !item.text.startsWith(' [', item.bold) ||
+        Object.keys(item).length !== (item.url === undefined ? 4 : 5) ||
+        (item.url !== undefined && (item.kind !== 'insert' || !validMalCover(item.url)))) return false;
+  }
+  return true;
+}
 
 export function organizationInput(operation, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (isRebuildOperation(operation)) {
     const { currentTopicId, sourceTopicId, replacementTopicId, backupTopicId, beforeId, letter, ids, insertions, order,
-      coverIds, blockIds, excludeIds, approval, confirm } = value;
+      coverIds, blockIds, excludeIds, publications, approval, confirm } = value;
     const approving = operation === 'rebuildapprove';
     if (Object.keys(value).length !== (approving ? 8 : 6) + Number(insertions !== undefined) + Number(order !== undefined) +
-        Number(backupTopicId !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) + Number(excludeIds !== undefined) ||
+        Number(backupTopicId !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) +
+        Number(excludeIds !== undefined) + Number(publications !== undefined) ||
         ![currentTopicId, sourceTopicId, replacementTopicId].every(forumId) ||
         currentTopicId === 1 || replacementTopicId === 1 || (backupTopicId !== undefined && (!forumId(backupTopicId) || backupTopicId === 1)) ||
         new Set([currentTopicId, sourceTopicId, replacementTopicId]).size !== 3 ||
@@ -48,7 +83,8 @@ export function organizationInput(operation, value) {
           new Set(blockIds).size !== blockIds.length || !blockIds.every(id => included.has(id)))) return null;
       if (excludeIds !== undefined && (!Array.isArray(excludeIds) || !excludeIds.length || excludeIds.length + order.length > rebuildLimit ||
           new Set(excludeIds).size !== excludeIds.length || !excludeIds.every(id => forumId(id) && !included.has(id)))) return null;
-    } else if (coverIds !== undefined || blockIds !== undefined || excludeIds !== undefined) return null;
+      if (publications !== undefined && !validPublications(publications, included)) return null;
+    } else if (coverIds !== undefined || blockIds !== undefined || excludeIds !== undefined || publications !== undefined) return null;
     if (insertions !== undefined) {
       if (beforeId !== null || !Array.isArray(insertions) || insertions.length < 2 || insertions.length > ids.length ||
           insertions.some(slot => !slot || Object.keys(slot).length !== 2 ||
@@ -61,7 +97,8 @@ export function organizationInput(operation, value) {
     return confirmation && { currentTopicId, sourceTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }), beforeId, letter, ids,
       ...(insertions !== undefined && { insertions: insertions.map(({ beforeId, ids }) => ({ beforeId, ids })) }),
       ...(order !== undefined && { order }), ...(coverIds !== undefined && { coverIds }),
-      ...(blockIds !== undefined && { blockIds }), ...(excludeIds !== undefined && { excludeIds }), ...confirmation };
+      ...(blockIds !== undefined && { blockIds }), ...(excludeIds !== undefined && { excludeIds }),
+      ...(publications !== undefined && { publications }), ...confirmation };
   }
   const { sourceTopicId, localTopicId, backupTopicId, letter, ids, approval, confirm } = value;
   const approving = operation === 'organizeapprove';

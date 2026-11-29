@@ -1,5 +1,6 @@
 import { boundedTelegramJson } from '../../../src/rhea/library/telegram-contract.mjs';
 import { validAniListId, validMalClientId } from '../../../src/rhea/library/anime-lookup.mjs';
+import { validMalCover } from '../../../src/rhea/library/catalog-caption-contract.mjs';
 
 const mediaFields = `id title { romaji english native } startDate { year }
   episodes duration format genres studios(isMain: true) { nodes { name } }
@@ -40,16 +41,25 @@ function malCandidate(entry) {
   const synonyms = Array.isArray(node?.alternative_titles?.synonyms) ? node.alternative_titles.synonyms.slice(0, 4) : [];
   const titles = [node?.title, node?.alternative_titles?.en, node?.alternative_titles?.ja, ...synonyms].map(text).filter(Boolean);
   if (!id || !titles.length) return null;
-  const cover = node.main_picture?.large ?? node.main_picture?.medium;
+  const cover = [node.main_picture?.large, node.main_picture?.medium].find(validMalCover);
   const startDate = date(node.start_date);
   const endDate = date(node.end_date);
   const score = typeof node.mean === 'number' && node.mean > 0 && node.mean <= 10 ? node.mean : undefined;
+  const seasons = { winter: 'Inverno', spring: 'Primavera', summer: 'Verão', fall: 'Outono' };
+  const season = Object.hasOwn(seasons, node.start_season?.season) ? seasons[node.start_season.season] : undefined;
+  const days = { monday: 'Segunda-feira', tuesday: 'Terça-feira', wednesday: 'Quarta-feira', thursday: 'Quinta-feira',
+    friday: 'Sexta-feira', saturday: 'Sábado', sunday: 'Domingo' };
+  const day = Object.hasOwn(days, node.broadcast?.day_of_the_week) ? days[node.broadcast.day_of_the_week] : undefined;
+  const time = typeof node.broadcast?.start_time === 'string' &&
+    /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u.test(node.broadcast.start_time) ? node.broadcast.start_time : undefined;
   const details = { startDate, endDate, score, status: text(node.status) || undefined,
+    rank: number(node.rank), popularity: number(node.popularity), scoringUsers: number(node.num_scoring_users),
+    members: number(node.num_list_users), broadcast: day && (time ? day + ' às ' + time + ' (Japão)' : day),
+    startSeason: season && number(node.start_season?.year) ? season + ' ' + node.start_season.year : undefined,
     source: text(node.source) || undefined, rating: text(node.rating) || undefined };
   const synopsis = typeof node.synopsis === 'string' ? node.synopsis.trim().slice(0, 1600) : '';
   return { id, titles: [...new Set(titles)], url: 'https://myanimelist.net/anime/' + id, provider: 'mal',
-    cover: typeof cover === 'string' && cover.length <= 512 &&
-      /^https:\/\/cdn\.myanimelist\.net\/images\/anime\/[\w/.-]+\.(?:png|jpe?g|webp)$/i.test(cover) ? cover : undefined,
+    cover,
     format: Object.hasOwn(malFormats, node.media_type) ? malFormats[node.media_type] : undefined,
     year: typeof node.start_date === 'string' && /^[0-9]{4}(?:-|$)/.test(node.start_date) ?
       number(Number(node.start_date.slice(0, 4))) : undefined,
@@ -66,7 +76,7 @@ function json(body, status = 200) {
 
 // MyAnimeList refuses very long search terms; the full title is still used to choose the entry locally.
 const malQuery = title => title.length <= 64 ? title : (title.slice(0, 65).replace(/\s+\S*$/u, '') || title.slice(0, 64));
-const malSearch = (rawTitle, limit = '6', fields = 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis') => {
+const malSearch = (rawTitle, limit = '6', fields = 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis,rank,popularity,num_scoring_users,num_list_users,start_season,broadcast') => {
   const url = new URL('https://api.myanimelist.net/v2/anime');
   url.search = new URLSearchParams({ q: malQuery(rawTitle), limit, nsfw: 'false', fields });
   return url.href;

@@ -46,10 +46,12 @@ const sourceNames = { original: 'Original', manga: 'Mangá', light_novel: 'Light
 const ratingNames = { g: 'Livre (G)', pg: 'PG', pg_13: 'PG-13', r: 'R-17+', 'r+': 'R+', rx: 'Rx' };
 const date = value => /^\d{4}-\d{2}-\d{2}$/u.test(value ?? '') ? value.split('-').reverse().join('/') : /^\d{4}(?:-\d{2})?$/u.test(value ?? '') ? value.split('-').reverse().join('/') : '';
 const clean = value => String(value ?? '').replace(/[\x00-\x1f\x7f\u2028\u2029]+/gu, ' ').trim();
+export const validMalCover = value => typeof value === 'string' && value.length <= 512 &&
+  /^https:\/\/cdn\.myanimelist\.net\/images\/anime\/(?:[\w-]+\/)*[\w.-]+\.(?:png|jpe?g|webp)$/iu.test(value);
 
 // The technical sheet written below a cover, in Portuguese, from a MyAnimeList entry. Optional lines are dropped,
 // last first, until caption and sheet fit Telegram's 1024 characters; without the entry link nothing is written.
-export function coverDetails(candidate, { caption = '', fansub } = {}) {
+export function coverDetails(candidate, { caption = '', fansub, extended = false } = {}) {
   if (candidate?.provider !== 'mal' || !Number.isSafeInteger(candidate.id) || candidate.id < 1) return undefined;
   const title = clean(candidate.titles?.[0]);
   const episodes = Number.isSafeInteger(candidate.episodes) && candidate.episodes > 0 ?
@@ -66,6 +68,13 @@ export function coverDetails(candidate, { caption = '', fansub } = {}) {
       ratingNames[candidate.rating] && 'Classificação: ' + ratingNames[candidate.rating],
       Number.isFinite(candidate.score) && candidate.score > 0 ? 'Nota no MyAnimeList: ' + candidate.score.toFixed(2) : ''].filter(Boolean).join(' · ') },
     { text: fansub ? 'Fansub: ' + clean(fansub) : '' },
+    { text: extended ? [candidate.rank && 'Ranking MAL: #' + candidate.rank,
+      candidate.popularity && 'Popularidade: #' + candidate.popularity,
+      candidate.scoringUsers && 'Votos: ' + candidate.scoringUsers,
+      candidate.members && 'Membros: ' + candidate.members].filter(Boolean).join(' · ') : '' },
+    { text: extended ? [candidate.startSeason && 'Temporada MAL: ' + clean(candidate.startSeason),
+      candidate.broadcast && 'Horário de exibição: ' + clean(candidate.broadcast)].filter(Boolean).join(' · ') : '' },
+    { text: extended && candidate.titles?.length > 1 ? 'Outros títulos: ' + candidate.titles.slice(1).map(clean).join(' · ') : '' },
     { keep: true, text: 'https://myanimelist.net/anime/' + candidate.id },
   ].filter(line => line.text);
   const sheet = () => lines.map(line => line.text).join('\n');
@@ -74,5 +83,9 @@ export function coverDetails(candidate, { caption = '', fansub } = {}) {
     if (index < 0) return undefined;
     lines.splice(index, 1);
   }
+  const synopsis = extended && clean(candidate.synopsis);
+  const room = Math.min(coverDetailsLimit - sheet().length, 1024 - captionWithCoverDetails(caption, sheet()).length) - 10;
+  if (synopsis && room > 40) lines.splice(-1, 0, { text: 'Sinopse: ' +
+    (synopsis.length <= room ? synopsis : synopsis.slice(0, room).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + '…') });
   return sheet();
 }

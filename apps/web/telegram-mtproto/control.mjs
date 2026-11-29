@@ -261,12 +261,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (!saved) return { state: 'disconnected' };
       return withClient(saved, client => client.inventory());
     }
-    if (operation === 'catalogcaptions') {
-      if (!saved) return { state: 'disconnected' };
-      if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId) return { state: 'not_allowed' };
-      if (queuedPlan || cancellation || queueLoading) return { state: 'busy' };
-      return withClient(saved, client => client.catalogCaptions(input));
-    }
+    // Older copies of the web interface must not edit the source before reconstruction.
+    if (operation === 'catalogcaptions') return { state: 'not_allowed' };
     if (isForumOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
       if (!config.forum) return { state: 'forum_disabled' };
@@ -283,17 +279,17 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (rebuild && (cancellation || queueLoading)) return { state: 'busy' };
       if (rebuild ? !config.rebuildEnabled : !config.organizationEnabled) return { state: 'mirror_disabled' };
       const { sourceTopicId, localTopicId, backupTopicId, letter, ids } = input;
-      const { currentTopicId, replacementTopicId, beforeId, insertions, order, coverIds, blockIds, excludeIds } = input;
+      const { currentTopicId, replacementTopicId, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications } = input;
       // A reconstruction may also request the backup group's Letter topic as a second, independently verified destination.
       if (rebuild && backupTopicId !== undefined && !config.backupForum) {
         return { state: 'mirror_ineligible', issue: { side: 'destination', code: 'backup_unconfigured' } };
       }
       const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions,
-        order, coverIds, blockIds, excludeIds]);
+        order, coverIds, blockIds, excludeIds, publications]);
       const selection = queueEnabled && rebuild && order ? organizationInput('rebuildstatus',
         { sourceTopicId, currentTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }),
           beforeId, letter, ids, order, ...(coverIds && { coverIds }), ...(blockIds && { blockIds }),
-          ...(excludeIds && { excludeIds }) }) : undefined;
+          ...(excludeIds && { excludeIds }), ...(publications && { publications }) }) : undefined;
       if (organization?.key !== key) {
         const scope = rebuild ? rebuildMirror(config, input, selection) : {
           source: { ...config.forum, topicId: sourceTopicId },

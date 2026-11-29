@@ -82,12 +82,15 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const targetAlbum = items.length > 1 ? 777n + BigInt(store[topic].length) : undefined;
       for (const item of items) {
         if (fault.holdSend) await fault.holdSend;
-        const original = item.media ?
+        const external = item.media instanceof Api.InputMediaPhotoExternal;
+        const original = external ? { id: 2_147_483_647, className: 'Message',
+          media: { className: 'MessageMediaPhoto', photo: { className: 'Photo', id: BigInt(store[topic].length + topic),
+            accessHash: 1n, fileReference: Buffer.from([1]) } } } : item.media ?
           everything.find(post => (post.media?.document ?? post.media?.photo)?.id.toString() === item.media.id.id.toString()) :
           everything.find(post => !post.media && post.message === item.message);
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
-        store[topic].push({ ...original, id, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
+        store[topic].push({ ...original, id, message: item.message, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
           groupedId: targetAlbum, entities: item.entities });
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
@@ -283,6 +286,34 @@ test('keeps work blocks distinct, preserves the fansub spoiler, and leaves forei
     assert.equal(first.groupedId, second.groupedId);
     assert.equal(third.groupedId, fourth.groupedId);
     assert.notEqual(first.groupedId, third.groupedId);
+  }
+});
+
+test('publishes a missing MAL cover and corrected file caption to both destinations without editing the source', async t => {
+  const w = await world(t, { current: 1, selected: 1, requests: 1 });
+  const original = w.store[8][0];
+  const caption = original.message;
+  const title = 'Tsuki ga Kirei';
+  const text = title + ' [2,5 GiB]\n\nFicha técnica\nhttps://myanimelist.net/anime/34822';
+  const name = 'Tsuki ga Kirei - 01.mkv';
+  const plan = { ...w.plan, ids: [], order: [1000], publications: [
+    { id: 1000, kind: 'insert', text, bold: title.length, url: 'https://cdn.myanimelist.net/images/anime/9/3.jpg' },
+    { id: 1000, kind: 'name', text: name },
+  ] };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.deepEqual(preview.mirror.posts.map(post => post.kind), ['photo', 'document']);
+  const approved = await w.call('approve', { ...plan, approval: preview.mirror.approval, confirm: true });
+  assert.equal(approved.state, 'mirror_progress');
+  w.restart();
+  let done;
+  for (let attempt = 0; attempt < 10 && done?.state !== 'mirror_done'; attempt++) done = await w.call('next', plan);
+  assert.equal(done.state, 'mirror_done', JSON.stringify(done.issue));
+  assert.equal(original.message, caption);
+  for (const topic of [9, 18]) {
+    assert.equal(w.store[topic][0].message, text);
+    assert.equal(w.store[topic][0].entities[0].length, title.length);
+    assert.equal(w.store[topic][1].message, name + '\n' + caption);
   }
 });
 
