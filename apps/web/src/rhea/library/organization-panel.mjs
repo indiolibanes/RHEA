@@ -35,6 +35,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   let queued = false;
   let pollTimer;
   let previewDeferred = false;
+  let beforeApprove;
+  let approveAfterPreview = false;
   const activity = watchRebuildActivity(get, endpoint, updateActivity);
   let writeState = 'idle';
   const notify = (state, detail = {}) => {
@@ -50,6 +52,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       review.hidden = true;
       if (dialog.open) dialog.close();
       status.textContent = 'Veja o painel Reconstrução no Telegram antes de iniciar outra cópia.';
+      notify('activity');
     } else if (approved && queued && activity.current?.letter === selection.letter) {
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
@@ -107,7 +110,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     active = selection = approval = reconstructionIds = undefined;
     rebuild = false;
     recovery = undefined;
-    queued = previewDeferred = false;
+    queued = previewDeferred = approveAfterPreview = false;
+    beforeApprove = undefined;
     clearTimeout(pollTimer);
     clearInterval(retryTimer);
     wait.hidden = true;
@@ -208,18 +212,16 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     container.hidden = false;
   }
 
-  // Optional work covered by the same authorization and done before the copy (e.g. applying the Markdown release
-  // names to the source captions). It returns true when it changed Telegram, so the plan is checked again.
-  let beforeApprove;
-  let approveAfterPreview = false;
-
   function prepare(value, rebuildIds, options = {}) {
-    if (!approved) beforeApprove = options.beforeApprove;
     // A read-only refresh can render the same plan while its review or copy is in progress.
     if (isAutomaticRebuild() && approved) return;
     if (JSON.stringify(value) === JSON.stringify(selection) &&
-        JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) return;
+        JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) {
+      beforeApprove = options.beforeApprove;
+      return;
+    }
     configure(value, rebuildIds);
+    beforeApprove = options.beforeApprove;
     if (activity.blocks && rebuild) updateActivity();
     else if (retryUntil > Date.now()) showCooldown('preview');
     else if (isAutomaticRebuild()) void handle('preview', true);
@@ -540,11 +542,13 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       }
       const controller = new AbortController();
       active = controller;
-      void step(controller.signal, text => { status.textContent = text; }).then(changed => {
+      void step(controller.signal, text => { status.textContent = text; }).then(checkedCaptions => {
         if (active === controller) active = undefined;
         if (controller.signal.aborted) return;
         saveCopy();
-        if (changed) {
+        // Recheck when caption operations ran, even when earlier edits were already current on a retry.
+        // The old approval can expire while Telegram pauses the batch.
+        if (checkedCaptions) {
           approveAfterPreview = true;
           void handle('preview', true);
         } else void handle('approve', true);

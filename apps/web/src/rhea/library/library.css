@@ -1,3 +1,17 @@
+body.library .library :is(.rhea-primary, .relay-primary).editorial-action:not(:disabled),
+body.library .library .library-letter-plans .editorial-action:not(:disabled),
+body.library .library-alphabet button[aria-pressed='true'],
+body.library .library-flow li[data-state='current'] .library-flow-num,
+body.library .library-step-num {
+  background: var(--telegram-fill);
+  color: #fff;
+}
+body.library .library :is(.rhea-primary, .relay-primary).editorial-action:is(:hover, :focus-visible):not(:disabled),
+body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--telegram-fill-hover);
+  color: #fff;
+}
+
 .library-main { max-width: 74rem; margin-inline: auto; padding-bottom: 4rem; }
 .library-main h1 { margin: 0; line-height: 1.05; }
 .library-main p { max-width: 66ch; }
@@ -15,7 +29,7 @@
 .library-section-title { margin: 0; font: 700 1rem/2 var(--font-ui, system-ui, sans-serif); }
 /* Reconstruction dashboard. While a letter is copied (and after it finishes or stops) the panel becomes a dark
    control card: overall ring, one 3D track per destination and 3D bars for Telegram reads and writes.
-   Contrast measured on #0b1631: #f4f8ff 17.1:1, #b9c9e6 10.6:1, #4fc3ff 8.9:1, #ffb347 10.2:1, #57e3a0 11.3:1. */
+   The plot uses blue for reads and ice white for writes, alongside the existing labels and counts. */
 .library .library-activity {
   --activity-text: #f4f8ff;
   --activity-muted: #b9c9e6;
@@ -26,10 +40,10 @@
   --activity-read: #4fc3ff;
   --activity-read-top: #a9e4ff;
   --activity-read-side: #1b7fc0;
-  --activity-write: #ffb347;
-  --activity-write-top: #ffdca8;
-  --activity-write-side: #c9731c;
-  --activity-ok: #57e3a0;
+  --activity-write: #e4efff;
+  --activity-write-top: #fff;
+  --activity-write-side: #91b2d8;
+  --activity-ok: #8ed5ff;
   --activity-plot-height: 10rem;
   margin-block: .75rem;
   padding-block: .75rem;
@@ -43,7 +57,7 @@
   color: var(--activity-text);
   background:
     radial-gradient(120% 90% at 0% 0%, #1f5aa8 0%, transparent 52%),
-    radial-gradient(90% 80% at 100% 0%, #5b2fa8 0%, transparent 48%),
+    radial-gradient(90% 80% at 100% 0%, #395d8b 0%, transparent 48%),
     linear-gradient(160deg, #0a1631, #0d2048 60%, #0f1a3d);
   box-shadow: 0 1.2rem 3rem #04102a66;
 }
@@ -188,9 +202,9 @@
   background: var(--activity-read-top);
 }
 .library .library-activity[data-phase="done"] .library-activity-track > span {
-  background: linear-gradient(to bottom, #b6f5d7, var(--activity-ok) 40%, #1f9d64);
+  background: linear-gradient(to bottom, var(--activity-write-top), var(--activity-ok) 40%, var(--activity-read-side));
 }
-.library .library-activity[data-phase="done"] .library-activity-track > span::before { background: #b6f5d7; }
+.library .library-activity[data-phase="done"] .library-activity-track > span::before { background: var(--activity-write-top); }
 
 /* 3D bars for reads and writes. */
 .library .library-activity-plot {

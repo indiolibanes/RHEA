@@ -135,11 +135,11 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
 /* ── MEGA ──────────────────────────────────────────────────────────────────── */
 .mega-hero .overline { margin-block-end: .4rem; }
 .mega-panel .mega-primary { border-radius: var(--ui-radius-button); padding-inline: 1.2rem; }
-#mega-explorer { display: grid; gap: .65rem; margin-block-start: 1.25rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--mega-border, var(--color-outline-variant)); }
+#mega-explorer { display: grid; gap: .65rem; margin-block-start: 1.25rem; padding-block-start: 1.25rem; border-block-start: var(--rule); }
 #mega-explorer .section-line { align-items: start; }
 #mega-explorer h2 { font-size: clamp(1.4rem, 4vw, 1.9rem); }
 .mega-row { padding: .35rem .5rem; border-radius: .5rem; }
-.mega-row:hover { background: color-mix(in srgb, var(--mega-red, #c92b4c) 14%, transparent); }
+.mega-row:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
 .mega-row .editorial-action { font-weight: 600; }
 
 /* ── Small screens ─────────────────────────────────────────────────────────── */
