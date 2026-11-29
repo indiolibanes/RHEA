@@ -29,12 +29,13 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const mirror = isMirrorOperation(operation);
   const organize = isOrganizationOperation(operation);
   const queue = operation === 'rebuildqueue';
-  if (staging || forum || mirror || organize || queue) {
+  const cancel = operation === 'rebuildcancel';
+  if (staging || forum || mirror || organize || queue || cancel) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
     if (!sameOrigin) return mtprotoResult('not_allowed');
-    if ((operation === 'stagecopy' || forum || organize || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    if ((operation === 'stagecopy' || forum || organize || cancel || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
       return mtprotoResult('invalid_request');
     }
   }
@@ -78,10 +79,11 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
       return mtprotoResult('unavailable');
     }
     if ((typeof payload?.state === 'string' && payload.state.startsWith('mirror_') && !mirror && !organize &&
-          !(queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state))) ||
+          !((queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state)) || (cancel && payload.state === 'mirror_disabled'))) ||
         (payload?.state === 'mirror_preview' && !['mirrorpreview', 'organizepreview', 'rebuildpreview'].includes(operation))) return mtprotoResult('unavailable');
     if (payload?.state === 'inventory' && operation !== 'inventory') return mtprotoResult('unavailable');
     if ((payload?.state === 'rebuild_queue') !== (queue && payload?.state === 'rebuild_queue')) return mtprotoResult('unavailable');
+    if (['rebuild_cancel_requested', 'rebuild_cancel_conflict'].includes(payload?.state) && !cancel) return mtprotoResult('unavailable');
     const safe = mtprotoResult(payload?.state, payload ?? {}, operation);
     return safe.status === result.status ? safe : mtprotoResult('unavailable');
   } catch {

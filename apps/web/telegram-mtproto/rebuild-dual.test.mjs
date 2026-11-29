@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Api } from 'teleproto';
 import { FloodWaitError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
+import { markRebuildCancellation } from './mirror.mjs';
 import { telegramClient } from './telegram.mjs';
 import { rebuildJournalLimit } from '../src/rhea/library/organization-contract.mjs';
 
@@ -88,14 +89,18 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     } });
   const transport = telegramClient(config, provider);
   let clock = 1_000_000;
-  const start = () => mtprotoControl(config, { read: async () => 'test' }, (_s, fn) => transport(null, fn), () => clock);
+  const start = () => mtprotoControl(config, { read: async () => 'test' }, (_s, fn, options) => transport(null, fn, options), () => clock);
   let adapter = start();
   const call = async (operation, body) => (await adapter(new Request('https://adapter.example/v1/rebuild' + operation, { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
   const queue = async () => (await adapter(new Request('https://adapter.example/v1/rebuildqueue', { method: 'GET',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor } }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
-  return { plan, call, queue, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
+  const cancel = async (job, { subject = config.actor, confirm = true } = {}) => (await adapter(new Request(
+    'https://adapter.example/v1/rebuildcancel', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': subject },
+      body: JSON.stringify({ job, confirm }) }))).json();
+  return { plan, call, queue, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
@@ -239,8 +244,10 @@ test('one authorization starts the server queue, verifies a partial batch after 
   };
   const wait = await waitFor('rate_limited');
   assert.equal(wait.retryAfter, 1800);
-  assert.deepEqual((await w.queue()).activity,
-    { phase: 'waiting', letter: 'K', total: 9, local: 0, backup: 0, retryAt: wait.retryAt });
+  const { io, job, ...paused } = (await w.queue()).activity;
+  assert.deepEqual(paused, { phase: 'waiting', letter: 'K', total: 9, local: 0, backup: 0, retryAt: wait.retryAt });
+  assert.match(job, /^[a-f0-9]{64}$/);
+  assert.equal(io.write, 4, 'write calls include the request rejected by Telegram');
   assert.deepEqual(w.sends[9], plan.order.slice(0, 3));
   assert.deepEqual(w.sends[18], []);
   w.restart();
@@ -335,17 +342,86 @@ test('queue progress stays readable during a Telegram write and distinguishes ol
   }
   assert.equal((await w.call('status', plan)).state, 'busy');
   const reads = w.reads.count;
-  assert.deepEqual((await w.queue()).activity, { phase: 'running', letter: 'K', total: 4, local: 0, backup: 0 });
+  const { job, io, ...running } = (await w.queue()).activity;
+  assert.deepEqual(running, { phase: 'running', letter: 'K', total: 4, local: 0, backup: 0 });
+  assert.match(job, /^[a-f0-9]{64}$/);
+  assert.ok(io.read > 0);
+  w.advance(1600);
   assert.equal(w.reads.count, reads, 'opening the progress panel makes no Telegram request');
   assert.deepEqual(w.sends, { 9: [], 18: [] });
   release();
 
+  let measured;
+  for (let i = 0; i < 30; i++) {
+    measured = (await w.queue()).activity;
+    if (measured?.estimate) break;
+    await delay(25);
+  }
+  assert.equal(measured.estimate, 2);
+  assert.equal(measured.io.write, 4);
   for (let i = 0; i < 110 && (await w.queue()).activity?.phase !== 'done'; i++) await delay(30);
   assert.deepEqual((await w.queue()).activity, { phase: 'done', letter: 'K', total: 4, local: 4, backup: 4 });
   const [header, ...events] = (await readFile(w.journal, 'utf8')).split('\n');
   const { selection, ...legacy } = JSON.parse(header);
   await writeFile(w.journal, [JSON.stringify(legacy), ...events].join('\n'));
-  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'legacy' } });
+  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'legacy', job } });
   await writeFile(w.journal, 'unreadable');
-  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'unreadable' } });
+  assert.deepEqual(await w.queue(), { state: 'rebuild_queue', activity: { phase: 'unreadable', job } });
+});
+
+
+test('cancelling a live reconstruction finishes only the current send, archives it, and unlocks a new destination', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  let release;
+  w.fault.holdSend = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  for (let i = 0; i < 100; i++) {
+    const activity = (await w.queue()).activity;
+    if (activity?.io?.write === 1) break;
+    await delay(30);
+  }
+  const { job, io } = (await w.queue()).activity;
+  assert.equal(io.write, 1);
+  assert.equal((await w.cancel(job, { subject: 'other-user' })).state, 'not_allowed');
+  assert.equal((await w.cancel(job, { confirm: false })).state, 'invalid_request');
+  assert.equal((await w.cancel('0'.repeat(64))).state, 'rebuild_cancel_conflict');
+  assert.equal((await w.cancel(job)).state, 'rebuild_cancel_requested');
+  assert.equal((await w.queue()).activity.phase, 'cancelling');
+  release();
+  for (let i = 0; i < 100 && (await w.queue()).activity?.phase !== 'idle'; i++) await delay(25);
+  assert.equal((await w.queue()).activity.phase, 'idle');
+  assert.deepEqual(w.sends, { 9: plan.order.slice(0, 1), 18: [] });
+  const archive = join(w.journal, '..', 'letter-rebuild-cancelled-' + job + '.jsonl');
+  const saved = await readFile(archive, 'utf8');
+  assert.match(saved, /"type":"receipt"/);
+  assert.equal((await w.cancel(job)).state, 'rebuild_cancel_requested');
+  assert.equal((await w.call('preview', plan)).issue?.code, 'destination_not_empty');
+  w.names[19] = 'Letter K [NEW]';
+  w.store[19] = [];
+  const fresh = { ...plan, replacementTopicId: 19 };
+  const freshPreview = await w.call('preview', fresh);
+  assert.equal(freshPreview.state, 'mirror_preview');
+  const accepted = await w.call('approve', { ...fresh, confirm: true, approval: freshPreview.mirror.approval });
+  assert.equal(accepted.state, 'mirror_progress');
+  const newActivity = (await w.queue()).activity;
+  assert.notEqual(newActivity.job, job);
+  await w.cancel(newActivity.job);
+});
+
+test('a durable archive request is honoured after restart, including for a damaged legacy record', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const original = 'old record without a plan';
+  await writeFile(w.journal, original);
+  const activity = (await w.queue()).activity;
+  assert.equal(activity.phase, 'unreadable');
+  assert.equal(await markRebuildCancellation(w.config, activity.job), true);
+  w.restart();
+  await w.enableQueue();
+  assert.equal((await w.queue()).activity.phase, 'idle');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  assert.equal(await readFile(join(w.journal, '..', 'letter-rebuild-cancelled-' + activity.job + '.jsonl'), 'utf8'), original);
 });

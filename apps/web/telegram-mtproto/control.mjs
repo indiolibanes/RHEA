@@ -4,7 +4,8 @@ import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/
 import { stagingControl } from './staging.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
-import { rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
+import { archiveCancelledRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
+  rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const enrollmentTtl = 5 * 60_000;
@@ -38,37 +39,98 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let nextCode = 0;
   let expiresTimer;
   let queueEnabled = false;
+  let queueLoading = false;
   let queuedPlan;
   let executingRebuild;
   let queueTimer;
   let failures = 0;
   let confirmationAttempts = 0;
   let confirmationStep;
+  let cancellation;
+  let rebuildGeneration = 0;
+  let cancellationRequest = false;
+  let measurements;
+  const countVerified = result => (result.mirror?.copies?.length ?? 0) + (result.mirror?.localCopies?.length ?? 0);
+
+  async function finishCancellation() {
+    if (busy || !cancellation) return;
+    busy = true;
+    const job = cancellation;
+    try {
+      if (await archiveCancelledRebuild(config, job)) {
+        clearTimeout(queueTimer);
+        queuedPlan = organization = confirmationStep = measurements = undefined;
+        failures = confirmationAttempts = 0;
+      }
+      cancellation = undefined;
+    } catch {
+      // The cancellation already saved on this volume survives a restart.
+      console.warn('[rhea-telegram] could not archive the cancelled reconstruction');
+      scheduleRebuild(5000);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function cancelRebuild({ job }) {
+    if (!config.rebuildEnabled) return { state: 'mirror_disabled' };
+    if (cancellationRequest) return { state: 'busy' };
+    cancellationRequest = true;
+    try {
+      if (job !== await rebuildJob(config)) {
+        return { state: await rebuildCancellationMarked(config, job) ? 'rebuild_cancel_requested' : 'rebuild_cancel_conflict' };
+      }
+      const log = await rebuildRecord(config);
+      if (rebuildActivity(log, false, now(), 0, false).phase === 'done') return { state: 'rebuild_cancel_conflict' };
+      if (!await markRebuildCancellation(config, job)) return { state: 'rebuild_cancel_conflict' };
+      cancellation = job;
+      rebuildGeneration++;
+      await finishCancellation();
+      return { state: 'rebuild_cancel_requested' };
+    } catch {
+      return { state: 'unavailable' };
+    } finally {
+      cancellationRequest = false;
+    }
+  }
 
   function scheduleRebuild(delay) {
     clearTimeout(queueTimer);
-    if (!queueEnabled || !queuedPlan) return;
+    if (!queueEnabled || (!queuedPlan && !cancellation)) return;
     queueTimer = setTimeout(advanceRebuild, Math.min(delay, 2_147_483_647));
     queueTimer.unref();
   }
 
   async function advanceRebuild() {
-    if (busy) return scheduleRebuild(1000);
+    if (busy || cancellationRequest) return scheduleRebuild(1000);
+    if (cancellation) return finishCancellation();
     const wait = waitFor('read', 'write') - now();
     if (wait > 0) return scheduleRebuild(wait);
     if (!queuedPlan) return;
     busy = true;
     let result;
     const started = now();
+    let before = 0;
+    measurements ??= { read: 0, write: 0, elapsed: 0, verified: 0 };
     try {
       result = await operate('rebuildstatus', queuedPlan);
       if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
+        before = countVerified(result);
         result = await operate('rebuildnext', queuedPlan, { background: true });
       }
     } catch (error) {
       result = handleError(error, 'rebuildnext');
     } finally {
       busy = false;
+    }
+    if (cancellation) {
+      if (result.state === 'rate_limited') holdUntil(scopeOf(result), result.retryAt ?? now() + result.retryAfter * 1000);
+      return finishCancellation();
+    }
+    const verified = countVerified(result) - before;
+    if (verified > 0 && ['mirror_progress', 'mirror_done'].includes(result.state)) {
+      measurements.verified += verified;
+      measurements.elapsed += Math.max(0, now() - started);
     }
     // Phase, outcome and duration only: no topic, group, file or credential.
     console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started,
@@ -209,6 +271,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (isOrganizationOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
       const rebuild = isRebuildOperation(operation);
+      if (rebuild && (cancellation || queueLoading)) return { state: 'busy' };
       if (rebuild ? !config.rebuildEnabled : !config.organizationEnabled) return { state: 'mirror_disabled' };
       const { sourceTopicId, localTopicId, backupTopicId, letter, ids } = input;
       const { currentTopicId, replacementTopicId, beforeId, insertions, order } = input;
@@ -235,11 +298,14 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const tracked = selection && queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(selection);
       const readStatus = action === 'mirrorstatus' || (tracked &&
         (action === 'mirrorpreview' || (action === 'mirrornext' && !background)));
+      const generation = rebuildGeneration;
       const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
-          background ? { batchSize: backgroundBatchSize } : undefined), background ? { deadline: backgroundDeadline } : undefined);
+          { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () => Boolean(cancellation) || generation !== rebuildGeneration }) }),
+        background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } : undefined);
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
+        measurements = undefined;
         confirmationStep = undefined;
         confirmationAttempts = 0;
         scheduleRebuild(1000);
@@ -311,16 +377,34 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (request.body) return mtprotoResult('invalid_request');
       if (!config.rebuildEnabled) return mtprotoResult('mirror_disabled');
       // Read-only journal snapshot: available even during a long Telegram batch.
+      const job = await rebuildJob(config);
       const log = await rebuildRecord(config);
-      if (busy && !log) return mtprotoResult('busy');
+      if ((busy && !log) || job !== await rebuildJob(config)) return mtprotoResult('busy');
       const running = Boolean(log?.selection && [queuedPlan, executingRebuild]
         .some(plan => JSON.stringify(log.selection) === JSON.stringify(plan)));
       const reconciling = confirmationStep !== undefined && confirmationStep === log?.step;
       const activity = rebuildActivity(log, running, now(), waitFor('read', 'write'), reconciling);
+      if (job && !['done', 'idle'].includes(activity.phase)) activity.job = job;
+      if (job && cancellation === job) activity.phase = 'cancelling';
+      if (running && measurements) {
+        activity.io = { read: measurements.read, write: measurements.write };
+        const left = activity.total * (activity.backup === undefined ? 1 : 2) - activity.local - (activity.backup ?? 0);
+        if (measurements.verified > 0 && measurements.elapsed > 0 && left > 0 &&
+            ['running', 'waiting', 'verifying'].includes(activity.phase)) {
+          const wait = Math.max(0, (activity.retryAt ?? now()) - now());
+          activity.estimate = Math.max(1, Math.ceil((left * measurements.elapsed / measurements.verified + wait) / 1000));
+        }
+      }
       const state = log === null ? 'mirror_idle' : 'rebuild_queue';
       return mtprotoResult(state, { activity, selection: log?.selection }, operation);
     }
-    if (busy) return mtprotoResult('busy');
+    if (operation === 'rebuildcancel') {
+      const input = inputFor(operation, await boundedTelegramJson(request, 512).catch(() => null));
+      if (!input) return mtprotoResult('invalid_request');
+      const result = await cancelRebuild(input);
+      return mtprotoResult(result.state, result, operation);
+    }
+    if (busy || cancellationRequest) return mtprotoResult('busy');
     busy = true;
     try {
       const limit = isRebuildOperation(operation) ? rebuildRequestLimit : 1536;
@@ -340,16 +424,35 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     } finally {
       executingRebuild = undefined;
       busy = false;
+      if (cancellation) void finishCancellation();
     }
   }
 
   handle.resumeRebuilds = async () => {
     queueEnabled = Boolean(config.rebuildEnabled);
-    if (!queueEnabled) return;
-    const plan = (await rebuildRecord(config))?.selection;
-    if (!queuedPlan && plan) {
-      queuedPlan = plan;
-      scheduleRebuild(1000);
+    if (!queueEnabled || queueLoading) return;
+    queueLoading = true;
+    try {
+      const job = await rebuildJob(config);
+      if (await rebuildCancellationMarked(config, job)) {
+        const log = await rebuildRecord(config);
+        if (log?.retryAt > now()) {
+          holdUntil('read', log.retryAt);
+          holdUntil('write', log.retryAt);
+        }
+        cancellation = job;
+        await finishCancellation();
+        return;
+      }
+      const plan = (await rebuildRecord(config))?.selection;
+      if (!queuedPlan && plan) {
+        queuedPlan = plan;
+        scheduleRebuild(1000);
+      }
+    } catch {
+      console.warn('[rhea-telegram] could not restore the reconstruction journal');
+    } finally {
+      queueLoading = false;
     }
   };
   return handle;

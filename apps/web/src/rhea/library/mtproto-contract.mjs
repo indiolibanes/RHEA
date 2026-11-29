@@ -9,7 +9,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   forumtopics: 'POST', forumpage: 'POST',
   mirrorstatus: 'POST', mirrorpreview: 'POST', mirrorapprove: 'POST', mirrornext: 'POST',
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
-  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST', rebuildqueue: 'GET' };
+  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST', rebuildqueue: 'GET', rebuildcancel: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
   access_required: 401, not_allowed: 403, invalid_request: 400, invalid_code: 409, invalid_password: 409,
@@ -19,6 +19,7 @@ const statusCodes = {
   forum_topics: 200, forum_page: 200, forum_disabled: 409, forum_unavailable: 409,
   forum_changed: 409, forum_cursor_invalid: 400, forum_general: 409,
   mirror_disabled: 409, mirror_ineligible: 409, mirror_changed: 409, mirror_recovery: 409,
+  rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
 
@@ -28,12 +29,18 @@ export function operationAllowed(operation, method) {
 
 export function acceptsInput(operation) {
   return isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['code', 'password', 'stagecopy', 'mirrorapprove'].includes(operation);
+    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 
+const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
 export function inputFor(operation, value) {
+  if (operation === 'rebuildcancel') {
+    return value?.confirm === true && jobToken(value.job) && Object.keys(value).length === 2 ?
+      { job: value.job, confirm: true } : null;
+  }
   if (isForumOperation(operation)) return forumInput(operation, value);
   if (isMirrorOperation(operation)) return mirrorInput(operation, value);
   if (isOrganizationOperation(operation)) return organizationInput(operation, value);
@@ -86,15 +93,20 @@ function overview(value) {
 
 function queueActivity(value) {
   const phase = value?.phase;
-  if (['idle', 'legacy', 'unreadable'].includes(phase)) return { phase };
-  if (!['running', 'waiting', 'verifying', 'stopped', 'done'].includes(phase) ||
+  const job = jobToken(value?.job) ? { job: value.job } : {};
+  if (['idle', 'legacy', 'unreadable'].includes(phase) || (phase === 'cancelling' && value.letter === undefined)) return { phase, ...job };
+  if (!['running', 'waiting', 'verifying', 'stopped', 'done', 'cancelling'].includes(phase) ||
       typeof value.letter !== 'string' || !/^[A-Z]$/.test(value.letter) ||
       !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildLimit ||
       nonnegative(value.local) === undefined || value.local > value.total ||
       (value.backup !== undefined && (nonnegative(value.backup) === undefined || value.backup > value.total)) ||
       (phase === 'waiting' && (!Number.isSafeInteger(value.retryAt) || value.retryAt < 1))) return null;
   const issue = mirrorIssue(value.issue);
-  return { phase, letter: value.letter, total: value.total, local: value.local,
+  const io = nonnegative(value.io?.read) !== undefined && nonnegative(value.io?.write) !== undefined ?
+    { read: value.io.read, write: value.io.write } : undefined;
+  const estimate = nonnegative(value.estimate) > 0 && value.estimate <= 604800 ? value.estimate : undefined;
+  return { phase, ...job, letter: value.letter, total: value.total, local: value.local,
+    ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),
     ...(phase === 'waiting' && { retryAt: value.retryAt }), ...(issue && { issue }) };
 }
