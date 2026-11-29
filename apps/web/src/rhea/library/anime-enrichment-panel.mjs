@@ -564,7 +564,8 @@ function prepareReconstruction(plan) {
     covers ? 'as capas recebem a ficha técnica do MyAnimeList' : ''].filter(Boolean).join(' e ') : '';
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
-    ...(coverIds.length && { coverIds }) }, plan.order,
+    ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
+    ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }) }, plan.order,
     { beforeApprove: captionStep(plan) });
   setStep('review');
 }
@@ -777,7 +778,7 @@ function renderRebuildPlan({ posts, complete }) {
     partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
     !plan.order.length ? 'Nenhuma publicação encontrada para esta letra.' :
-    plan.order.length > rebuildLimit ? 'O leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.' :
+    plan.order.length + plan.excludeIds.length > rebuildLimit ? 'O leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.' :
     plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' :
     // Without the Markdown the copy would keep the names Telegram shows: wait for it instead of copying.
     !source.reference ? (referenceStatus().loading ? 'Carregando o Markdown de referência do Google Drive…' :
@@ -786,7 +787,9 @@ function renderRebuildPlan({ posts, complete }) {
   const summary = get('rebuild-summary');
   summary.hidden = !plan;
   if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
-    ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações');
+    ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações') +
+    (plan.excluded.length ? ' · permanecem na origem: ' +
+      plan.excluded.map(({ title, letter }) => title + ' (Letra ' + letter + ')').join(', ') : '');
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else prepareReconstruction(plan);

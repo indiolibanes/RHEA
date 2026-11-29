@@ -79,13 +79,16 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       if (fault[flood]) { const seconds = fault[flood]; fault[flood] = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
       const everything = [...old, ...intake];
       const updates = [];
+      const targetAlbum = items.length > 1 ? 777n + BigInt(store[topic].length) : undefined;
       for (const item of items) {
         if (fault.holdSend) await fault.holdSend;
-        const original = everything.find(post => (post.media.document ?? post.media.photo).id.toString() === item.media.id.id.toString());
+        const original = item.media ?
+          everything.find(post => (post.media?.document ?? post.media?.photo)?.id.toString() === item.media.id.id.toString()) :
+          everything.find(post => !post.media && post.message === item.message);
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
         store[topic].push({ ...original, id, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
-          ...(items.length > 1 ? { groupedId: 777n + BigInt(store[topic].length > 0 ? 0 : 0) } : { groupedId: undefined }) });
+          groupedId: targetAlbum, entities: item.entities });
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
       }
@@ -257,6 +260,30 @@ test('copies an intake cover before an existing file and rejects a reply that wo
   const result = await blocked.call('preview', { ...blocked.plan, ids: [], order: [1001, 1000], coverIds: [1001] });
   assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001 });
   assert.deepEqual(blocked.sends, { 9: [], 18: [] });
+});
+
+test('keeps work blocks distinct, preserves the fansub spoiler, and leaves foreign posts in the origin', async t => {
+  const w = await world(t, { current: 7, selected: 1, requests: 1 });
+  for (const index of [1, 2, 4, 5, 6]) w.store[8][index].groupedId = 44n;
+  const spoiler = new Api.MessageEntitySpoiler({ offset: 0, length: 6 });
+  Object.assign(w.store[8][3], { media: undefined, message: 'Fansub [2 GB]', entities: [spoiler] });
+  const order = [1000, 1002, 1001, 1003, 1005, 1004];
+  const plan = { ...w.plan, ids: [], order, coverIds: [1000], blockIds: [1000, 1003], excludeIds: [1006] };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.equal((await w.call('approve', { ...plan, approval: preview.mirror.approval, confirm: true })).state, 'mirror_progress');
+  let done;
+  for (let attempt = 0; attempt < 18 && done?.state !== 'mirror_done'; attempt++) done = await w.call('next', plan);
+  assert.equal(done.state, 'mirror_done', JSON.stringify(done.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  assert.ok(w.store[8].some(post => post.id === 1006));
+  for (const topic of [9, 18]) {
+    const [, first, second, heading, third, fourth] = w.store[topic];
+    assert.deepEqual(heading.entities, [spoiler]);
+    assert.equal(first.groupedId, second.groupedId);
+    assert.equal(third.groupedId, fourth.groupedId);
+    assert.notEqual(first.groupedId, third.groupedId);
+  }
 });
 
 

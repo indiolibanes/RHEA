@@ -148,19 +148,33 @@ export function mirrorUnits(posts) {
 }
 
 // Use the planned title order as a priority. An album is a single unit and each reply follows its parent.
-function rebuildTimeline(current, incoming, order, coverIds = []) {
-  const posts = [...current, ...incoming];
+function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, excludeIds = [] }) {
+  const excluded = new Set(excludeIds);
+  const kept = current.filter(post => !excluded.has(post.id));
+  if (kept.length + excluded.size !== current.length) throw new MirrorPreflightError('source', 'selection_changed');
+  const posts = [...kept, ...incoming];
   const byId = new Map(posts.map(post => [post.id, post]));
   if (order.length !== posts.length || byId.size !== posts.length || order.some(id => !byId.has(id))) {
     throw new MirrorPreflightError('source', 'selection_changed');
   }
   const albums = new Map();
   const units = new Map();
-  for (const post of posts) {
-    if (post.album !== null && !albums.has(post.album)) albums.set(post.album, []);
-    const unit = post.album === null ? [] : albums.get(post.album);
+  const starts = new Set(blockIds);
+  let block = 0;
+  // A single original album can contain more than one edition or fansub. Each planned block gets its own
+  // output album, with its own cover or release label first and archive parts in the approved order.
+  for (const post of blockIds ? order.map(id => byId.get(id)) : posts) {
+    if (starts.has(post.id)) block++;
+    const album = post.album !== null && blockIds ? post.album + ':' + block : post.album;
+    if (album !== null && !albums.has(album)) albums.set(album, []);
+    const unit = album === null ? [] : albums.get(album);
     unit.push(post);
     units.set(post.id, unit);
+  }
+  if (blockIds) {
+    for (const [album, unit] of albums) {
+      for (const [index, post] of unit.entries()) unit[index] = { ...post, album: unit.length === 1 ? null : album };
+    }
   }
   const visiting = new Set();
   const done = new Set();
@@ -283,7 +297,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   const dual = Boolean(config.local);
   const organization = config.organization;
   const rebuild = config.rebuild;
-  let sourceRevision;
+  let sourceRevision = null;
   const byteLimit = dual || rebuild ? largeFixtureBytes : fixtureBytes;
   const names = { source: mirrorTestTopic, local: 'RHEA Organized Test',
     destination: dual ? 'RHEA Backup Test' : mirrorTestTopic };
@@ -382,7 +396,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (!rebuild) return current;
     const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
-    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild.order, rebuild.coverIds);
+    if (rebuild.order) return rebuildTimeline(current, incoming, rebuild);
     const byId = new Map(incoming.map(post => [post.id, post]));
     const timeline = [];
     let start = 0;

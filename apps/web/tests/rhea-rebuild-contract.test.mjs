@@ -47,4 +47,8 @@ test('accepts a bounded full order and rejects duplicates, missing intake IDs an
     { ...plan, order: [31, 32], insertions: [{ beforeId: 20, ids: [31] }, { beforeId: null, ids: [32] }] },
   ]) assert.equal(organizationInput('rebuildpreview', value), null);
   assert.deepEqual(organizationInput('rebuildpreview', { ...plan, ids: [], order: [20] })?.order, [20]);
+  const selected = { ...plan, order: [20, 31, 32], coverIds: [20], blockIds: [20, 32], excludeIds: [21] };
+  assert.deepEqual(organizationInput('rebuildpreview', selected), selected);
+  assert.equal(organizationInput('rebuildpreview', { ...selected, excludeIds: [32] }), null);
+  assert.equal(organizationInput('rebuildpreview', { ...selected, blockIds: [21] }), null);
 });

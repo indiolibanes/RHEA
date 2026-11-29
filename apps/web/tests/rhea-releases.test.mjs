@@ -115,6 +115,25 @@ test('the same work in several fansubs becomes one block per release; complement
   assert.deepEqual(order.slice(order.indexOf(2), order.indexOf(2) + 5), [2, 1, 3, 5, 4]);
 });
 
+test('three compacted film releases keep their own numbered parts and fansub notes under a common cover', () => {
+  const note = (id, caption) => ({ id, kind: 'note', caption });
+  const posts = [
+    doc(11, 'Hacchi_Fansub_Kokoro_ga_Sakebi_Fixture.part2.rar'),
+    doc(12, 'Hacchi_Fansub_Kokoro_ga_Sakebi_Fixture.part1.rar'),
+    doc(13, 'KouhaiSub_Kokoro_ga_Sakebi_Fixture.7z.001'),
+    doc(14, 'Fenix_Hayai_ECN_Kokoro_ga_Sakebi_Fixture.zip'),
+    doc(15, 'KouhaiSub_Kokoro_ga_Sakebi_Fixture.7z.002'),
+    { id: 16, kind: 'cover', heading: 'Kokoro ga Sakebi Fixture' },
+    note(17, 'Fansub: [Fênix, Hayai e ECN] [600 MB]'),
+    note(18, 'Hacchi [1 GB]'),
+    note(19, 'KouhaiSub [1.3 GB]'),
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts: posts, intakeWorks: [], reference, complete: true });
+  assert.deepEqual(plan.order, [16, 18, 12, 11, 19, 13, 15, 17, 14]);
+  assert.deepEqual(plan.blockIds, [16, 19, 17]);
+  assert.equal(plan.groups.every(group => group.releases === 3), true);
+});
+
 test('InfoAnime is asked only where MyAnimeList left something open, and it corrects a release placed under the wrong work', async () => {
   const full = (id, title, format = 'TV') => ({ id, provider: 'mal', titles: [title], format, year: 2020, episodes: 12,
     studios: ['Fixture Studio'], genres: ['Drama'] });
