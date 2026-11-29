@@ -5,6 +5,9 @@ import { digest, encryptGoogle, proofDigest, random, secretValue, timestamp } fr
 const accessLifetime = 300;
 const refreshRetryWindow = 15;
 
+// Distinct from subject-specific audit keys. Instance events contain no grant or subject identifier.
+export const instanceAudit = config => digest(config.secret + ':instance-audit:' + config.resource);
+
 export function storage(config) {
   const policy = admission(config);
   const statement = (sql, ...args) => config.db.prepare(sql).bind(...args);
@@ -73,7 +76,8 @@ export function storage(config) {
   async function allowedGrant(grant) {
     const { scope } = grant;
     const client = config.clients.get(grant.client);
-    return (scope !== config.names.readPropose || client?.propose) &&
+    return config.names.validScope(scope) &&
+      (scope !== config.names.readPropose || client?.propose) &&
       (scope !== config.names.readOrganize || client?.organize) &&
       await policy.permits(grant.actor, grant.client, scope, Boolean(durableId(grant.google))) && await validLink(grant);
   }
@@ -103,6 +107,9 @@ export function storage(config) {
         await digest(access), expiry, id),
       statement("INSERT INTO oauth_tokens(hash,grant_id,kind,expires) SELECT ?,id,'refresh',expires FROM oauth_grants WHERE id=?",
         await digest(refresh), id),
+      statement(`INSERT INTO rhea_audit(id,actor,client,action,result,created)
+        SELECT ?,?,'','oauth_grant_issued','succeeded',? FROM oauth_grants WHERE id=?`,
+        random(), await instanceAudit(config), time, id),
       statement('UPDATE oauth_requests SET consumed=?,google=NULL WHERE id=? AND EXISTS (SELECT 1 FROM oauth_grants WHERE id=?)',
         time, grant.id, id),
       statement('DELETE FROM rhea_mcp_intents WHERE hash=? AND EXISTS (SELECT 1 FROM oauth_grants WHERE id=?)', grant.intent, id),
@@ -122,7 +129,8 @@ export function storage(config) {
     if (!grant || grant.client !== client || grant.revoked != null || grant.expires <= time || grant.token_expires <= time ||
         !await allowedGrant(grant)) return null;
     const currentScope = grant.token_scope ?? grant.scope;
-    if (requestedScope && requestedScope !== currentScope && requestedScope !== config.names.scope.read) return null;
+    if (!config.names.withinScope(currentScope, grant.scope) ||
+        requestedScope && !config.names.withinScope(requestedScope, currentScope)) return null;
     const accessScope = requestedScope ?? currentScope;
     const rotation = kind => proofDigest(config.secret, JSON.stringify(['rhea-refresh-rotation', kind, config.resource, client, grant.id, token]));
     // A short retry window can reproduce the same pair without storing bearer credentials.
@@ -167,7 +175,9 @@ export function storage(config) {
     const time = timestamp();
     if (!grant || grant.revoked != null || grant.resource !== config.resource || grant.expires <= time ||
         grant.token_expires <= time || !config.clients.has(grant.client) || !grant.actor || !grant.account) return null;
-    return await allowedGrant(grant) ? { ...grant, scope: grant.token_scope ?? grant.scope } : null;
+    const effectiveScope = grant.token_scope ?? grant.scope;
+    if (!config.names.withinScope(effectiveScope, grant.scope) || !await allowedGrant(grant)) return null;
+    return { ...grant, scope: effectiveScope };
   }
 
   async function revokeToken(token, client) {

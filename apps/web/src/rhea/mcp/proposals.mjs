@@ -117,7 +117,7 @@ export function proposals(cfg) {
       }
       await permit();
       let result;
-      switch (executing.action) {
+      switch (cfg.names.internalTool(executing.action) ?? executing.action) {
         case 'rhea_create_folder': result = await service.createFolder(p.destination.id, p.name); break;
         case 'rhea_rename_file': result = await service.change('rename', p.source.id, { name: p.name }); break;
         case 'rhea_move_file': result = await service.change('move', p.source.id, { parent: p.destination.id }); break;

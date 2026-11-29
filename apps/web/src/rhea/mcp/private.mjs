@@ -1,8 +1,9 @@
 import { admission } from './admission.mjs';
+import { DriveError } from '../drive-files.mjs';
 import { durableId } from './drive-link.mjs';
 import { proposals } from './proposals.mjs';
 import { acceptsRedirect, configuration, digest, proofDigest, secretValue, timestamp } from './security.mjs';
-import { storage } from './storage.mjs';
+import { instanceAudit, storage } from './storage.mjs';
 
 const proofFor = (cfg, id, actor, session, nonce) => proofDigest(cfg.secret, JSON.stringify(['private-consent', id, actor, session?.account ?? '', session?.linkId ?? '', nonce]));
 const comparable = value => typeof value === 'string' && secretValue(value);
@@ -18,10 +19,12 @@ export function privateMcp(env, origin) {
   async function review(id, actor, session, nonce) {
     const pending = await db.pending(id, actor, nonce);
     const client = cfg.clients.get(pending?.client);
-    if (!client || !await access.permits(actor, pending.client)) return null;
+    if (!client || !cfg.names.validScope(pending.scope) || !await access.permits(actor, pending.client)) return null;
     const canOrganize = Boolean(access.listed(actor) && cfg.google && session?.linkId && client.organize);
     const canPropose = access.listed(actor) && client.propose && pending.scope === cfg.names.readPropose;
-    return { id, client: client.label, label: pending.label, redirectOrigin: new URL(pending.redirect).origin, canOrganize, canPropose,
+    const callback = new URL(pending.redirect);
+    return { id, client: client.label, label: pending.label, redirectOrigin: callback.origin,
+      redirectPath: callback.pathname, canOrganize, canPropose,
       account: access.listed(actor) || session?.linkId ? session?.name ?? null : null,
       proof: await proofFor(cfg, id, actor, session, nonce) };
   }
@@ -31,7 +34,7 @@ export function privateMcp(env, origin) {
     if (typeof accepted !== 'boolean' || !comparable(proof) || organize === true && propose === true) return null;
     const pending = await db.pending(id, actor, nonce);
     const client = cfg.clients.get(pending?.client);
-    if (!client || !acceptsRedirect(client, pending.redirect) || !await access.permits(actor, pending.client) ||
+    if (!client || !cfg.names.validScope(pending.scope) || !acceptsRedirect(client, pending.redirect) || !await access.permits(actor, pending.client) ||
         proof !== await proofFor(cfg, id, actor, session, nonce)) return null;
     if (accepted && (!session?.token || typeof session.account !== 'string' || session.exp <= timestamp() + 30 ||
         (!access.listed(actor) && !session.linkId))) return { reconnect: true };
@@ -65,6 +68,8 @@ export function privateMcp(env, origin) {
       AS duplicate_account FROM rhea_drive_links l WHERE actor=?`).bind(actor).first() : null;
     return {
       mode: cfg.policy.mode, configured: cfg.policy.configured, owner, clients, subject: actor,
+      namespace: cfg.names.namespace,
+      recentConnections: owner ? (await db.events(await instanceAudit(cfg))).map(event => event.created) : [],
       drive: cfg.persistent && !cfg.google ? 'misconfigured' : link?.connected ? (link.duplicate_account ? 'account_conflict' : 'connected') :
         link?.link_id ? 'reauthorization_required' : cfg.google ? 'disconnected' : 'disabled',
       canRedeemInvite: Boolean(cfg.google) && cfg.policy.mode === 'invite' && !access.listed(actor),
@@ -87,8 +92,11 @@ export function privateMcp(env, origin) {
   }
 
   async function start(actor, input) {
-    if (!await db.rate('start:' + actor, 12)) return null;
-    return access.start(actor, input?.client, input?.label);
+    if (!await access.permits(actor, input?.client)) return null;
+    if (!await db.rate('start:' + actor, 12, 3600)) {
+      throw new DriveError(429, 'Limite de preparações por hora atingido. Tente novamente na próxima hora.', 'mcp_start_rate_limit');
+    }
+    return access.start(actor, input.client, input.label);
   }
 
   async function invite(actor, input) {

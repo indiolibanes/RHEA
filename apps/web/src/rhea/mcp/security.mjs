@@ -59,7 +59,11 @@ function accessPolicy(raw, tenantOnly) {
 // `relay:*` grants keeps that contract with RHEA_MCP_NAMESPACE=relay; internal code only sees `rhea_*`.
 export function names(namespace = 'rhea') {
   const scope = { read: namespace + ':read', propose: namespace + ':propose', organize: namespace + ':organize' };
-  return { namespace, scope, readPropose: scope.read + ' ' + scope.propose, readOrganize: scope.read + ' ' + scope.organize,
+  const readPropose = scope.read + ' ' + scope.propose;
+  const readOrganize = scope.read + ' ' + scope.organize;
+  const validScope = value => value === scope.read || value === readPropose || value === readOrganize;
+  return { namespace, scope, readPropose, readOrganize, validScope,
+    withinScope: (value, granted) => validScope(granted) && (value === granted || value === scope.read),
     publicTool: name => namespace + name.slice(4),
     internalTool: name => typeof name === 'string' && name.startsWith(namespace + '_') ? 'rhea' + name.slice(namespace.length) : null };
 }
