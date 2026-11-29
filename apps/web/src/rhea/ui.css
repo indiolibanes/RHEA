@@ -1,0 +1,155 @@
+/*
+ * Visual hierarchy shared by the RHEA pages (Drive, MEGA, Telegram).
+ * Three action tiers: filled primary (one main action per area), outlined secondary, text links for navigation.
+ * Work areas sit on cards; a status line reads as a status, a destructive action reads as one.
+ * Loaded after styles.css and autoral.css; every rule keeps the existing ids and classes.
+ */
+:root {
+  --ui-radius-card: 1rem;
+  --ui-radius-button: .75rem;
+  --ui-danger: #ff9b8f;
+  --ui-danger-border: color-mix(in srgb, #ff7a6b 55%, transparent);
+  --ui-ok: #7fdcaa;
+}
+html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(in srgb, #b3261e 50%, transparent); --ui-ok: #1f6b45; }
+
+/* ── Action tiers ───────────────────────────────────────────────────────────── */
+:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action,
+#explorer-more, #mega-more, #drive-options > summary.editorial-action {
+  padding: .45rem 1rem;
+  border: 1px solid var(--control-outline);
+  border-radius: var(--ui-radius-button);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: 700 .9rem/1.3 var(--font-ui);
+  text-decoration: none;
+}
+:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action:is(:hover, :focus-visible):not(:disabled),
+#explorer-more:is(:hover, :focus-visible), #mega-more:is(:hover, :focus-visible), #drive-options > summary.editorial-action:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface-container);
+  text-decoration: none;
+}
+.editorial-action.rhea-primary, #drive-connect, #explorer-apply, #mcp-copy-prompt {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  padding-inline: 1.1rem;
+  border-radius: var(--ui-radius-button);
+  text-decoration: none;
+}
+.editorial-action.rhea-primary:is(:hover, :focus-visible):not(:disabled), #drive-connect:is(:hover, :focus-visible),
+#explorer-apply:is(:hover, :focus-visible):not(:disabled), #mcp-copy-prompt:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+  color: var(--color-on-accent);
+  text-decoration: none;
+}
+#drive-connect[data-tier='secondary'] { border-color: var(--control-outline); background: transparent; color: var(--color-text-primary); }
+#drive-connect[data-tier='secondary']:is(:hover, :focus-visible) { border-color: var(--color-accent); background: var(--color-surface-container); color: var(--color-text-primary); }
+#explorer-trash, #drive-disconnect, #mega-disconnect, #mcp-deny {
+  color: var(--ui-danger);
+  border-color: var(--ui-danger-border);
+}
+#explorer-trash:is(:hover, :focus-visible):not(:disabled), #drive-disconnect:is(:hover, :focus-visible), #mega-disconnect:is(:hover, :focus-visible) {
+  border-color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+}
+:where(.rhea-controls, .section-line, .drive-actions, .assistant-onboarding) .editorial-action:disabled {
+  border-style: dashed;
+  color: var(--color-text-muted);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+/* ── Cards ──────────────────────────────────────────────────────────────────── */
+.drive-connection, #enviar .drop, #explorer-tools, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel {
+  padding: clamp(1rem, 2.6vw, 1.5rem);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface);
+}
+.drive-connection { margin-block-start: 1rem; border-block-end-width: 1px; }
+.drive-context h2::before {
+  content: '';
+  display: inline-block;
+  inline-size: .6rem;
+  block-size: .6rem;
+  margin-inline-end: .55rem;
+  border-radius: 50%;
+  vertical-align: .12em;
+  background: var(--color-outline);
+}
+.drive-connection:has(#drive-connect[data-tier='secondary']) .drive-context h2::before { background: var(--ui-ok); }
+
+/* Upload: a real drop zone, one obvious action. */
+#enviar .drop {
+  display: grid;
+  justify-content: center;
+  justify-items: center;
+  gap: .6rem;
+  padding-block: clamp(1.5rem, 5vw, 2.75rem);
+  border: 2px dashed color-mix(in srgb, var(--color-accent) 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface));
+  text-align: center;
+}
+#enviar .drop > div { display: grid; justify-items: center; gap: .5rem; }
+#enviar .drop .upload-action {
+  padding: .65rem 1.4rem;
+  border: 0;
+  border-radius: var(--ui-radius-button);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: 700 1.1rem/1.3 var(--font-ui);
+}
+#enviar .drop .upload-action .action-arrow { color: inherit; }
+#enviar .drop .upload-action:is(:hover, :focus-visible) { background: var(--color-accent-hover); text-decoration: none; }
+#pick-hint { max-inline-size: 46ch; }
+#upload-panel { margin-block-start: 1rem; }
+#upload-panel h2 { font-size: 1.35rem; }
+
+/* Explorer: title line, path, then one toolbar card for finding and acting on items. */
+#explorador > .section-line { margin-block-end: .5rem; }
+#explorer-breadcrumbs { align-items: center; gap: .1rem .25rem; }
+#explorer-breadcrumbs .editorial-action, .mega-crumbs .editorial-action { padding-inline: .35rem; border: 0; background: transparent; color: var(--color-accent); }
+#explorer-breadcrumbs .editorial-action:is(:hover, :focus-visible), .mega-crumbs .editorial-action:is(:hover, :focus-visible) { text-decoration: underline; }
+#explorer-upload { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
+#explorer-upload:is(:hover, :focus-visible):not(:disabled) { background: var(--color-accent-hover); color: var(--color-on-accent); }
+#explorer-queue-link { border-color: transparent; color: var(--color-accent); }
+#explorer-breadcrumbs > * + *::before { content: '/'; margin-inline-end: .25rem; color: var(--color-text-muted); }
+#explorer-tools { display: grid; gap: .75rem; margin-block: .75rem; }
+#explorer-tools > .rhea-controls { margin: 0; align-items: center; }
+#explorer-tools > .rhea-controls + .rhea-controls { padding-block-start: .75rem; border-block-start: 1px solid var(--color-outline-variant); }
+#explorer-selection { margin-inline-start: auto; padding: .2rem .7rem; border-radius: 999px; background: var(--color-surface-container); }
+#explorer-status:not(:empty), #drive-check-status:not(:empty) { padding: .55rem .8rem; border-inline-start: 3px solid var(--color-accent); border-radius: .3rem; background: var(--color-surface); }
+.file-list { border-top: 0; }
+.file-row { border-radius: .6rem; }
+
+/* Assistant: provider and steps grouped, the copy action is the main one. */
+#assistente > h2 { margin-block-end: .75rem; }
+#mcp-review, #mcp-proposals { margin-block: .75rem; }
+#mcp-review h3, #mcp-proposals h3 { font-size: 1.2rem; }
+.assistant-onboarding { margin-block-start: .5rem; }
+.mcp-steps li::marker { color: var(--color-accent); font-weight: 700; }
+
+/* ── MEGA ──────────────────────────────────────────────────────────────────── */
+.mega-hero .overline { margin-block-end: .4rem; }
+.mega-panel .mega-primary { border-radius: var(--ui-radius-button); padding-inline: 1.2rem; }
+#mega-explorer { display: grid; gap: .65rem; margin-block-start: 1.25rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--mega-border, var(--color-outline-variant)); }
+#mega-explorer .section-line { align-items: start; }
+#mega-explorer h2 { font-size: clamp(1.4rem, 4vw, 1.9rem); }
+.mega-row { padding: .35rem .5rem; border-radius: .5rem; }
+.mega-row:hover { background: color-mix(in srgb, var(--mega-red, #c92b4c) 14%, transparent); }
+.mega-row .editorial-action { font-weight: 600; }
+
+/* ── Small screens ─────────────────────────────────────────────────────────── */
+@media (max-width: 600px) {
+  /* The connection card is always at the top, so its shortcut leaves the tab row to the work areas. */
+  .section-nav a[href='#armazenamento'] { display: none; }
+  :where(.rhea-controls, .section-line, .drive-actions) > .editorial-action { flex: 1 1 auto; }
+  #explorer-selection { margin-inline-start: 0; }
+  #enviar .drop .upload-action { inline-size: 100%; }
+}
+@media (forced-colors: active) {
+  .editorial-action.rhea-primary, #drive-connect { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
+}

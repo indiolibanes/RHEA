@@ -5,6 +5,7 @@ import '../../rhea/styles.css';
 import '../../rhea/tones.css';
 import '../../rhea/autoral.css';
 import '../../rhea/lamps.css';
+import '../../rhea/ui.css';
 import '../../rhea/mega/styles.css';
 import RheaFace from '../../rhea/RheaFace.astro';
 import { MEGA_API_ORIGIN } from '../../rhea/mega/folder-link.mjs';
@@ -45,6 +46,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
       </header>
       <main class="mega-main" id="conteudo" tabindex="-1">
         <header class="mega-hero">
+          <p class="overline">Pasta compartilhada</p>
           <h1>MEGA</h1>
           <p>Explore uma pasta compartilhada e abra seus arquivos no MEGA.</p>
         </header>

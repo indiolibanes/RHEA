@@ -415,3 +415,139 @@
 #enrich-rebuild-work-list small { display: block; color: var(--color-text-muted); font-size: .875rem; }
 #enrich-write-hint[data-tone='blocked'] { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
 .library-write-alert { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
+
+/* ── One step at a time ────────────────────────────────────────────────────────────────────────────────────────
+   Steps 1–4 and the advanced tools. Without library-flow.mjs every step stays on screen (tests, older pages);
+   with it the root carries data-flow-active and only that step is shown. */
+.library[data-flow-active="1"] [data-flow-step]:not([data-flow-step~="1"], [data-flow-step="tools"]),
+.library[data-flow-active="2"] [data-flow-step]:not([data-flow-step~="2"], [data-flow-step="tools"]),
+.library[data-flow-active="3"] [data-flow-step]:not([data-flow-step~="3"], [data-flow-step="tools"]),
+.library[data-flow-active="4"] [data-flow-step]:not([data-flow-step~="4"], [data-flow-step="tools"]),
+.library[data-flow-active]:not([data-flow-tools]) [data-flow-step="tools"],
+[data-rhea-telegram-library]:not([data-flow-active]) .library-flow-only { display: none !important; }
+
+.library-flow {
+  position: sticky; top: 0; z-index: 2;
+  display: grid; gap: .6rem;
+  margin-block: 1rem 0; padding: .6rem 0;
+  background: var(--color-bg);
+  border-block-end: 1px solid var(--color-outline-variant);
+}
+.library-flow ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.library-flow li { min-inline-size: 0; }
+.library .library-flow ol button {
+  display: flex; align-items: center; gap: .65rem; inline-size: 100%; min-block-size: 3.5rem;
+  padding: .5rem .75rem; border: 1px solid var(--color-outline-variant); border-radius: .9rem;
+  background: var(--color-surface); color: var(--color-text-muted); text-align: start;
+}
+.library-flow-num {
+  flex: none; display: grid; place-items: center; inline-size: 2rem; block-size: 2rem;
+  border: 1.5px solid currentColor; border-radius: 50%; font: 700 .95rem/1 var(--font-ui, system-ui, sans-serif);
+}
+.library-flow-label { display: grid; min-inline-size: 0; line-height: 1.25; }
+.library-flow-label strong { font-size: .98rem; color: inherit; }
+.library-flow-label small { font-size: .8rem; color: var(--color-text-muted); }
+.library-flow li[data-state="done"] button { color: var(--color-text-primary); }
+.library-flow li[data-state="done"] .library-flow-num { border-color: var(--color-accent); color: var(--color-accent); font-size: 0; }
+.library-flow li[data-state="done"] .library-flow-num::before { content: "✓"; font-size: 1rem; }
+.library .library-flow li[data-state="current"] button {
+  color: var(--color-text-heading); border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
+  box-shadow: 0 0 0 1px var(--color-accent) inset;
+}
+.library-flow li[data-state="current"] .library-flow-num { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+.library-flow li[data-state="open"] button { color: var(--color-text-primary); }
+.library .library-flow li[data-state="locked"] button { border-style: dashed; opacity: .6; cursor: not-allowed; }
+.library-tools-toggle { display: flex; justify-content: center; margin-block: 2rem 0; padding-block-start: 1.25rem; border-block-start: 1px solid var(--color-outline-variant); }
+.library .library-flow-tools { min-block-size: 2.75rem; padding: .35rem .9rem; border: 1px solid var(--color-outline-variant);
+  border-radius: 999px; background: transparent; color: var(--color-text-muted); font: 600 .875rem/1.3 var(--font-ui, system-ui, sans-serif);
+}
+.library .library-flow-tools[aria-expanded="true"] { color: var(--color-accent); border-color: var(--color-accent); }
+
+.library-step { margin-block: clamp(1.25rem, 3vw, 2rem); scroll-margin-top: 6rem; }
+.library-step-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem 1rem; align-items: start; margin-block-end: 1rem; }
+.library-step-num {
+  display: grid; place-items: center; inline-size: clamp(2.6rem, 6vw, 3.2rem); aspect-ratio: 1; border-radius: 50%;
+  background: var(--color-accent); color: var(--color-on-accent); font: 700 clamp(1.15rem, 3vw, 1.45rem)/1 var(--font-ui, system-ui, sans-serif);
+}
+.library-step-kicker { margin: 0; color: var(--color-text-muted); font: 700 .75rem/1.6 var(--font-ui, system-ui, sans-serif); letter-spacing: .12em; text-transform: uppercase; }
+.library .library-step-title { margin: 0; font-size: clamp(1.5rem, 4vw, 2.1rem); line-height: 1.15; }
+.library-step-title:focus { outline: none; }
+.library-step-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.library-step-lead { margin: .4rem 0 0; color: var(--color-text-muted); font-size: 1rem; line-height: 1.5; }
+.library-step-body { display: grid; gap: .9rem; }
+.library-step-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-block-start: 1rem; }
+
+.library-card {
+  display: grid; gap: .65rem; min-inline-size: 0; margin: 0;
+  padding: clamp(1rem, 2.6vw, 1.5rem);
+  border: 1px solid var(--color-outline-variant); border-radius: 1rem;
+  background: var(--color-surface);
+}
+.library .library-card.library-inventory { display: grid; justify-content: stretch; }
+.library-card > p, .library-card > div > p { margin: 0; }
+.library-card-main { border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-outline-variant)); box-shadow: inset 4px 0 0 var(--color-accent); }
+.library-card-quiet { background: transparent; border-style: dashed; }
+.library .library-card-title, .library-card h3 { margin: 0; color: var(--color-text-heading); font: 700 1.08rem/1.35 var(--font-ui, system-ui, sans-serif); letter-spacing: 0; }
+.library-card [role="status"]:empty { display: none; }
+.library-disclosure { border-block-start: 1px solid var(--color-outline-variant); padding-block-start: .25rem; }
+.library-step .library-section { border-bottom: 0; padding-block: 0; }
+.library-flow-group { display: contents; }
+.library-write-actions { padding-block: .75rem .25rem; border-block-start: 1px solid var(--color-outline-variant); }
+.library-letter-plans li { background: var(--color-bg); border-radius: .8rem; padding: .9rem; }
+.library-letter-plans li strong { font-size: 1.05rem; color: var(--color-text-heading); }
+.library-letter-plans li span { color: var(--color-text-muted); font-size: .9rem; }
+.library-letter-plans li button { margin-block-start: .4rem; }
+.library-letter-plans li button[aria-current="true"] { box-shadow: 0 0 0 2px var(--color-accent); }
+
+.library-tools { display: grid; gap: .9rem; margin-block: 2.5rem 1rem; padding-block-start: 1.5rem; border-block-start: 2px solid var(--color-outline-variant); scroll-margin-top: 6rem; }
+.library-tools-head h2 { margin: 0; font-size: clamp(1.3rem, 3.4vw, 1.7rem); }
+.library-tools-head p { margin: .3rem 0 0; color: var(--color-text-muted); font-size: .95rem; }
+.library-tools > .library-section, .library-tools > .library-inventory { margin: 0; }
+
+/* Button tiers inside the library: filled primary, outlined secondary. */
+.library .editorial-action {
+  border: 1px solid var(--control-outline, var(--color-outline)); border-radius: .75rem;
+  color: var(--color-text-primary); background: transparent; text-decoration: none;
+}
+.library .editorial-action:is(:hover, :focus-visible):not(:disabled) { background: var(--color-surface-container, var(--color-surface)); text-decoration: none; border-color: var(--color-accent); }
+.library :is(.rhea-primary, .relay-primary).editorial-action {
+  border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); box-shadow: none;
+}
+.library :is(.rhea-primary, .relay-primary).editorial-action:is(:hover, :focus-visible):not(:disabled) { background: var(--color-accent-hover, var(--color-accent)); color: var(--color-on-accent); }
+.library :is(.rhea-primary, .relay-primary).editorial-action:disabled { background: transparent; color: var(--color-text-muted); border-color: var(--color-outline); }
+.library .library-letter-plans .editorial-action:not(:disabled) { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
+
+@media (max-width: 42rem) {
+  .library-flow ol { gap: .3rem; }
+  .library .library-flow ol button { flex-direction: column; justify-content: center; gap: .25rem; min-block-size: 3.9rem; padding: .4rem .2rem; text-align: center; border-radius: .7rem; }
+  .library-flow-num { inline-size: 1.7rem; block-size: 1.7rem; font-size: .85rem; }
+  .library-flow-label strong { font-size: .8rem; }
+  .library-flow-label small { display: none; }
+  .library-step-foot > .editorial-action { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .library[data-flow-active] .library-step { animation: library-step-in .28s ease-out both; }
+  .library .library-flow ol button { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+}
+@keyframes library-step-in { from { opacity: 0; transform: translateY(.5rem); } }
+@media (forced-colors: active) {
+  .library-flow li[data-state="current"] button { outline: 2px solid Highlight; }
+  .library-step-num, .library-flow li[data-state="current"] .library-flow-num { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+
+.library #mtproto-disconnect { color: var(--ui-danger, #ff9b8f); border-color: var(--ui-danger-border, #ff7a6b88); }
+
+/* Step 4: the checks of the letter read as a list of facts, the works as a disclosure. */
+#enrich-rebuild > p:not(:empty):not(.library-note):not(.library-write-alert):not([data-tone]) { margin: 0; padding-inline-start: 1.1rem; position: relative; }
+#enrich-rebuild > p:not(:empty):not(.library-note):not(.library-write-alert):not([data-tone])::before {
+  content: ""; position: absolute; inset-inline-start: .1rem; inset-block-start: .7em; inline-size: .4rem; block-size: .4rem; border-radius: 50%; background: var(--color-accent);
+}
+#enrich-rebuild > #enrich-rebuild-targets { padding-inline-start: 0; color: var(--color-text-heading); font-weight: 700; }
+#enrich-rebuild > #enrich-rebuild-targets::before { display: none; }
+.library-rebuild-order { border: 1px solid var(--color-outline-variant); border-radius: .75rem; padding: 0 .9rem; }
+.library-rebuild-order > summary { font-weight: 700; color: var(--color-accent); }
+/* One primary action per card: once the topic can be organized, reading the topics again is secondary. */
+.library .library-card:has(#forum-organize:not([hidden])) #forum-load { border-color: var(--control-outline, var(--color-outline)); background: transparent; color: var(--color-text-primary); }
+/* Moving to the next step is navigation: tonal, not a second primary. */
+.library .library-step-foot .editorial-action { border-color: var(--color-accent); color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }

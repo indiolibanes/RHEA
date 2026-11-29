@@ -86,6 +86,8 @@ async function loadStatus() {
     byId('drive-connect').hidden = !status.drive;
     byId('drive-connect').textContent = !account ? 'Conectar ao Google Drive' :
       status.persistentDrive && !status.persistentSession ? 'Manter o Drive conectado' : 'Trocar conta';
+    // Connecting is the main action of the page; switching an account that works is a secondary one.
+    byId('drive-connect').dataset.tier = account && !(status.persistentDrive && !status.persistentSession) ? 'secondary' : 'primary';
     byId('drive-disconnect').hidden = !account;
     byId('drive-check').hidden = !status.drive;
     byId('drive-smoke-upload').hidden = !accountId;
