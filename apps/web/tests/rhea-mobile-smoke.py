@@ -134,6 +134,10 @@ def mock(route):
             }})
             return
         if operation == 'forumpage':
+            if request.post_data_json == {'topicId': 9, 'cursor': None}:
+                # Letter T is empty, so a single work may be copied straight into it.
+                route.fulfill(json={'state': 'forum_page', 'forum': {'next': None, 'topicId': 9, 'channelId': '22222', 'posts': []}})
+                return
             assert request.post_data_json == {'topicId': 1, 'cursor': None}
             route.fulfill(json={'state': 'forum_page', 'forum': {
                 'next': None, 'topicId': 1, 'channelId': '22222',
@@ -395,7 +399,9 @@ with sync_playwright() as playwright:
     expect(page.locator('#message-count')).to_have_text('0')
     page.get_by_role('button', name='Desconectar Telegram').click()
     expect(page.get_by_role('button', name='Enviar código')).to_be_visible()
-    assert mtproto_calls == ['status', 'start', 'code', 'password', 'inventory', 'status', 'disconnect']
+    # The connection steps, in order; topic reads made by the page in between are checked later.
+    session_calls = [call for call in mtproto_calls if call in {'status', 'start', 'code', 'password', 'inventory', 'disconnect'}]
+    assert session_calls == ['status', 'start', 'code', 'password', 'inventory', 'status', 'disconnect'], mtproto_calls
     page.get_by_role('button', name='Continuar para os tópicos').click()
     expect(page.locator('#library-step-history')).to_be_hidden()
     page.locator('#forum-load').click()
