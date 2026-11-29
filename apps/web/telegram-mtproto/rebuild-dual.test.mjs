@@ -441,14 +441,15 @@ test('a finished letter runs again once both destinations were emptied, and stay
   };
   await finish();
   assert.equal(w.store[9].length, 16);
-  // Reopening the finished letter: both destinations hold the copies, so it stays finished.
+  // Reopening the letter never starts from the finished 100%: both destinations hold posts and both are named.
   const reopened = await w.call('preview', plan);
-  assert.equal(reopened.state, 'mirror_done', JSON.stringify(reopened));
+  assert.equal(reopened.state, 'mirror_ineligible', JSON.stringify(reopened));
+  assert.deepEqual(reopened.issue, { side: 'destination', code: 'destination_not_empty' });
   assert.deepEqual(reopened.occupied, ['destination', 'local']);
-  // Only [NEW] was cleared: the backup still holds the copies.
+  // Only [NEW] was cleared: the backup is named.
   w.store[9].length = 0;
   const partial = await w.call('preview', plan);
-  assert.equal(partial.state, 'mirror_done');
+  assert.equal(partial.state, 'mirror_ineligible');
   assert.deepEqual(partial.occupied, ['destination']);
   assert.equal(w.sends[9].length, 16, 'nothing is sent while a destination is occupied');
   // Both histories cleared: the same plan is offered again and runs to the end without a second record conflict.
@@ -462,4 +463,19 @@ test('a finished letter runs again once both destinations were emptied, and stay
   const files = await readdir(join(w.journal, '..'));
   assert.equal(files.filter(name => /^letter-rebuild-[a-f0-9]{64}-redone-\d+\.jsonl$/.test(name)).length, 1, files.join(','));
   assert.equal((await w.call('status', plan)).state, 'mirror_done');
+});
+
+test('a first preview names every destination that already holds posts', async t => {
+  const w = await world(t, { current: 6, selected: 2, requests: 4 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  w.store[9].push(doc(900, '[Fixture] Leftover.mkv', 9));
+  w.store[18].push(doc(901, '[Fixture] Leftover.mkv', 18, 22222n));
+  const both = await w.call('preview', plan);
+  assert.equal(both.state, 'mirror_ineligible', JSON.stringify(both));
+  assert.deepEqual(both.occupied, ['destination', 'local']);
+  w.store[18].length = 0;
+  assert.deepEqual((await w.call('preview', plan)).occupied, ['local']);
+  w.store[9].length = 0;
+  assert.equal((await w.call('preview', plan)).state, 'mirror_preview');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
 });

@@ -318,6 +318,9 @@ export function mirrorControl(config, now = Date.now) {
     return [...(target ? ['destination'] : []), ...(organized ? ['local'] : [])];
   }
 
+  const occupiedResult = (operation, occupied) => ({ state: operation === 'mirrorpreview' ? 'mirror_ineligible' : 'mirror_changed',
+    issue: { side: occupied[0], code: 'destination_not_empty' }, occupied });
+
   // Keeps the finished record under a dated name: the audit trail stays, and this plan is free to run again.
   async function setFinishedAside() {
     const current = await readStored(journal);
@@ -521,7 +524,7 @@ export function mirrorControl(config, now = Date.now) {
         const plan = await inspect(client);
         cached = { client, plan, at: now() };
         const occupied = await occupiedDestinations(plan, true);
-        if (occupied.length) return { ...result, occupied };
+        if (occupied.length) return occupiedResult(operation, occupied);
         await setFinishedAside();
         previous = null;
         result = status(previous);
@@ -550,7 +553,9 @@ export function mirrorControl(config, now = Date.now) {
       const reused = emptied ?? (operation === 'mirrorapprove' && rebuild?.order ? reusablePlan(client, approvalReuseMs) : undefined);
       const plan = reused ?? await inspect(client);
       if (!reused) cached = { client, plan, at: now() };
-      const occupied = emptied ? [] : await occupiedDestinations(plan);
+      // A letter is always written into empty topics: every destination that still holds posts is named.
+      const occupied = emptied ? [] : await occupiedDestinations(plan, Boolean(rebuild));
+      if (occupied.length && rebuild) return occupiedResult(operation, occupied);
       if (occupied.length) throw new MirrorPreflightError(occupied[0], 'destination_not_empty');
       if (operation === 'mirrorapprove') {
         return plan.evidence === approval.evidence && (approval.authorized || approval.expiresAt > now())
