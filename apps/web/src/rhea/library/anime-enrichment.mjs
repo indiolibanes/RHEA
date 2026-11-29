@@ -35,11 +35,14 @@ function underscoreRelease(normalized) {
 // Release names from the Markdown also write "Title S2 - 03" or "Title - 19 [BD]": read them only for a name
 // the reference confirmed, never for an arbitrary filename.
 function referenceEpisode(name) {
-  const text = name.normalize('NFKC').replace(/\.(?:mkv|mp4|avi|webm)$/iu, '');
+  const text = name.normalize('NFKC').replace(/\.(?:mkv|mp4|avi|webm)$/iu, '').replace(/_/gu, ' ');
   const seasonal = /(?:^|[ ._])S(\d{1,2})[ ._]*[-–][ ._]*(?:E|EP)?(\d{1,4})(?:v\d)?(?=$|[^\p{L}\p{N}])/iu.exec(text);
   if (seasonal) return { season: Number(seasonal[1]), episode: Number(seasonal[2]) };
   const plain = [...text.matchAll(/ [-–] (?:E|EP)?(\d{1,4})(?:v\d)?(?=$|[ ._\[(])/giu)];
-  return plain.length === 1 ? { episode: Number(plain[0][1]) } : {};
+  if (plain.length === 1) return { episode: Number(plain[0][1]) };
+  // "Kono Subarashii Sekai ni Shukufuku wo! 2 01 [1920x1080]": the number right before the technical tags.
+  const tail = /^(?:\[[^\]]*\]\s*)?[^\[\]()]*?\s(?:E|EP)?(\d{1,4})(?:v\d)?(?:\s+(?:END|FINAL))?\s*[\[(]/iu.exec(text);
+  return tail ? { episode: Number(tail[1]) } : {};
 }
 
 // A film or special without an episode number: "Title (1984) [1080p].mkv".
@@ -120,14 +123,16 @@ export function groupTopicDocuments(posts, reference) {
       if (number !== undefined) metadata.episode = Number(number);
     }
     const edition = exact?.edition;
-    const groupKey = title && JSON.stringify([titleKey(title, { foldDiacritics: false }), metadata.season ?? null,
-      ...(edition ? [edition] : [])]);
+    // Every file of one Markdown edition (an "OVA 2" section, a "Movie") is one work, whatever its filename says.
+    const groupKey = title && JSON.stringify([titleKey(edition ? exact.series : title, { foldDiacritics: false }),
+      metadata.season ?? null, ...(edition ? [edition] : [])]);
     if (post.albumId) {
       if (!albumGroups.has(post.albumId)) albumGroups.set(post.albumId, new Set());
       albumGroups.get(post.albumId).add(groupKey);
     }
     if (!groupKey) { unassigned++; continue; }
-    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition, referenceSeries: exact?.series, posts: [] });
+    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
+      referenceSeries: exact?.series, ...(exact?.title && { referenceTitle: exact.title }), posts: [] });
     const group = groups.get(groupKey);
     group.posts.push({ id: post.id, filename, ...(canonical && canonical !== filename && { referenceName: canonical }),
       albumId: post.albumId, sizeBytes: post.sizeBytes,

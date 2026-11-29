@@ -11,7 +11,25 @@ const transientLookup = new Set(['rate_limited', 'provider_refused', 'provider_t
 const tvFormats = new Set(['TV', 'TV_SHORT', 'ONA']);
 const romans = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6 };
 // Letters and digits only: "K-On!!", "K-ON!" and "K On" compare equal; diacritics are folded.
-export const looseTitle = value => titleKey(String(value ?? '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const looseTitle = value => titleKey(String(value ?? '')).replace(/['’`´]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// "Tensaitachi" and "Tensai-tachi", "Kokurasetai꞉" and "Kokurasetai:": letters and digits only, no separators.
+export const compactTitle = value => looseTitle(value).replace(/ /gu, '');
+const editionKind = edition => /\b(?:movies?|films?|filmes?|gekijouban)\b/iu.test(edition) ? 'Movie' :
+  /\bonas?\b/iu.test(edition) ? 'ONA' : /\b(?:specials?|especial|especiais)\b/iu.test(edition) ? 'Special' :
+    /\bspin[ -]?off\b/iu.test(edition) ? '' : 'OVA';
+const editionNumber = edition => Number(/\b(?:ovas?|oads?|specials?|especial|movies?)\s*(\d{1,2})\b/iu.exec(edition ?? '')?.[1]) || undefined;
+
+// What to ask the provider: the title the Markdown gives after an em dash, then the work and its edition
+// ("Kamisama Hajimemashita OVA"), then the work with its season.
+export function metadataQuery(group) {
+  const clean = value => value && value.length >= 2 && value.length <= 120 && !/[\p{Cc}]/u.test(value) ? value : '';
+  if (group.referenceTitle) return clean(group.referenceTitle);
+  if (group.edition) {
+    const kind = editionKind(group.edition);
+    return clean(((group.referenceSeries ?? group.title) + (kind ? ' ' + kind : '')).trim());
+  }
+  return importTitle(group);
+}
 const ordinalSuffix = / (?:(\d{1,2}) ?(?:st|nd|rd|th) season|season (\d{1,2})|s(\d{1,2})|(\d{1,2})|(ii|iii|iv|v|vi))$/u;
 
 function seasonOf(alias, base) {
@@ -24,6 +42,8 @@ function seasonOf(alias, base) {
 }
 
 function episodesFit(group, candidate) {
+  // OVAs, specials and films are often split or numbered after the series; their count proves nothing.
+  if (group.edition) return true;
   const numbers = group.posts.map(post => post.episode).filter(Number.isFinite);
   if (!candidate.episodes || !numbers.length) return true;
   if (Math.max(...numbers) <= candidate.episodes) return true;
@@ -35,7 +55,9 @@ function episodesFit(group, candidate) {
 function formatFits(group, candidate) {
   if (!candidate.format) return true;
   if (group.edition) {
-    if (/\b(?:movies?|films?|filmes?)\b/iu.test(group.edition)) return candidate.format === 'MOVIE';
+    const kind = editionKind(group.edition);
+    if (kind === 'Movie') return candidate.format === 'MOVIE';
+    if (!kind) return true;
     return !tvFormats.has(candidate.format) || candidate.format === 'ONA';
   }
   return group.season ? tvFormats.has(candidate.format) : true;
@@ -45,6 +67,13 @@ function formatFits(group, candidate) {
 // then a punctuation-insensitive title, a season written in any common form, and finally an entry whose title is
 // the work's title followed by a subtitle. A tie at the best level is left for review instead of guessed.
 export function chooseCandidate(group, candidates = []) {
+  // The title written in the Markdown section is the strongest evidence.
+  if (group.referenceTitle) {
+    const wanted = compactTitle(group.referenceTitle);
+    const named = candidates.filter(candidate => candidate && formatFits(group, candidate) &&
+      candidate.titles?.some(alias => typeof alias === 'string' && compactTitle(alias) === wanted));
+    if (named.length === 1) return { ...named[0], match: 'exact' };
+  }
   const exact = matchCatalogCandidate(group, candidates);
   if (exact) return { ...exact, match: 'exact' };
   const base = looseTitle(group.referenceSeries ?? group.title).replace(ordinalSuffix, '').trim() || looseTitle(group.title);
@@ -72,7 +101,7 @@ export function chooseCandidate(group, candidates = []) {
   let top = scored.filter(item => item.score === best && (best > 60 || (season ?? 1) === 1 || group.edition));
   // Same title with subtitles only (e.g. "Kaguya-sama wa Kokurasetai: …" and "…?"): prefer the series format
   // and the earliest release for a first season.
-  if (top.length > 1 && best === 60) {
+  if (top.length > 1 && best === 60 && !group.edition) {
     const tv = top.filter(item => tvFormats.has(item.candidate.format));
     if (tv.length) top = tv;
     const years = top.map(item => item.candidate.year).filter(Number.isInteger);
@@ -80,6 +109,17 @@ export function chooseCandidate(group, candidates = []) {
       const first = Math.min(...years);
       top = top.filter(item => item.candidate.year === first);
     }
+  }
+  // "OVA 2", "Movie 1": the n-th entry of that kind for the work, by release year.
+  const number = group.edition ? editionNumber(group.edition) : undefined;
+  if (top.length > 1 && number && top.every(item => Number.isInteger(item.candidate.year))) {
+    const ordered = [...top].sort((a, b) => a.candidate.year - b.candidate.year || a.candidate.id - b.candidate.id);
+    if (ordered[number - 1]) return { ...ordered[number - 1].candidate, match: 'sequence' };
+  }
+  if (top.length > 1 && group.edition && top.every(item => Number.isInteger(item.candidate.year))) {
+    const first = Math.min(...top.map(item => item.candidate.year));
+    const earliest = top.filter(item => item.candidate.year === first);
+    if (earliest.length === 1) return { ...earliest[0].candidate, match: 'subtitle' };
   }
   if (top.length === 1) return { ...top[0].candidate, match: best >= 85 ? 'title' : 'subtitle' };
   // A later season whose provider title has no number: the n-th series entry of that title, by release year.
@@ -107,7 +147,7 @@ export async function importMetadata(groups, { lookup, sleep, cached, remember, 
   for (const [index, group] of groups.entries()) {
     if (signal?.aborted) break;
     onProgress?.({ index, total: groups.length, group, imported: imported.size });
-    const query = importTitle(group);
+    const query = metadataQuery(group);
     if (!query) {
       unresolved.push({ group, reason: 'title' });
       continue;

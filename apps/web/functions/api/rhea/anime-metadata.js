@@ -75,12 +75,20 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   if (!/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) return json({ state: 'invalid_title' }, 400);
   let title;
   let aniListId;
+  let malId;
   let provider = 'anilist';
   let sessionClientId;
   try {
     const input = await boundedTelegramJson(request, 1024);
     const keys = Object.keys(input ?? {});
     if (keys.length === 1 && validAniListId(input?.aniListId)) aniListId = input.aniListId;
+    // A MyAnimeList id read from a second source (InfoAnime) is fetched directly.
+    else if (validAniListId(input?.malId) && keys.every(key => ['malId', 'malClientId'].includes(key)) &&
+        (!Object.hasOwn(input, 'malClientId') || validMalClientId(input.malClientId))) {
+      malId = input.malId;
+      provider = 'mal';
+      sessionClientId = input.malClientId;
+    }
     else if (typeof input?.title === 'string' && keys.every(key => ['title', 'provider', 'malClientId'].includes(key)) &&
         (!Object.hasOwn(input, 'malClientId') || (input.provider === 'mal' && validMalClientId(input.malClientId))) &&
         (input.provider === undefined || ['anilist', 'mal'].includes(input.provider))) {
@@ -89,7 +97,7 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
       sessionClientId = input.malClientId;
     }
   } catch { /* Reject unreadable or oversized input. */ }
-  if (!aniListId && (!title || title.length < 2 || title.length > 120 || /[\p{Cc}]/u.test(title))) {
+  if (!aniListId && !malId && (!title || title.length < 2 || title.length > 120 || /[\p{Cc}]/u.test(title))) {
     return json({ state: 'invalid_title' }, 400);
   }
   const useMal = provider === 'mal';
@@ -99,8 +107,8 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   if (useMal) {
     const clientId = sessionClientId ?? env?.RHEA_MAL_CLIENT_ID?.trim();
     if (!clientId) return json({ state: 'provider_unconfigured' }, 503);
-    const url = new URL('https://api.myanimelist.net/v2/anime');
-    url.search = new URLSearchParams({ q: title, limit: '6', nsfw: 'false',
+    const url = new URL('https://api.myanimelist.net/v2/anime' + (malId ? '/' + malId : ''));
+    url.search = new URLSearchParams({ ...(malId ? {} : { q: title, limit: '6' }), nsfw: 'false',
       fields: 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis' });
     endpoint = url.href;
     options = { headers: { 'X-MAL-Client-ID': clientId, Accept: 'application/json' } };
@@ -132,7 +140,7 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
     }
     if (response.status >= 300 && response.status < 400) return failed('redirect', 'provider_unavailable', 503, { status: response.status });
     if (response.status >= 500) return failed('upstream_status', 'provider_unavailable', 503, { status: response.status });
-    if (aniListId && response.status === 404) return json({ state: 'candidates', candidates: [] });
+    if ((aniListId || malId) && response.status === 404) return json({ state: 'candidates', candidates: [] });
     if (!response.ok) return failed('upstream_status', 'provider_error', 502, { status: response.status });
     if (!/^application\/json(?:[; ]|$)/i.test(response.headers.get('Content-Type') ?? '')) {
       return failed('content_type', 'provider_error', 502, { status: response.status });
@@ -142,7 +150,7 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
       return json({ state: 'candidates', candidates: [] });
     }
     if (aniListId && payload?.data?.Media && payload.data.Media.id !== aniListId) return failed('shape', 'provider_error', 502);
-    const entries = useMal ? payload?.data : aniListId ?
+    const entries = malId ? (payload?.id === malId ? [{ node: payload }] : undefined) : useMal ? payload?.data : aniListId ?
       (Object.hasOwn(payload?.data ?? {}, 'Media') ? [payload.data.Media].filter(entry => !entry?.isAdult) : undefined) :
       payload?.data?.Page?.media;
     if (payload?.errors?.length) return failed('graphql_errors', 'provider_error', 502, { status: response.status });

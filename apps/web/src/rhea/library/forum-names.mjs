@@ -8,7 +8,18 @@ const knownFansub = /^(Infinite[ ._]+Fansub)[ ._-]+(?=\S)/iu;
 const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*\[[^\[\]]+\]$/u;
 const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
-const collectionHeading = /^(?:animes?|(?:(?:letter|letra)\s+)?[a-z])$/iu;
+const collectionHeading = /^(?:animes?|missing|(?:(?:letter|letra)\s+)?[a-z])$/iu;
+const editionWords = /\b(?:movies?|films?|filmes?|ovas?|oads?|onas?|specials?|especial|especiais|extras?|spin[ -]?off|gekijouban)\b/iu;
+
+// "2nd Season — Kaguya-sama wa Kokurasetai?: …", "OVA 1: Kako-hen", "Biyori (Especial)", "Movie": the season,
+// the edition and the provider title written after an em dash.
+function sectionOf(title) {
+  const ordinal = seasonHeading.exec(title);
+  const alternate = /\s[—–]\s(.+)$/u.exec(title)?.[1]?.trim();
+  return { section: title, season: ordinal ? Number(ordinal[1] ?? ordinal[2]) : undefined,
+    edition: editionWords.test(title.replace(/\s[—–]\s.+$/u, '')) ? title.replace(/\s[—–]\s.+$/u, '').trim() : undefined,
+    alternate: alternate && alternate.length <= 160 ? alternate : undefined };
+}
 
 // Telegram filenames can contain percent escapes and flatten brackets, spaces and punctuation into underscores
 // or drop them ("[WF] Kusuriya no Hitorigoto - 19 [BD Ma10p]" → "WF_Kusuriya_no_Hitorigoto_19_BD_Ma10p").
@@ -18,6 +29,10 @@ function transportKey(value) {
   return keyFor(value.normalize('NFKC')).replace(/^#(?=[^_\s]+[_\s])/u, '').toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
+// Telegram may also glue neighbouring words when it drops a bracket ("FLAC][8908" → "FLAC8908"). The compact
+// key keeps letters and digits only, with no separators at all.
+const compactKey = value => transportKey(value.replace(/['’`´]/gu, '')).replace(/ /gu, '');
+
 // A filename shortened by a client keeps its beginning: accept it when it is the start of exactly one reference
 // name, covers most of it and still includes the episode number.
 const shortenedMatch = (key, keys) => {
@@ -28,9 +43,38 @@ const shortenedMatch = (key, keys) => {
 };
 
 
-// Only prefixes present in the reference or known release names are stripped from unbracketed text.
+// Fansub names learned outside the Markdown (InfoAnime's list of Brazilian groups), compared without separators.
+const registeredFansubs = new Set();
+export function registerFansubs(names) {
+  for (const name of names ?? []) {
+    const key = typeof name === 'string' ? name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') : '';
+    if (key.length >= 2 && key.length <= 64) registeredFansubs.add(key);
+  }
+}
+
+// A release name always starts with the fansub. When Telegram removed the brackets, a leading word that names a
+// group ("ottofansub", "BakeSubs", "Câncer-sub") or a registered group of one to three words is the fansub.
+const subWord = /^([\p{L}\p{N}!&.'+-]*?(?:fan[ _.-]?subs?|subs?|scans?|raws?))[ ._-]+(?=[\p{L}\p{N}])/iu;
+function stripUnknownFansub(value) {
+  // A bracketed tag is already read as the fansub by the filename parsers.
+  if (/^\[[^\[\]]+\]/u.test(value)) return value;
+  const named = subWord.exec(value);
+  if (named) return value.slice(named[0].length);
+  if (!registeredFansubs.size) return value;
+  const words = [...value.matchAll(/[^ ._-]+[ ._-]*/gu)].slice(0, 3);
+  let consumed = '';
+  let best = 0;
+  for (const word of words) {
+    consumed += word[0];
+    if (registeredFansubs.has(consumed.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))) best = consumed.length;
+  }
+  return best && best < value.length ? value.slice(best) : value;
+}
+
+// Prefixes present in the reference or known release names are stripped first; then the generic rule above.
 export function stripFansubPrefix(filename, reference) {
-  return reference?.stripPrefix(filename) ?? filename.replace(knownFansub, '');
+  const known = reference?.stripPrefix(filename) ?? filename.replace(knownFansub, '');
+  return known !== filename ? known : stripUnknownFansub(filename);
 }
 
 export function filenameReference(markdown) {
@@ -38,40 +82,59 @@ export function filenameReference(markdown) {
   const byRelease = new Map();
   const byTag = new Map();
   const byTransport = new Map();
+  const byCompact = new Map();
   const prefixes = new Set();
   let parent = '';
   let series = '';
   let section = '';
   let season;
   let edition;
+  let alternate;
+  let seriesLevel = 0;
   let count = 0;
   for (const line of markdown.split(/\r?\n/)) {
     const heading = /^(#{1,6})[ \t]+(.+?)\s*$/.exec(line);
     if (heading) {
-      const [, marks, title] = heading;
-      if (marks.length === 1) parent = series = section = '';
+      const level = heading[1].length;
+      const title = heading[2];
       const ordinal = seasonHeading.exec(title);
-      const seasonSection = marks.length === 2 && parent && ordinal;
-      if (marks.length === 2 && !seasonSection) {
+      if (level === 1) {
+        parent = series = section = '';
+        seriesLevel = 0;
+        season = edition = alternate = undefined;
+      } else if (level === 2 && parent && ordinal) {
+        // "## Work" followed by "## 2nd Season": the season belongs to the last work.
+        series = parent;
+        ({ section, season, edition, alternate } = sectionOf(title));
+      } else if (level === 2) {
         parent = collectionHeading.test(title) ? '' : title;
         series = parent;
+        seriesLevel = parent ? 2 : 0;
         section = '';
+        season = edition = alternate = undefined;
+      } else if (level === 3 && !parent) {
+        // "## Animes" / "### Work" / "#### 2nd Season" / "##### Fansub": the work is the level-3 heading.
+        series = title;
+        seriesLevel = 3;
+        section = '';
+        season = edition = alternate = undefined;
+      } else if (series && level === seriesLevel + 1) {
+        ({ section, season, edition, alternate } = sectionOf(title));
+      } else if (series && level > seriesLevel + 1) {
+        // A fansub or a part inside a season keeps the season; its own season or edition word refines it.
+        const inner = sectionOf(title);
+        if (inner.season !== undefined) season = inner.season;
+        if (inner.edition) edition = inner.edition;
+        if (inner.alternate) alternate = inner.alternate;
       }
-      if (marks.length <= 3) season = edition = undefined;
-      if (marks.length === 3 || seasonSection) {
-        series = parent || title;
-        section = parent ? title : '';
-        if (section && ordinal) season = Number(ordinal[1] ?? ordinal[2]);
-        if (/\b(?:movies?|films?|filmes?|oas|ovas?|onas?|specials?|especiais?|extras?)\b/iu.test(section)) edition = section;
-      }
-      if (marks.length >= 4) section = title;
       continue;
     }
     const bare = line.trim();
     const name = /^\s*(?:[-*]\s+)?`([^`]+)`\s*$/.exec(line)?.[1] ??
       (series && (fileLine.test(bare) || extension.test(bare)) && !/\]\(|https?:\/\//iu.test(bare) ? bare : undefined);
     if (!name || name.length > 512 || /[\x00-\x1f]/.test(name)) continue;
-    const entry = { name, series, section, ...(season !== undefined && { season }), ...(edition && { edition }) };
+    const entry = { name, series, section, ...(season !== undefined && { season }), ...(edition && { edition }),
+      ...(alternate && { title: alternate }) };
     count++;
     const key = keyFor(name);
     const identity = JSON.stringify([name, series, section]);
@@ -80,6 +143,9 @@ export function filenameReference(markdown) {
     const transported = transportKey(name);
     if (!byTransport.has(transported)) byTransport.set(transported, new Map());
     byTransport.get(transported).set(identity, entry);
+    const compact = compactKey(name);
+    if (!byCompact.has(compact)) byCompact.set(compact, new Map());
+    byCompact.get(compact).set(identity, entry);
     const prefix = bracketedPrefix.exec(key);
     if (prefix && /\p{L}/u.test(prefix[1]) && prefix[1].length <= 64) {
       const tag = prefixKey(prefix[1]);
@@ -106,7 +172,7 @@ export function filenameReference(markdown) {
       const exact = byName.get(key) ?? (prefix && byRelease.get(prefixKey(prefix[1]) + '\0' + key.slice(prefix[0].length)));
       if (exact?.size === 1) return { ...exact.values().next().value, reason: 'exact' };
       if (exact?.size > 1) return { reason: 'ambiguous' };
-      const transported = byTransport.get(transportKey(filename));
+      const transported = byTransport.get(transportKey(filename)) ?? byCompact.get(compactKey(filename));
       if (transported?.size === 1) return { ...transported.values().next().value, reason: 'exact' };
       if (transported?.size > 1) return { reason: 'ambiguous' };
       const shortened = shortenedMatch(transportKey(filename), [...byTransport.keys()]);
