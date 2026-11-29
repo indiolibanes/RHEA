@@ -427,3 +427,39 @@ test('a durable archive request is honoured after restart, including for a damag
   assert.deepEqual(w.sends, { 9: [], 18: [] });
   assert.equal(await readFile(join(w.journal, '..', 'letter-rebuild-cancelled-' + activity.job + '.jsonl'), 'utf8'), original);
 });
+
+test('a finished letter runs again once both destinations were emptied, and stays finished while one still holds posts', async t => {
+  const w = await world(t, { current: 12, selected: 4, requests: 8 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const finish = async () => {
+    const preview = await w.call('preview', plan);
+    assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview));
+    assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).state, 'mirror_progress');
+    let result;
+    for (let step = 0; step < 50 && result?.state !== 'mirror_done'; step++) result = await w.call('next', plan);
+    assert.equal(result.state, 'mirror_done', JSON.stringify(result));
+  };
+  await finish();
+  assert.equal(w.store[9].length, 16);
+  // Reopening the finished letter: both destinations hold the copies, so it stays finished.
+  const reopened = await w.call('preview', plan);
+  assert.equal(reopened.state, 'mirror_done', JSON.stringify(reopened));
+  assert.deepEqual(reopened.occupied, ['destination', 'local']);
+  // Only [NEW] was cleared: the backup still holds the copies.
+  w.store[9].length = 0;
+  const partial = await w.call('preview', plan);
+  assert.equal(partial.state, 'mirror_done');
+  assert.deepEqual(partial.occupied, ['destination']);
+  assert.equal(w.sends[9].length, 16, 'nothing is sent while a destination is occupied');
+  // Both histories cleared: the same plan is offered again and runs to the end without a second record conflict.
+  w.store[18].length = 0;
+  await finish();
+  assert.equal(w.store[9].length, 16);
+  assert.equal(w.store[18].length, 16);
+  assert.deepEqual(w.sends[9].slice(16), w.sends[9].slice(0, 16));
+  // The first finished record is kept under a dated name for the audit trail.
+  const { readdir } = await import('node:fs/promises');
+  const files = await readdir(join(w.journal, '..'));
+  assert.equal(files.filter(name => /^letter-rebuild-[a-f0-9]{64}-redone-\d+\.jsonl$/.test(name)).length, 1, files.join(','));
+  assert.equal((await w.call('status', plan)).state, 'mirror_done');
+});
