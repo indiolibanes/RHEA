@@ -4,6 +4,7 @@ import { computeCheck } from 'teleproto/Password';
 import { StringSession } from 'teleproto/sessions';
 import { readInventory } from './inventory.mjs';
 import { forumReader } from './forum.mjs';
+import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
 
 function stagePost(post) {
@@ -31,7 +32,7 @@ async function stageHistory(history, limit) {
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED',
   'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN', 'USER_BANNED_IN_CHANNEL']);
 const sessionErrors = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED']);
-const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages']);
+const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages', 'messages.EditMessage']);
 
 // With keepAliveMs, one authorized connection serves consecutive operations instead of reconnecting for each
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
@@ -169,6 +170,13 @@ export function telegramClient(config, makeClient = (session, options) =>
             const result = await read(operation, input);
             if (backup && result.state === 'forum_topics') result.forum.scope = 'backup';
             return result;
+          },
+          async catalogCaptions(input) {
+            if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {
+              return { state: 'not_allowed' };
+            }
+            const channel = await privateChat(config.forum);
+            return editCatalogCaptions(channel, channel && peerFor(channel), input, invoke);
           },
           async mirror() {
             if (!config.mirror || !await isOwner()) return null;

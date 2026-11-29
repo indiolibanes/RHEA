@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Api } from 'teleproto';
+import { editCatalogCaptions } from './catalog-captions.mjs';
+import { inputFor, mtprotoResult } from '../src/rhea/library/mtproto-contract.mjs';
+
+const chat = { id: 100n, accessHash: 25n, creator: true, megagroup: true, forum: true };
+const peer = new Api.InputPeerChannel({ channelId: chat.id, accessHash: chat.accessHash });
+const filename = 'file_19.mkv';
+const name = '[Group] Example - 19 [BD]';
+const caption = 'Texto original';
+const input = { channelId: '100', topicId: 5, confirm: true, posts: [{ id: 10, filename, name, caption }] };
+
+test('edits only caption text, preserves entities and media ID, and recognizes a verified retry', async () => {
+  const document = { id: 99n, attributes: [{ className: 'DocumentAttributeFilename', fileName: filename }] };
+  const message = { id: 10, className: 'Message', peerId: peer, replyTo: { replyToTopId: 5 },
+    media: { document }, message: caption, entities: [new Api.MessageEntityBold({ offset: 0, length: 5 })] };
+  let writes = 0;
+  const transport = async query => {
+    if (query instanceof Api.channels.GetMessages) return { messages: [message] };
+    assert.ok(query instanceof Api.messages.EditMessage);
+    assert.equal(query.media, undefined);
+    assert.equal(query.message, name + '\n' + caption);
+    assert.equal(query.entities[0].offset, name.length + 1);
+    message.message = query.message;
+    writes++;
+  };
+
+  assert.deepEqual(await editCatalogCaptions(chat, peer, input, transport),
+    { state: 'catalog_captions', results: [{ id: 10, outcome: 'updated' }] });
+  assert.deepEqual(await editCatalogCaptions(chat, peer, input, transport),
+    { state: 'catalog_captions', results: [{ id: 10, outcome: 'current' }] });
+  assert.equal(writes, 1);
+  assert.equal(message.media.document.id, 99n);
+});
+
+test('leaves stale captions and posts from another topic untouched', async () => {
+  const message = { id: 10, className: 'Message', peerId: peer, replyTo: { replyToTopId: 9 },
+    message: 'Alterada fora da RHEA', media: { document: { attributes: [{ className: 'DocumentAttributeFilename', fileName: filename }] } } };
+  const transport = async query => {
+    assert.ok(query instanceof Api.channels.GetMessages);
+    return { messages: [message] };
+  };
+  for (const topicId of [5, 9]) {
+    const result = await editCatalogCaptions(chat, peer, { ...input, topicId }, transport);
+    assert.equal(result.results[0].outcome, 'changed');
+  }
+  assert.equal(inputFor('catalogcaptions', { ...input, confirm: false }), null);
+  assert.equal(mtprotoResult('catalog_captions', { results: [{ id: 10, outcome: 'updated' }] }, 'forumpage').status, 503);
+});

@@ -17,6 +17,7 @@ const text = value => typeof value === 'string' ? value.trim().slice(0, 160) : '
 const number = value => Number.isSafeInteger(value) && value > 0 ? value : undefined;
 const formats = new Set(['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC']);
 const names = values => Array.isArray(values) ? [...new Set(values.map(text).filter(Boolean))].slice(0, 12) : [];
+const date = value => typeof value === 'string' && /^\d{4}(?:-\d{2}){0,2}$/.test(value) ? value : undefined;
 const malFormats = { tv: 'TV', movie: 'MOVIE', special: 'SPECIAL', ova: 'OVA', ona: 'ONA', music: 'MUSIC',
   tv_special: 'SPECIAL' };
 
@@ -40,6 +41,12 @@ function malCandidate(entry) {
   const titles = [node?.title, node?.alternative_titles?.en, node?.alternative_titles?.ja, ...synonyms].map(text).filter(Boolean);
   if (!id || !titles.length) return null;
   const cover = node.main_picture?.large ?? node.main_picture?.medium;
+  const startDate = date(node.start_date);
+  const endDate = date(node.end_date);
+  const score = typeof node.mean === 'number' && node.mean > 0 && node.mean <= 10 ? node.mean : undefined;
+  const details = { startDate, endDate, score, status: text(node.status) || undefined,
+    source: text(node.source) || undefined, rating: text(node.rating) || undefined };
+  const synopsis = typeof node.synopsis === 'string' ? node.synopsis.trim().slice(0, 1600) : '';
   return { id, titles: [...new Set(titles)], url: 'https://myanimelist.net/anime/' + id, provider: 'mal',
     cover: typeof cover === 'string' && cover.length <= 512 &&
       /^https:\/\/cdn\.myanimelist\.net\/images\/anime\/[\w/.-]+\.(?:png|jpe?g|webp)$/i.test(cover) ? cover : undefined,
@@ -48,7 +55,8 @@ function malCandidate(entry) {
       number(Number(node.start_date.slice(0, 4))) : undefined,
     episodes: number(node.num_episodes), duration: number(Math.round(node.average_episode_duration / 60)),
     genres: names(Array.isArray(node.genres) ? node.genres.map(item => item?.name) : []),
-    studios: names(Array.isArray(node.studios) ? node.studios.map(item => item?.name) : []) };
+    studios: names(Array.isArray(node.studios) ? node.studios.map(item => item?.name) : []),
+    ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)), ...(synopsis && { synopsis }) };
 }
 
 function json(body, status = 200) {
@@ -93,7 +101,7 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
     if (!clientId) return json({ state: 'provider_unconfigured' }, 503);
     const url = new URL('https://api.myanimelist.net/v2/anime');
     url.search = new URLSearchParams({ q: title, limit: '6', nsfw: 'false',
-      fields: 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture' });
+      fields: 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis' });
     endpoint = url.href;
     options = { headers: { 'X-MAL-Client-ID': clientId, Accept: 'application/json' } };
   }
@@ -117,7 +125,8 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
       return json({ state: 'rate_limited',
         ...(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 3600 ? { retryAfter } : {}) }, 429);
     }
-    if (response.status === 403 || (useMal && response.status === 401)) {
+    if (useMal && response.status === 401) return failed('credential', 'credential_refused', 503, { status: 401 });
+    if (response.status === 403) {
       return failed('refused', 'provider_refused', 503,
         { status: response.status, html: /text\/html/i.test(response.headers.get('Content-Type') ?? '') });
     }

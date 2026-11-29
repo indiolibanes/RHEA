@@ -73,6 +73,16 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <button class="editorial-action" id="forum-more-posts" type="button" hidden>Ler página anterior do tópico</button>
     </div>
     <p id="forum-reference-status" role="status"></p>
+    <section id="catalog-import" aria-labelledby="catalog-import-title" hidden>
+      <h3 class="library-section-title" id="catalog-import-title">Importar metadados do tópico</h3>
+      <div class="library-actions">
+        <button class="editorial-action rhea-primary" id="catalog-import-start" type="button">Importar metadados</button>
+        <button class="editorial-action" id="catalog-import-apply" type="button" hidden>Aplicar nomes às legendas do Telegram</button>
+        <button class="editorial-action" id="catalog-import-stop" type="button" hidden>Cancelar importação</button>
+      </div>
+      <p id="catalog-import-status" role="status"></p>
+      <details id="catalog-import-review" hidden><summary>Obras para conferir</summary><ul></ul></details>
+    </section>
     <p id="forum-size-total" hidden></p>
     <details id="forum-size-by-season" hidden>
       <summary>Tamanho por obra e seção</summary>
@@ -195,4 +205,5 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
   import './forum-panel.mjs';
   import './mirror-panel.mjs';
   import './anime-metadata-panel.mjs';
+  import './catalog-import-panel.mjs';
 </script>

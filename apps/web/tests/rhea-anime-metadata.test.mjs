@@ -41,13 +41,15 @@ test('uses the configured MyAnimeList client ID only at the official API and map
     assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), 'fixture-client-id');
     assert.equal(init.body, undefined);
     return Response.json({ data: [null, { node: { id: 75, title: 'Synthetic T', media_type: 'tv', start_date: '2017-04-07',
-      num_episodes: 12, average_episode_duration: 1500, studios: [{ name: 'Fixture Studio' }],
+      end_date: '2017-06-23', status: 'finished_airing', mean: 8.2, source: 'original', rating: 'pg_13',
+      synopsis: 'A fixture story.', num_episodes: 12, average_episode_duration: 1500, studios: [{ name: 'Fixture Studio' }],
       genres: [{ name: 'Romance' }], main_picture: { large: 'https://cdn.myanimelist.net/images/anime/9/3.jpg' } } }] });
   }, { env: { RHEA_MAL_CLIENT_ID: 'fixture-client-id' } });
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { state: 'candidates', candidates: [{
     id: 75, provider: 'mal', titles: ['Synthetic T'], format: 'TV', year: 2017, episodes: 12, duration: 25,
-    studios: ['Fixture Studio'], genres: ['Romance'], url: 'https://myanimelist.net/anime/75',
+    startDate: '2017-04-07', endDate: '2017-06-23', status: 'finished_airing', score: 8.2, source: 'original',
+    rating: 'pg_13', synopsis: 'A fixture story.', studios: ['Fixture Studio'], genres: ['Romance'], url: 'https://myanimelist.net/anime/75',
     cover: 'https://cdn.myanimelist.net/images/anime/9/3.jpg',
   }] });
 });

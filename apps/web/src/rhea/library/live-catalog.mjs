@@ -1,5 +1,5 @@
 import { parseEpisodeLabel, privateMessageLink, titleKey } from './catalog.mjs';
-import { groupTopicDocuments } from './anime-enrichment.mjs';
+import { catalogWorks } from './catalog-import.mjs';
 import { forumId } from './forum-contract.mjs';
 
 function extraKind(filename) {
@@ -44,9 +44,9 @@ export function catalogSnapshot(inventory) {
     series: [...series.values()], messages, correctionIds: messages.map(post => post.id) };
 }
 
-export function forumCatalogSnapshot({ title, topicId, channelId, posts, complete, reference }) {
+export function forumCatalogSnapshot({ title, topicId, channelId, posts, complete, reference, metadata }) {
   if (!forumId(topicId)) throw new TypeError('Invalid topic ID.');
-  const { groups, sections } = groupTopicDocuments(posts, reference);
+  const { groups, sections } = catalogWorks(posts, reference);
   const entries = new Map();
   const assignments = new Map();
   function seriesFor(title) {
@@ -57,11 +57,22 @@ export function forumCatalogSnapshot({ title, topicId, channelId, posts, complet
   for (const section of sections) assignments.set(section.id, { seriesId: seriesFor(section.title), kind: 'extra' });
   for (const group of groups) {
     const seriesId = seriesFor(group.title);
-    for (const { id, season, episode, part } of group.posts) assignments.set(id, { seriesId, season, episode, part });
+    const imported = metadata?.get(group.key);
+    const entry = entries.get(titleKey(group.title, { foldDiacritics: false }));
+    if (imported) {
+      (entry.metadata ??= []).push({ season: group.season, edition: group.edition, candidate: imported });
+      entry.aliases = [...new Set([...(entry.aliases ?? []).map(alias => alias.title), ...imported.titles])]
+        .filter(title => title !== group.title).map(title => ({ title }));
+    }
+    for (const { id, season, episode, part, referenceName } of group.posts) {
+      assignments.set(id, { seriesId, season, episode, part, referenceName });
+    }
   }
-  const messages = posts.map(post => ({ ...post,
-    ...(post.kind === 'document' && { kind: extraKind(post.filename) }), ...assignments.get(post.id),
-    link: topicId === 1 ? privateMessageLink(channelId, post.id) : privateMessageLink(channelId, topicId) + '/' + post.id }));
+  const messages = posts.map(post => {
+    const assignment = assignments.get(post.id);
+    return { ...post, ...(post.kind === 'document' && { kind: extraKind(assignment?.referenceName ?? post.filename) }),
+      ...assignment, link: topicId === 1 ? privateMessageLink(channelId, post.id) : privateMessageLink(channelId, topicId) + '/' + post.id };
+  });
   return { sourceId: 'forum-topic', channelId, title, complete, series: [...entries.values()],
     messages, correctionIds: messages.map(post => post.id) };
 }

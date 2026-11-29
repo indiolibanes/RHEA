@@ -1,5 +1,7 @@
 import { buildCatalog, duplicateCandidates, editionTypes, findSeries, letterFor } from './catalog.mjs';
 import { forumEnrichmentSnapshot } from './forum-panel.mjs';
+import { animeFormats, animeProviders } from './anime-lookup.mjs';
+import { catalogMetadataLink } from './catalog-import.mjs';
 import { forumCatalogSnapshot } from './live-catalog.mjs';
 
 const library = document.querySelector('[data-rhea-telegram-library]');
@@ -41,6 +43,41 @@ function correctionButton(id) {
   return button;
 }
 
+const airingLabels = { finished_airing: 'Exibição encerrada', currently_airing: 'Em exibição', not_yet_aired: 'Ainda não estreou' };
+const sourceLabels = { manga: 'Mangá', light_novel: 'Light novel', web_manga: 'Mangá digital', novel: 'Romance',
+  original: 'Original', visual_novel: 'Visual novel', game: 'Jogo', book: 'Livro' };
+
+function metadataCard({ season, edition, candidate }) {
+  const card = element('div');
+  const source = catalogMetadataLink(candidate);
+  if (!source) return card;
+  const summary = [edition || (season && 'Temporada ' + season), animeFormats[candidate.format], candidate.year,
+    candidate.episodes && candidate.episodes + ' episódios', candidate.duration && candidate.duration + ' min por episódio',
+    candidate.score && 'Nota ' + candidate.score + '/10'].filter(Boolean);
+  if (summary.length) card.append(element('p', summary.join(' · ')));
+  if (candidate.studios?.length) card.append(element('p', 'Estúdios · ' + candidate.studios.join(', ')));
+  if (candidate.genres?.length) card.append(element('p', 'Gêneros · ' + candidate.genres.join(', ')));
+  const dates = [candidate.startDate, candidate.endDate].filter(Boolean).join(' a ');
+  const details = [dates, airingLabels[candidate.status],
+    candidate.source && 'Origem · ' + (sourceLabels[candidate.source] ?? candidate.source.replaceAll('_', ' ')),
+    candidate.rating && 'Classificação MAL · ' + candidate.rating.toUpperCase().replaceAll('_', '-')].filter(Boolean);
+  if (details.length) card.append(element('p', details.join(' · ')));
+  if (candidate.synopsis) {
+    const synopsis = element('details');
+    synopsis.append(element('summary', 'Sinopse'), element('p', candidate.synopsis));
+    card.append(synopsis);
+  }
+  const link = element('a', 'Ver ficha no ' + animeProviders[candidate.provider ?? 'anilist']);
+  Object.assign(link, { href: source, target: '_blank', rel: 'noopener noreferrer' });
+  card.append(link);
+  if (/^https:\/\/(?:cdn\.myanimelist\.net\/images\/anime\/|s4\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/large\/)[\w/.-]+\.(?:png|jpe?g|webp)$/i.test(candidate.cover ?? '')) {
+    const cover = element('a', 'Abrir capa');
+    Object.assign(cover, { href: candidate.cover, target: '_blank', rel: 'noopener noreferrer' });
+    card.append(' · ', cover);
+  }
+  return card;
+}
+
 function renderCatalog() {
   const entries = findSeries(catalog, get('library-query').value)
     .filter(entry => !selected || letterFor(entry.key) === selected);
@@ -51,6 +88,7 @@ function renderCatalog() {
     heading.append(element('strong', entry.title), element('span', count.format(rows.length) + ' posts'));
     details.append(heading);
     if (entry.aliases?.length) details.append(element('p', entry.aliases.map(alias => alias.title).join(' · ')));
+    for (const metadata of entry.metadata ?? []) details.append(metadataCard(metadata));
     const seasons = new Map();
     for (const row of rows) {
       const label = row.season == null ? 'Sem temporada definida' : 'Temporada ' + row.season;
@@ -60,7 +98,8 @@ function renderCatalog() {
       item.append(element('strong', row.label || episodeLabel(row)),
         element('span', 'Post #' + row.id + (row.albumId ? ' · Álbum' : '')),
         element('span', 'Legenda · ' + (row.caption || '—')),
-        element('span', 'Arquivo · ' + (row.filename || '—')));
+        element('span', 'Arquivo · ' + (row.referenceName || row.filename || '—')));
+      if (row.referenceName) item.append(element('small', 'Nome do anexo no Telegram · ' + row.filename));
       if (row.link) {
         const link = element('a', 'Abrir no Telegram');
         link.href = row.link;
@@ -255,9 +294,11 @@ get('correction-reset').addEventListener('click', () => {
   get('correction-feedback').textContent = 'Correção removida do catálogo.';
 });
 selected = /^[A-Z]$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '';
-library.addEventListener('rhea:forum-inventory-change', () => {
+function refreshForumCatalog() {
   const forum = forumEnrichmentSnapshot();
   if (forum?.channelId) setCatalogSnapshot(forumCatalogSnapshot(forum));
   else if (snapshot?.sourceId === 'forum-topic') setCatalogSnapshot();
-});
+}
+library.addEventListener('rhea:forum-inventory-change', refreshForumCatalog);
+library.addEventListener('rhea:catalog-metadata-change', refreshForumCatalog);
 setCatalogSnapshot();

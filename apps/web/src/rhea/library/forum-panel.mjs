@@ -1,4 +1,4 @@
-import { filenameReference, forumDocumentTotals } from './forum-names.mjs';
+import { canonicalReleaseName, filenameReference, forumDocumentTotals } from './forum-names.mjs';
 import { formatSize } from './sizes.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
 
@@ -43,8 +43,26 @@ export function forumEnrichmentSnapshot() {
   const selected = current();
   if (!selected) return undefined;
   const topic = topics.get(Number(topicSelect.value));
-  return { title: topic?.title ?? 'Tópico carregado', topicId: topic?.id, channelId, posts: [...selected.posts.values()],
+  return { metadata: selected.metadata, title: topic?.title ?? 'Tópico carregado', topicId: topic?.id, channelId, posts: [...selected.posts.values()],
     topics: [...topics.values()], topicsCursor: cursor, complete: selected.next === null, reference };
+}
+
+export function setTopicMetadata(metadata) {
+  const selected = current();
+  if (!selected) return;
+  selected.metadata = metadata;
+  root.dispatchEvent(new Event('rhea:catalog-metadata-change'));
+}
+
+export function setForumCaptions(updates) {
+  const selected = current();
+  if (!selected) return;
+  for (const { id, caption } of updates) {
+    const post = selected.posts.get(id);
+    if (post) post.caption = caption;
+  }
+  render();
+  root.dispatchEvent(new Event('rhea:catalog-metadata-change'));
 }
 
 function notifyInventoryChanged() {
@@ -181,9 +199,11 @@ function postLine(post, referenceMatch, topicId) {
   link.rel = 'noopener noreferrer';
   line.append(title);
   if (post.caption) line.append(element('p', post.caption));
-  if (post.filename) line.append(element('p', 'No Telegram · ' + post.filename));
+  const canonical = post.filename && canonicalReleaseName(post.filename, referenceMatch);
+  if (canonical) line.append(element('p', canonical));
+  if (post.filename && canonical !== post.filename) line.append(element('p', 'No Telegram · ' + post.filename));
   if (referenceMatch?.name) {
-    line.append(element('p', 'Nome de referência · ' + referenceMatch.name));
+    if (!canonical) line.append(element('p', 'Nome de referência · ' + referenceMatch.name));
     const section = [referenceMatch.series, referenceMatch.section].filter(Boolean).join(' · ');
     if (section) line.append(element('small', section));
     if (referenceMatch.reason === 'tag') line.append(element('small', 'Sugestão pela etiqueta hexadecimal. Confira o episódio.'));

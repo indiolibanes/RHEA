@@ -14,6 +14,10 @@
 !src/rhea/library/catalog.mjs
 !src/rhea/library/live-catalog.mjs
 !src/rhea/library/mtproto-contract.mjs
+!src/rhea/library/catalog-caption-contract.mjs
+!src/rhea/library/catalog-import.mjs
+!src/rhea/library/anime-lookup.mjs
+!src/rhea/library/catalog-caption-contract.mjs
 !src/rhea/library/planner.mjs
 !src/rhea/library/telegram-contract.mjs
 !telegram-mtproto/forum.mjs
