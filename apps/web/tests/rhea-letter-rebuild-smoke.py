@@ -1,4 +1,4 @@
-"""Browser smoke test for the automatic letter rebuild (letter K: 206 + 23 + 14 = 243 publications).
+"""Browser smoke test for the automatic letter rebuild, including MyAnimeList covers and file captions.
 
 The real markup and panel modules are served from a temporary directory, with every API answer mocked by
 synthetic data and the page clock controlled by Playwright. It proves that a Telegram wait counts down by
@@ -165,6 +165,7 @@ def respond(route):
             title = data.get('title')
             route.fulfill(json={'state': 'candidates', 'candidates': [{'id': 9000 + len(lookups), 'provider': provider,
                 'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26,
+                'cover': 'https://cdn.myanimelist.net/images/anime/1/1234.jpg',
                 **({'studios': [], 'genres': []} if state.get('lookup_sparse') else {'studios': ['Fixture Studio'], 'genres': ['Drama']})}]})
             return
         answer = state['lookup'].get(key) or state['lookup'].get(provider)
@@ -196,9 +197,7 @@ def respond(route):
     elif operation == 'rebuildqueue' and state.get('live_activity'):
         route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
     elif operation == 'catalogcaptions':
-        assert data['confirm'] is True and 1 <= len(data['posts']) <= 5
-        state.setdefault('captioned', []).extend(data['posts'])
-        route.fulfill(json={'state': 'catalog_captions', 'results': [{'id': post['id'], 'outcome': 'updated'} for post in data['posts']]})
+        raise AssertionError('Reconstruction must preserve the original Telegram captions')
     elif operation == 'forumtopics':
         if data.get('scope') == 'backup':
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '11111', 'scope': 'backup', 'topics': [
@@ -214,6 +213,8 @@ def respond(route):
     elif operation == 'rebuildpreview':
         current = data['currentTopicId']
         order = data['order']
+        inserts = {post['id']: 2_147_483_647 - i for i, post in
+                   enumerate(item for item in data.get('publications', []) if item['kind'] == 'insert')}
         assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
         if state.get('preview_login'):
             route.fulfill(status=302, headers={'Location': '/login'})
@@ -231,13 +232,15 @@ def respond(route):
                 'issue': {'side': 'journal', 'code': 'rebuild_pending'}})
             return
         state['verified_order'] = order
+        state['publications'] = data.get('publications', [])
+        state['destination_order'] = [item for id in order for item in ([inserts[id], id] if id in inserts else [id])]
         targets = {'localDestination': 'Tópico [NEW]'} if data.get('backupTopicId') else {}
         expires_at = state.pop('preview_expires_at', None)
         approval = 'renewed' if state.get('preview_expired') else 'fixture'
         route.fulfill(json={'state': 'mirror_preview', 'mirror': {
             'approval': approval, 'source': 'Origem', 'destination': 'Destino', **targets,
             **({'expiresAt': expires_at} if expires_at is not None else {}),
-            'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
+            'posts': [{'id': id, 'label': 'Publicação'} for id in state['destination_order']]}})
     elif operation == 'rebuildstatus' and state.get('recover_existing'):
         assert data == state['saved_plan']
         verified = [{'sourceId': id, 'destinationId': 4000 + i} for i, id in enumerate(data['order'][:8])]
@@ -246,6 +249,7 @@ def respond(route):
             'mirror': {'total': len(data['order']), 'copies': [], 'localCopies': verified}})
     elif operation in ('rebuildapprove', 'rebuildstatus'):
         assert state.get('execute') and data['order'] == state['verified_order']
+        assert data.get('publications', []) == state['publications']
         if operation == 'rebuildapprove':
             assert data['confirm']
             if state.get('preview_expired') and data['approval'] == 'fixture':
@@ -253,12 +257,12 @@ def respond(route):
                 return
             assert data['approval'] == ('renewed' if state.get('preview_expired') else 'fixture')
             route.fulfill(json={'state': 'mirror_progress', 'queued': True, 'mirror': {
-                'total': len(data['order']), 'copies': [], 'localCopies': []}})
+                'total': len(state['destination_order']), 'copies': [], 'localCopies': []}})
             return
         if state.pop('copy_wait', False):
             route.fulfill(status=429, json={'state': 'rate_limited', 'retryAfter': 7})
             return
-        receipts = [{'sourceId': id, 'destinationId': 4000 + i} for i, id in enumerate(data['order'])]
+        receipts = [{'sourceId': id, 'destinationId': 4000 + i} for i, id in enumerate(state['destination_order'])]
         route.fulfill(json={'state': 'mirror_done', 'mirror': {
             'total': len(receipts), 'copies': receipts, 'localCopies': receipts}})
     else:
@@ -299,14 +303,17 @@ def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
     return browser, page, errors
 
 
-def import_done(page, limit=240):
-    # Writing opens only after the MyAnimeList import finished with entries; the test moves the clock until then.
-    button = page.locator('#enrich-write-authorize')
+def advance_until(page, condition, limit=240):
     for _ in range(limit):
-        if button.is_enabled():
+        if condition():
             return
         page.clock.run_for(500)
         page.wait_for_timeout(20)
+
+
+def import_done(page):
+    button = page.locator('#enrich-write-authorize')
+    advance_until(page, button.is_enabled)
     expect(button).to_be_enabled()
 
 
@@ -386,7 +393,8 @@ def scenario_letter_k(playwright, viewport, mobile, label):
     expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
     approve = page.get_by_role('button', name='Autorizar escrita')
     expect(approve).to_be_visible()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('243 publicações por destino')
+    import_done(page)
+    expect(page.locator('#enrich-publish-status')).to_contain_text('272 publicações por destino')
     expect(page.locator('#enrich-publish-dialog')).to_be_hidden()
     assert state['verified_order'] == [post['id'] for post in requests[:23]] + [post['id'] for post in letter_k] + [post['id'] for post in requests[23:37]]
     assert copies() == [], calls
@@ -408,7 +416,7 @@ def scenario_execute(playwright):
     approve.click()
     expect(approve).to_be_disabled()
     expect(page.get_by_role('button', name='Refazer escrita')).to_be_disabled()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('[NEW] 0/243')
+    expect(page.locator('#enrich-publish-status')).to_contain_text('[NEW] 0/272')
     page.clock.run_for(2_100)
     expect(page.locator('#enrich-publish-wait')).to_contain_text('00:07')
     assert [call[0] for call in copies()] == ['rebuildapprove'], calls
@@ -419,8 +427,8 @@ def scenario_execute(playwright):
     expect(page.locator('#enrich-publish-reopen')).to_be_hidden()
     page.clock.run_for(8_000)
     expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída')
-    expect(page.locator('#enrich-progress-local-text')).to_have_text('243 de 243 verificadas · concluído')
-    expect(page.locator('#enrich-progress-backup-text')).to_have_text('243 de 243 verificadas · concluído')
+    expect(page.locator('#enrich-progress-local-text')).to_have_text('272 de 272 verificadas · concluído')
+    expect(page.locator('#enrich-progress-backup-text')).to_have_text('272 de 272 verificadas · concluído')
     assert [call[0] for call in copies()] == ['rebuildapprove'], calls
     assert len(telegram(operation='rebuildstatus')) == 2
     assert not errors, errors
@@ -432,6 +440,7 @@ def scenario_recover_existing(playwright):
     browser, page, errors = launch(playwright)
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
+    advance_until(page, lambda: bool(telegram(operation='rebuildstatus')))
     expect(page.locator('#enrich-publish-status')).to_contain_text('no tópico [NEW]')
     expect(page.locator('#enrich-progress-local-text')).to_contain_text('8 de 243 verificadas')
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
@@ -633,8 +642,7 @@ def scenario_backup_closed(playwright):
 
 def scenario_markdown_and_metadata(playwright):
     # Requests arrives with names flattened by Telegram; the Markdown has the release names. Opening letter K
-    # imports a MyAnimeList entry for all 29 works and, after the single authorization, applies the 37 release
-    # names to the captions before the copy is checked and approved.
+    # imports a MyAnimeList entry for all 29 works and includes the 37 release names in the authorized copy.
     mangled = ([doc(1000 + n, f'Fixture_Kanade_Sky_{n:02d}_1080p_{n:08X}.mkv') for n in range(1, 24)] +
                [doc(1100 + n, f'Fixture_Kotone_Field_S2_{n:02d}_1080p_{n + 100:08X}.mkv') for n in range(1, 15)] +
                [doc(1200 + n, f'[Fixture] Tsuki ga Kirei - {n:02d} [720p].mkv') for n in range(1, 3)])
@@ -671,8 +679,6 @@ def scenario_markdown_and_metadata(playwright):
         assert infoanime.count('search') == 0, infoanime
         assert len([item for item in lookups if item.get('provider') == 'mal']) == 29, lookups
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 244 publicações')
-        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('as capas recebem a ficha técnica do MyAnimeList')
-        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('37 legendas recebem o nome do Markdown')
         page.locator('#enrich-rebuild-works > summary').click()
         works = page.locator('#enrich-rebuild-work-list')
         expect(works).to_contain_text('Kanade Sky')
@@ -682,27 +688,31 @@ def scenario_markdown_and_metadata(playwright):
         snap_element(page, '#enrich-rebuild', 'mobile-9-letter-metadata-section')
         assert copies() == [] and 'captioned' not in state, 'nothing is written before the authorization'
         import_done(page)
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 fichas · 28 capas novas do MAL')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('37 legendas recebem o nome do Markdown')
         approve.click()
         publish = page.locator('#enrich-publish-status')
-        expect(publish).to_contain_text('Aplicando os nomes do Markdown e as fichas às legendas')
         for _ in range(60):
             page.clock.run_for(500)
             if 'Cópia em andamento no servidor' in publish.inner_text():
                 break
             page.wait_for_timeout(100)
         expect(publish).to_contain_text('Cópia em andamento no servidor')
-        names = [post['name'] for post in state['captioned'] if 'name' in post]
+        names = [post['text'] for post in state['publications'] if post['kind'] == 'name']
         assert len(names) == 37, len(names)
-        covers = [post for post in state['captioned'] if post.get('kind') == 'cover']
+        covers = [post for post in state['publications'] if post['kind'] == 'sheet']
         assert [post['id'] for post in covers] == [2000], covers
-        assert covers[0]['caption'] == 'Kestrel Acorn [1.2GB]'
-        assert covers[0]['details'].startswith('Ficha técnica · Kestrel Acorn\nSérie de TV · 2020 · 26 episódios'), covers[0]['details']
-        assert 'Fansub: Fixture' in covers[0]['details'] and 'https://myanimelist.net/anime/' in covers[0]['details']
+        assert covers[0]['text'].startswith('Kestrel Acorn [7,63 MiB]\n\nFicha técnica · Kestrel Acorn\nSérie de TV · 2020 · 26 episódios'), covers[0]['text']
+        assert covers[0]['bold'] == len('Kestrel Acorn')
+        assert 'Fansub: Fixture' in covers[0]['text'] and 'https://myanimelist.net/anime/' in covers[0]['text']
+        inserts = [post for post in state['publications'] if post['kind'] == 'insert']
+        assert len(inserts) == 28 and all(post['url'].startswith('https://cdn.myanimelist.net/') for post in inserts)
+        first = state['destination_order'].index(inserts[0]['id'])
+        assert state['destination_order'][first - 1] == 2_147_483_647
         assert names[0] == '[Fixture] Kanade Sky - 01 [1080p] [00000001]', names[0]
         assert '[Fixture] Kotone Field S2 - 01 [1080p] [00000065]' in names
         order = [call[0] for call in calls if call[0] in ('catalogcaptions', 'rebuildpreview', 'rebuildapprove')]
-        assert order[-2:] == ['rebuildpreview', 'rebuildapprove'] and order.count('catalogcaptions') == 9, order
-        assert order.index('rebuildapprove') > max(i for i, op in enumerate(order) if op == 'catalogcaptions')
+        assert order == ['rebuildpreview', 'rebuildapprove'], order
         assert not errors, errors
         browser.close()
     finally:
@@ -767,6 +777,7 @@ def scenario_occupied_topics(playwright):
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
     alert = page.locator('#enrich-write-alert')
+    advance_until(page, alert.is_visible)
     expect(alert).to_contain_text('Os tópicos Letter K [NEW] e Letter K do grupo de backup já têm arquivos.')
     expect(alert).to_contain_text('apague esses arquivos no Telegram e toque em Tentar novamente')
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
@@ -793,6 +804,7 @@ def scenario_preflight_unavailable(playwright):
     page.get_by_role('button', name='Organizar letra K').click()
     hint = page.locator('#enrich-write-hint')
     redo = page.get_by_role('button', name='Refazer escrita')
+    advance_until(page, redo.is_enabled)
     expect(hint).to_contain_text('Sua sessão precisa ser renovada')
     expect(redo).to_be_enabled()
     page.clock.run_for(5_000)

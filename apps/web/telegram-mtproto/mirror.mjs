@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
-import { organizationInput, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { organizationInput, rebuildJournalLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 import { MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
@@ -72,7 +72,7 @@ export async function archiveCancelledRebuild(config, job) {
 
 export function rebuildMirror(config, input, selection) {
   const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order,
-    coverIds, blockIds, excludeIds } = input;
+    coverIds, blockIds, excludeIds, publications } = input;
   return {
     source: { ...config.forum, topicId: currentTopicId },
     intake: { ...config.forum, topicId: sourceTopicId },
@@ -80,7 +80,7 @@ export function rebuildMirror(config, input, selection) {
       local: { ...config.forum, topicId: replacementTopicId },
       destination: { ...config.backupForum, topicId: backupTopicId },
     }),
-    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, selection },
+    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, selection },
   };
 }
 
@@ -92,7 +92,8 @@ function planScope(config, { source, destination, local, rebuild, intake, organi
     ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
     ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : []),
     ...(rebuild?.coverIds ? [rebuild.coverIds] : []),
-    ...(rebuild?.blockIds || rebuild?.excludeIds ? [{ blocks: rebuild.blockIds, excluded: rebuild.excludeIds }] : [])]);
+    ...(rebuild?.blockIds || rebuild?.excludeIds ? [{ blocks: rebuild.blockIds, excluded: rebuild.excludeIds }] : []),
+    ...(rebuild?.publications ? [rebuild.publications] : [])]);
 }
 
 async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, recoverTail = false }) {
@@ -124,7 +125,7 @@ async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, re
 
 export async function rebuildRecord(config) {
   const log = await readJournalFile(rebuildJournalPath(config.file),
-    { ordered: true, limit: rebuildLimit, maxBytes: rebuildJournalLimit, recoverTail: true });
+    { ordered: true, limit: rebuildPublicationLimit, maxBytes: rebuildJournalLimit, recoverTail: true });
   if (!log) return log;
   if (log.selection === undefined) return { legacy: true };
   const selection = organizationInput('rebuildstatus', log.selection);
@@ -254,7 +255,8 @@ function verifyDestination(source, destination, mappings) {
     const copy = destination[i];
     if (!original || original.id !== mappings[i].sourceId || copy.id !== mappings[i].destinationId ||
         copy.parent !== (original.parent === null ? null : parents.get(original.parent)) ||
-        digest(copy.contents) !== digest(original.contents) || (original.album === null) !== (copy.album === null)) return false;
+        digest(original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents) !== digest(original.contents) ||
+        (original.album === null) !== (copy.album === null)) return false;
     if (original.album !== null) {
       if (!groups.has(original.album)) groups.set(original.album, copy.album);
       if (groups.get(original.album) !== copy.album) return false;
@@ -268,7 +270,7 @@ export function mirrorControl(config, now = Date.now) {
   const { source, destination, local } = config.mirror;
   const { rebuild, intake, organization } = config.mirror;
   const ordered = organization ?? rebuild;
-  const limit = rebuild ? rebuildLimit : mirrorLimit;
+  const limit = rebuild ? rebuildPublicationLimit : mirrorLimit;
   const scope = planScope(config, config.mirror);
   const journal = rebuild ? rebuildJournalPath(config.file) :
     join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + targetScope(destination) + '.jsonl');

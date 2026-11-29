@@ -1,7 +1,7 @@
 import { catalogCaptionInput, catalogCaptionResponse } from './catalog-caption-contract.mjs';
 import { forumInput, forumResponse, isForumOperation } from './forum-contract.mjs';
 import { isMirrorOperation, mirrorInput, mirrorIssue, mirrorResponse } from './mirror-contract.mjs';
-import { isOrganizationOperation, isRebuildOperation, organizationInput, rebuildLimit } from './organization-contract.mjs';
+import { isOrganizationOperation, isRebuildOperation, organizationInput, rebuildPublicationLimit } from './organization-contract.mjs';
 
 export const overviewLimit = 2 * 1024 * 1024;
 export const inventoryLimit = 500;
@@ -100,7 +100,7 @@ function queueActivity(value) {
   if (['idle', 'legacy', 'unreadable'].includes(phase) || (phase === 'cancelling' && value.letter === undefined)) return { phase, ...job };
   if (!['running', 'waiting', 'verifying', 'stopped', 'done', 'cancelling'].includes(phase) ||
       typeof value.letter !== 'string' || !/^[A-Z]$/.test(value.letter) ||
-      !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildLimit ||
+      !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildPublicationLimit ||
       nonnegative(value.local) === undefined || value.local > value.total ||
       (value.backup !== undefined && (nonnegative(value.backup) === undefined || value.backup > value.total)) ||
       (phase === 'waiting' && (!Number.isSafeInteger(value.retryAt) || value.retryAt < 1))) return null;
@@ -148,7 +148,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   }
   if (['mirror_preview', 'mirror_progress', 'mirror_done'].includes(state) ||
       (state === 'mirror_recovery' && extra.mirror)) {
-    body.mirror = mirrorResponse(state, extra.mirror, isRebuildOperation(operation) ? rebuildLimit : undefined);
+    body.mirror = mirrorResponse(state, extra.mirror, isRebuildOperation(operation) ? rebuildPublicationLimit : undefined);
     if (!body.mirror) return mtprotoResult('unavailable');
   }
   // The destinations of a letter that still hold posts: they must be emptied before it is written.

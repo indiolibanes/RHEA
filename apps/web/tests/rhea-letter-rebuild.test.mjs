@@ -4,6 +4,44 @@ import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from '../
 import { manualAnimeMetadata } from '../src/rhea/library/manual-anime-metadata.mjs';
 import { forumCatalogSnapshot } from '../src/rhea/library/live-catalog.mjs';
 import { buildCatalog } from '../src/rhea/library/catalog.mjs';
+import { publicationPlan } from '../src/rhea/library/rebuild-publications.mjs';
+import { organizationInput } from '../src/rhea/library/organization-contract.mjs';
+
+test('plans one Tsuki ga Kirei cover with the total from both fansubs and the exact Markdown archive caption', () => {
+  const cover = 'https://cdn.myanimelist.net/images/anime/2/900.jpg';
+  const work = { id: 34822, provider: 'mal', titles: ['Tsuki ga Kirei', '月がきれい'], cover, format: 'TV',
+    year: 2017, episodes: 12, rank: 100, startSeason: 'Primavera 2017', synopsis: 'Um resumo. '.repeat(200) };
+  const first = { id: 11, filename: 'Crystal_Tsuki_ga_Kirei_01.part1.rar', sizeBytes: 1024 ** 3 };
+  const second = { id: 12, filename: 'Infinite_Tsuki_ga_Kirei_01.zip', sizeBytes: 1024 ** 3 / 2 };
+  const exactName = '[Crystal] Tsuki ga Kirei - 01 [1080p]';
+  const reference = { match: name => name === first.filename ? { reason: 'exact', series: work.titles[0], name: exactName } : {} };
+  const groups = [{ key: 'crystal', title: work.titles[0], release: 'Crystal', posts: [first] },
+    { key: 'infinite', title: work.titles[0], release: 'Infinite', posts: [second] }];
+  const candidates = new Map(groups.map(group => [group.key, work]));
+  const publications = publicationPlan({ groups }, [first, second], candidates, reference);
+  assert.deepEqual(publications[0], { id: 11, kind: 'name', text: exactName });
+  assert.equal(publications.length, 2);
+  const sheet = publications[1];
+  assert.equal(sheet.id, 11);
+  assert.equal(sheet.kind, 'insert');
+  assert.equal(sheet.url, cover);
+  assert.equal(sheet.text.slice(0, sheet.bold), 'Tsuki ga Kirei');
+  assert.match(sheet.text, /^Tsuki ga Kirei \[1,5 GiB\]/u);
+  assert.match(sheet.text, /Crystal · Infinite\nRanking MAL: #100/u);
+  assert.match(sheet.text, /Sinopse: .+…\nhttps:\/\/myanimelist\.net\/anime\/34822$/u);
+  assert.ok(sheet.text.length <= 1024);
+  const input = { currentTopicId: 2, replacementTopicId: 3, sourceTopicId: 1, beforeId: null, letter: 'T',
+    ids: [], order: [first.id, second.id], publications };
+  assert.deepEqual(organizationInput('rebuildpreview', input), input);
+  assert.equal(organizationInput('rebuildpreview', { ...input, publications: [{ ...sheet, url: 'https://example.invalid/cover.jpg' }] }), null);
+  delete second.sizeBytes;
+  const existing = { id: 13, kind: 'cover' };
+  groups[0].header = existing;
+  const reused = publicationPlan({ groups }, [first, second, existing], candidates, reference)[1];
+  assert.equal(reused.id, existing.id);
+  assert.equal(reused.kind, 'sheet');
+  assert.match(reused.text, /^Tsuki ga Kirei \[1 GiB parcial\]/u);
+});
 
 test('detects every intake initial and counts a series once across seasons', () => {
   const groups = [

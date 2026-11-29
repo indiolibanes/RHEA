@@ -9,14 +9,14 @@ import { letterFor } from './catalog.mjs';
 import { rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
-import { organizationPublication, publicationResponse } from './organization-panel.mjs';
+import { organizationPublication } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
-import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catalogCaptionResponse, coverDetails,
-  hasCoverDetails, hasReleaseCaption } from './catalog-caption-contract.mjs';
+import { validMalCover } from './catalog-caption-contract.mjs';
+import { publicationPlan } from './rebuild-publications.mjs';
 import { importMetadata } from './metadata-import.mjs';
-import { crossCheck, fansubOf } from './infoanime-check.mjs';
+import { crossCheck } from './infoanime-check.mjs';
 import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
@@ -555,18 +555,19 @@ function clearRebuild() {
 
 function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
-  const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
-  const names = [...corrections.values()].flat().filter(post => post.kind !== 'cover').length;
-  const covers = plan.groups.filter(group => group.header).length;
+  const publications = publicationPlan(plan, [...source.posts, ...(rebuildInventory?.posts ?? [])],
+    letterMetadata.result?.imported ?? new Map(), source.reference);
   const coverIds = plan.groups.filter(group => group.header && group.posts.length).map(group => group.header.id);
-  get('rebuild-summary').textContent += names || covers ? ' · ao autorizar, antes da cópia: ' + [
-    names ? names + (names === 1 ? ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown') : '',
-    covers ? 'as capas recebem a ficha técnica do MyAnimeList' : ''].filter(Boolean).join(' e ') : '';
+  const sheets = publications.filter(item => item.kind !== 'name').length;
+  const pictures = publications.filter(item => item.url).length;
+  const names = publications.length - sheets;
+  if (sheets) get('rebuild-summary').textContent += ' · ' + sheets + ' fichas · ' + pictures + ' capas novas do MAL';
+  if (names) get('rebuild-summary').textContent += ' · ' + names + (names === 1 ?
+    ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown');
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
     ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
-    ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }) }, plan.order,
-    { beforeApprove: captionStep(plan) });
+    ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }), ...(publications.length && { publications }) }, plan.order);
   setStep('review');
 }
 
@@ -792,7 +793,8 @@ function renderRebuildPlan({ posts, complete }) {
       plan.excluded.map(({ title, letter }) => title + ' (Letra ' + letter + ')').join(', ') : '');
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
-  else prepareReconstruction(plan);
+  else if (letterMetadata?.done) prepareReconstruction(plan);
+  else publication.clear();
 }
 
 function destinationMessage(state, letter) {
@@ -1192,9 +1194,8 @@ if (shown) publication.restore();
 
 // ── Letter metadata and Markdown names ─────────────────────────────────────────────────────────────────────────
 // Opening a letter also imports the provider metadata of every work in it (current letter and Requests) and
-// prepares the Markdown release names. Nothing here writes to Telegram; the names are applied to the captions
-// only after "Autorizar e executar", as the first step of the same authorization.
-const malCacheKey = query => 'rhea:anime:mal:v1:' + query.normalize('NFC').toLowerCase();
+// Prepares metadata and Markdown names for the destination publications.
+const malCacheKey = query => 'rhea:anime:mal:v2:' + query.normalize('NFC').toLowerCase();
 
 function cachedCandidates(provider, query) {
   const memory = metadataCache.get(provider + ':' + query);
@@ -1235,10 +1236,12 @@ function renderLetterWorks(plan, run) {
   list.replaceChildren(...plan.groups.map(group => {
     const row = document.createElement('li');
     const names = group.posts.filter(post => post.referenceName).length;
+    const candidate = run.result?.imported.get(group.key) ?? run.partial?.get(group.key);
     row.append(node('strong', workLabel(group)), ' ', node('span', [
       group.header && group.posts.length ? 'abertura antes dos arquivos' : '',
       group.posts.length && !group.header && !plan.groups.some(item => item.header && item.title === group.title &&
-        item.season === group.season && item.edition === group.edition) ? 'sem capa vinculada' : '',
+        item.season === group.season && item.edition === group.edition) ?
+        validMalCover(candidate?.cover) ? 'capa do MyAnimeList' : 'sem imagem vinculada' : '',
       group.posts.length ? group.posts.length + (group.posts.length === 1 ? ' arquivo' : ' arquivos') : 'capa',
       group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
       names ? names + (names === 1 ? ' nome do Markdown' : ' nomes do Markdown') : '',
@@ -1248,7 +1251,6 @@ function renderLetterWorks(plan, run) {
     const unnamed = group.posts.filter(post => post.referenceReason && !post.referenceName);
     if (source.reference && unnamed.length) row.append(node('small', unnamed.length + (unnamed.length === 1 ? ' arquivo sem nome no Markdown' : ' arquivos sem nome no Markdown') +
       ' · ' + referenceReasonText(unnamed[0]) + ' (' + unnamed[0].filename + ')'));
-    const candidate = run.result?.imported.get(group.key) ?? run.partial?.get(group.key);
     const line = document.createElement('small');
     if (candidate) {
       line.append(fichaLine(candidate) + (['subtitle', 'sequence'].includes(candidate.match) ? ' · por aproximação' : '') + ' · ');
@@ -1281,7 +1283,7 @@ async function importLetterMetadata(plan) {
   renderWriteActions();
   // The authorization waits for this promise, so the covers get the entries found for their works.
   run.settled = (async () => {
-  const provider = animeProviderPreference();
+  const provider = 'mal';
   const feedback = get('rebuild-metadata');
   feedback.hidden = false;
   renderLetterWorks(plan, run);
@@ -1338,14 +1340,14 @@ async function importLetterMetadata(plan) {
   renderLetterWorks(plan, run);
   })().finally(() => {
     run.done = true;
+    if (letterMetadata === run && rebuildSelection === selection && rebuildInventory) renderRebuildPlan(rebuildInventory);
     renderWriteActions();
   });
   return run.settled;
 }
 
 // ── Write buttons ─────────────────────────────────────────────────────────────────────────────────────────────────
-// Right after the check and the MyAnimeList import: "Autorizar escrita" writes the Markdown names, the cover sheets
-// and the copy; "Refazer escrita" checks the letter again from empty topics ("Tentar novamente" after a refusal).
+// Authorization publishes the reviewed copies with the planned captions and covers.
 // The copy never runs as a plain paste: the writing opens only when the MyAnimeList import finished with entries.
 // 'waiting' = still checking or importing, 'blocked' = it cannot continue until the operator fixes something.
 function sheetGate() {
@@ -1355,7 +1357,7 @@ function sheetGate() {
   if (!run.done) return { state: 'waiting', message: 'Autorizar escrita fica disponível ao fim da importação das fichas do MyAnimeList.' };
   const result = run.result;
   if (!result) return { state: 'blocked', message: 'A importação das fichas foi interrompida. Toque em Refazer escrita para consultar de novo.' };
-  if (result.fatal) return { state: 'blocked', message: lookupMessage(result.fatal, animeProviderPreference()) +
+  if (result.fatal) return { state: 'blocked', message: lookupMessage(result.fatal, 'mal') +
     ' A escrita só é liberada com as fichas importadas, para não copiar apenas o seu trabalho. Corrija a configuração e toque em Refazer escrita.' };
   if (!result.imported.size) return { state: 'blocked', message: 'Nenhuma obra desta letra recebeu ficha do MyAnimeList, então a escrita não foi liberada. ' +
     'Confira os títulos da lista acima e toque em Refazer escrita.' };
@@ -1406,124 +1408,6 @@ const infoAnimeNotes = {
   filled: item => 'ficha indicada pelo InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
   corrected: item => 'ficha corrigida pelo InfoAnime pelo fansub ' + item.fansub,
 };
-
-// Markdown release names that differ from what the Telegram shows, grouped by the topic that holds each post.
-function captionCorrections(plan, currentPosts) {
-  const originals = new Map([...source.posts, ...currentPosts].map(post => [post.id, post]));
-  const topics = new Map();
-  // Captions that already carry the Markdown name or the sheet count as written; they are not a reason to stop.
-  topics.satisfied = 0;
-  for (const group of plan.groups) {
-    const topicId = group.origin === 'current' ? rebuildSelection.current.id : source.topicId;
-    for (const post of group.posts) {
-      const original = originals.get(post.id);
-      if (!original?.filename || original.protected) continue;
-      const match = source.reference?.match(original.filename);
-      const name = match?.reason === 'exact' && match.series ? match.name : undefined;
-      const caption = original.caption ?? '';
-      if (name && hasReleaseCaption(caption, name)) topics.satisfied++;
-      if (!name || hasReleaseCaption(caption, name) || captionWithReleaseName(name, caption).length > 1024) continue;
-      if (!topics.has(topicId)) topics.set(topicId, []);
-      topics.get(topicId).push({ id: post.id, filename: original.filename, name, caption });
-    }
-    // The cover of the work gets the technical sheet of the entry imported for it, below its own caption.
-    const cover = group.header && originals.get(group.header.id);
-    const coverTopic = group.header?.origin === 'intake' ? source.topicId : rebuildSelection.current.id;
-    const candidate = letterMetadata?.result?.imported.get(group.key);
-    if (cover?.kind === 'cover' && !cover.protected && candidate && hasCoverDetails(cover.caption)) topics.satisfied++;
-    if (cover?.kind === 'cover' && !cover.protected && candidate && !hasCoverDetails(cover.caption)) {
-      const details = coverDetails(candidate, { caption: cover.caption ?? '', fansub: group.release ?? fansubOf(group, source.reference) });
-      if (details) {
-        if (!topics.has(coverTopic)) topics.set(coverTopic, []);
-        topics.get(coverTopic).push({ id: cover.id, kind: 'cover', details, caption: cover.caption ?? '' });
-      }
-    }
-  }
-  return topics;
-}
-
-function captionStep(plan) {
-  const channelId = rebuildSelection.channelId;
-  return async (signal, say) => {
-    // The entries are still being looked up: wait, so every cover gets its sheet in this same authorization.
-    if (letterMetadata?.settled && !letterMetadata.result?.imported) say('Aguardando as fichas do MyAnimeList antes de escrever as legendas…');
-    await letterMetadata?.settled;
-    if (signal.aborted) return false;
-    // A plain paste of the operator's own work is never an outcome: no sheets and no names means stop and say why.
-    const gate = sheetGate();
-    if (gate.state !== 'ready') throw Object.assign(new Error('sheets missing'), { userMessage: gate.message || 'As fichas do MyAnimeList ainda não estão prontas.' });
-    const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
-    const total = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
-    if (!total && !corrections.satisfied) throw Object.assign(new Error('nothing to write'), {
-      userMessage: 'Nenhum nome do Markdown nem ficha pôde ser escrito nesta letra (nenhum arquivo casou com o Markdown e nenhuma capa foi encontrada). Nada foi copiado.' });
-    if (!total) return false;
-    let done = 0;
-    let confirmed = corrections.satisfied;
-    const names = [];
-    const covers = [];
-    const refusedNames = [];
-    for (const [topicId, posts] of corrections) {
-      for (let start = 0; start < posts.length;) {
-        const batch = posts.slice(start, start + catalogCaptionBatch);
-        const input = catalogCaptionInput({ channelId, topicId, confirm: true, posts: batch });
-        if (!input) {
-          refusedNames.push(...batch.filter(post => post.kind !== 'cover').map(post => post.id));
-          start += batch.length;
-          done += batch.length;
-          continue;
-        }
-        say('Aplicando os nomes do Markdown e as fichas às legendas · ' + done + '/' + total + '…');
-        const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
-          method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-        const result = await publicationResponse(response);
-        if (result.state === 'rate_limited') {
-          const wait = pause.record(result).retryAfter ?? 30;
-          const until = Date.now() + wait * 1000;
-          await new Promise(resolve => {
-            const tick = () => {
-              const left = Math.ceil((until - Date.now()) / 1000);
-              if (left <= 0 || signal.aborted) { clearInterval(timer); resolve(); return; }
-              say('O Telegram pediu uma pausa. Os nomes continuam em ' + formatWait(left) + ', depois a cópia começa.');
-            };
-            const timer = setInterval(tick, 1000);
-            tick();
-          });
-          continue;
-        }
-        const receipts = result.state === 'catalog_captions' && catalogCaptionResponse(result.results);
-        if (!response.ok || !receipts || receipts.length !== batch.length ||
-            receipts.some((row, index) => row.id !== batch[index].id)) {
-          const reason = {
-            busy: 'O leitor está ocupado com outra operação. Confira a atividade do Telegram antes de tentar novamente.',
-            disconnected: 'Reconecte o leitor do Telegram antes de autorizar a escrita.',
-            not_allowed: 'O leitor recusou a edição das legendas. Confira a conta e o grupo autorizados.',
-            access_required: 'Sua sessão precisa ser renovada. Entre novamente nesta interface antes de autorizar.',
-            endpoint_missing: 'Esta interface não encontrou a rota para editar legendas. Confira a versão implantada.',
-            invalid_request: 'O leitor recusou o formato da edição de legendas. Confira a versão implantada no Railway.',
-          }[result.state] ?? 'O leitor não confirmou a edição das legendas. Confira a conexão e a versão no Railway.';
-          throw Object.assign(new Error('caption step failed'), { userMessage: reason + ' A cópia ainda não começou.' });
-        }
-        for (const [index, row] of receipts.entries()) {
-          if (row.outcome === 'updated' || row.outcome === 'current') confirmed++;
-          else if (batch[index].kind !== 'cover') refusedNames.push(row.id);
-          if (row.outcome === 'updated') (batch[index].kind === 'cover' ? covers : names).push(row.id);
-        }
-        done += batch.length;
-        start += batch.length;
-      }
-    }
-    if (refusedNames.length) throw Object.assign(new Error('caption correction not confirmed'), {
-      userMessage: 'O Telegram não confirmou ' + refusedNames.length + ' legendas do Markdown. Publicações: ' +
-        refusedNames.slice(0, 8).map(id => '#' + id).join(', ') + (refusedNames.length > 8 ? '…' : '.') +
-        ' Releia a origem e tente de novo. A cópia ainda não começou.' });
-    if (!confirmed) throw Object.assign(new Error('no caption confirmed'), {
-      userMessage: 'O Telegram não confirmou nenhum nome nem ficha desta letra. Releia o tópico antes de autorizar a escrita.' });
-    say(names.length + (names.length === 1 ? ' nome do Markdown escrito' : ' nomes do Markdown escritos') + ' e ' + covers.length +
-      (covers.length === 1 ? ' ficha do MyAnimeList escrita' : ' fichas do MyAnimeList escritas') + '. Conferindo a letra antes de copiar…');
-    return true;
-  };
-}
 
 // A MyAnimeList state learned later, or a Client ID typed for this session, runs the letter import again.
 for (const event of ['rhea:mal-state', 'rhea:mal-client-ready']) {
