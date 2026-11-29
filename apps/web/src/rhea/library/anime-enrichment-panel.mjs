@@ -1,6 +1,7 @@
 import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
-import { aniListIdFromLink, animeFormats, animeProviders, lookupAnime, lookupMessage, providerFallback, retryableLookup } from './anime-lookup.mjs';
-import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
+import { aniListIdFromLink, animeFormats, animeProviders, hasSessionMalClientId, lookupAnime, lookupMessage, providerFallback,
+  retryableLookup } from './anime-lookup.mjs';
+import { animeProviderPreference, malServerState, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
 import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
@@ -11,6 +12,11 @@ import { forumEnrichmentSnapshot, readSourcePage } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
+import { catalogMetadataLink } from './catalog-import.mjs';
+import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catalogCaptionResponse,
+  hasReleaseCaption } from './catalog-caption-contract.mjs';
+import { importMetadata } from './metadata-import.mjs';
+import { crossCheck } from './infoanime-check.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#enrich-' + id);
@@ -25,6 +31,8 @@ let destinationRead;
 let letterDiscovery;
 let discoveredIndex;
 let discoveryRead;
+const metadataCache = new Map();
+let letterMetadata;
 
 function telegramWait() {
   return pause.remaining();
@@ -485,7 +493,8 @@ async function discoverLetters(refresh = false, reuseIndex) {
     options.replaceChildren(...cards);
     retry.hidden = !needsRefresh;
     status.textContent = (cards.length === 1 ? '1 letra detectada.' : cards.length + ' letras detectadas.') +
-      (intake.complete ? '' : ' Ao escolher a letra, a RHEA lê as páginas restantes de ' + intake.title + '.');
+      (intake.complete ? '' : ' Lendo as páginas restantes de ' + intake.title + ' para contar todas as séries…');
+    if (!intake.complete) void completeIntake();
   } catch {
     if (!request.signal.aborted) {
       status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
@@ -514,15 +523,25 @@ function clearRebuild() {
   requestsRead = undefined;
   for (const key of ['letter-read', 'backup', 'requests']) clearRebuildWait(key);
   rebuildRead = rebuildSelection = rebuildInventory = undefined;
+  letterMetadata?.controller.abort();
+  letterMetadata = undefined;
   get('rebuild').hidden = get('backup').hidden = get('rebuild-summary').hidden = true;
+  get('rebuild-metadata').hidden = get('rebuild-works').hidden = true;
+  get('rebuild-metadata').textContent = '';
+  get('rebuild-work-list').replaceChildren();
   get('work-tools').hidden = false;
   for (const id of ['current-inventory', 'rebuild-requests', 'rebuild-status']) get(id).textContent = '';
 }
 
 function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
+  const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
+  const names = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
+  get('rebuild-summary').textContent += names ? ' · ao autorizar, ' + names +
+    (names === 1 ? ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown') + ' antes da cópia' : '';
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
-    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order);
+    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order,
+    { beforeApprove: captionStep(corrections) });
   setStep('review');
 }
 
@@ -636,7 +655,7 @@ async function continueRequests() {
   const status = get('rebuild-requests');
   if (!context || !source || requestsRead || pause.waiting('requests')) return;
   if (source.complete) {
-    status.textContent = context.requestsPages ? source.title + ' lido por completo · ' + source.posts.length + ' publicações.' : '';
+    status.textContent = source.title + ' lido por completo · ' + source.posts.length + ' publicações.';
     return;
   }
   if (context.requestsPages >= requestsPageLimit) {
@@ -739,6 +758,7 @@ function renderRebuildPlan({ posts, complete }) {
   summary.hidden = !plan;
   if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
     ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações');
+  if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else prepareReconstruction(plan);
 }
@@ -1114,3 +1134,238 @@ window.addEventListener('pageshow', event => { if (event.persisted && shown) pub
 reset();
 if (shown) publication.restore();
 
+
+// ── Letter metadata and Markdown names ─────────────────────────────────────────────────────────────────────────
+// Opening a letter also imports the provider metadata of every work in it (current letter and Requests) and
+// prepares the Markdown release names. Nothing here writes to Telegram; the names are applied to the captions
+// only after "Autorizar e executar", as the first step of the same authorization.
+const malCacheKey = query => 'rhea:anime:mal:v1:' + query.normalize('NFC').toLowerCase();
+
+function cachedCandidates(provider, query) {
+  const memory = metadataCache.get(provider + ':' + query);
+  if (memory || provider !== 'mal') return memory;
+  try {
+    const item = JSON.parse(localStorage.getItem(malCacheKey(query)));
+    if (item?.expires > Date.now() && item.candidate?.provider === 'mal') return [item.candidate];
+  } catch { /* Browser storage can be disabled; the lookup still works. */ }
+}
+
+function rememberCandidate(provider, query, candidate) {
+  metadataCache.set(provider + ':' + query, [candidate]);
+  if (provider !== 'mal') return;
+  try {
+    localStorage.setItem(malCacheKey(query), JSON.stringify({ expires: Date.now() + 7 * 24 * 3600_000, candidate }));
+  } catch { /* A full store does not stop the import. */ }
+}
+
+const workLabel = group => (group.referenceSeries ?? group.title) +
+  (group.edition ? ' · ' + group.edition : group.season ? ' · Temporada ' + group.season : '');
+const fichaLine = candidate => [candidate.titles?.[0], animeFormats[candidate.format], candidate.year,
+  candidate.episodes && candidate.episodes + ' episódios'].filter(Boolean).join(' · ');
+
+function renderLetterWorks(plan, run) {
+  const list = get('rebuild-work-list');
+  const unresolved = new Map(run.result?.unresolved.map(item => [item.group.key, item.reason]) ?? []);
+  list.replaceChildren(...plan.groups.map(group => {
+    const row = document.createElement('li');
+    const names = group.posts.filter(post => post.referenceName).length;
+    row.append(node('strong', workLabel(group)), ' ', node('span', [
+      group.posts.length ? group.posts.length + (group.posts.length === 1 ? ' arquivo' : ' arquivos') : 'capa',
+      group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
+      names ? names + (names === 1 ? ' nome do Markdown' : ' nomes do Markdown') : '',
+    ].filter(Boolean).join(' · ')));
+    const example = group.posts.find(post => post.referenceName)?.referenceName;
+    if (example) row.append(node('small', 'Nome do Markdown: ' + example));
+    const candidate = run.result?.imported.get(group.key) ?? run.partial?.get(group.key);
+    const line = document.createElement('small');
+    if (candidate) {
+      line.append(fichaLine(candidate) + (['subtitle', 'sequence'].includes(candidate.match) ? ' · por aproximação' : '') + ' · ');
+      const link = catalogMetadataLink(candidate);
+      if (link) line.append(providerLink(animeProviders[candidate.provider ?? 'mal'], link));
+      const check = run.infoanime?.get(group.key);
+      if (check && infoAnimeNotes[check.state]) {
+        line.append(' · ' + infoAnimeNotes[check.state](check));
+        if (check.work?.id) line.append(' ', providerLink('InfoAnime', 'https://infoanime.com.br/dados?obra=' + check.work.id));
+      }
+    } else {
+      const reason = unresolved.get(group.key);
+      line.textContent = !run.result ? 'Ficha em consulta…' : reason === 'ambiguous' ? 'Ficha a conferir: mais de uma possível' :
+        reason === 'not_found' ? 'Sem ficha encontrada' : reason === 'title' ? 'Sem título pesquisável' :
+          run.result.fatal ? 'Ficha pendente' : 'Ficha pendente: a fonte não respondeu';
+    }
+    row.append(line);
+    return row;
+  }));
+  get('rebuild-works').hidden = !plan.groups.length;
+}
+
+async function importLetterMetadata(plan) {
+  const selection = rebuildSelection;
+  const key = JSON.stringify([selection.letter, plan.groups.map(group => group.key)]);
+  if (letterMetadata?.key === key) return renderLetterWorks(plan, letterMetadata);
+  letterMetadata?.controller.abort();
+  const controller = new AbortController();
+  const run = letterMetadata = { key, controller, partial: new Map() };
+  const provider = animeProviderPreference();
+  const feedback = get('rebuild-metadata');
+  feedback.hidden = false;
+  renderLetterWorks(plan, run);
+  // No request is sent while MyAnimeList is known to be unusable; the Markdown names still apply.
+  const server = malServerState();
+  if (provider === 'mal' && !hasSessionMalClientId() && (!server || ['missing', 'refused'].includes(server))) {
+    run.result = { imported: new Map(), unresolved: [], fatal: { state: server === 'refused' ? 'credential_refused' : 'provider_unconfigured' } };
+    feedback.textContent = !server ? 'Fichas do MyAnimeList: aguardando a verificação da configuração.' :
+      lookupMessage(run.result.fatal, provider) + ' A organização segue com os nomes do Markdown.';
+    renderLetterWorks(plan, run);
+    if (!server) letterMetadata = undefined;
+    return;
+  }
+  const sleep = ms => new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+  const result = await importMetadata(plan.groups, {
+    signal: controller.signal, sleep,
+    lookup: query => lookupAnime(root.dataset.animeMetadataEndpoint, query, controller.signal, provider).catch(() => ({ state: 'network' })),
+    cached: query => cachedCandidates(provider, query),
+    remember: (query, candidate) => rememberCandidate(provider, query, candidate),
+    onProgress: ({ index, total, imported }) => {
+      feedback.textContent = animeProviders[provider] + ': consultando ' + (index + 1) + ' de ' + total + ' obras · ' +
+        imported + (imported === 1 ? ' ficha' : ' fichas');
+    },
+  });
+  if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
+  run.result = result;
+  const summary = () => {
+    const review = run.result.unresolved.length;
+    const checked = run.infoanime ? [...run.infoanime.values()].filter(item => item.state === 'confirmed').length : 0;
+    return (result.fatal ? lookupMessage(result.fatal, provider) + ' ' : animeProviders[provider] + ': ') +
+      run.result.imported.size + '/' + plan.groups.length + ' obras com ficha' +
+      (run.infoanime ? ' · ' + checked + ' conferidas no InfoAnime' : '') +
+      (review ? ' · ' + review + ' sem ficha automática (a cópia não depende delas).' : '.');
+  };
+  feedback.textContent = summary() + (result.fatal ? '' : ' Conferindo no InfoAnime…');
+  renderLetterWorks(plan, run);
+  if (result.fatal && provider === 'mal') return;
+  // Second source: InfoAnime confirms the entry and the fansub, and names the entry MyAnimeList search missed.
+  const api = (query, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op: query, ...params }), {
+    credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: controller.signal }).then(response => response.json());
+  const checked = await crossCheck(plan.groups, result.imported, {
+    signal: controller.signal, sleep,
+    search: title => api('search', { title }),
+    work: id => api('work', { id: String(id) }),
+    lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, controller.signal, 'mal'),
+    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' InfoAnime: ' + (index + 1) + '/' + total + '…'; },
+  }).catch(() => undefined);
+  if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
+  if (checked) {
+    run.infoanime = checked.results;
+    for (const [key, item] of checked.results) {
+      if (item.state !== 'filled') continue;
+      result.imported.set(key, item.candidate);
+      result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
+    }
+  }
+  feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.');
+  renderLetterWorks(plan, run);
+}
+
+const infoAnimeNotes = {
+  confirmed: item => 'conferida no InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
+  same_entry: item => 'mesma ficha no InfoAnime' + (item.fansub ? ', sem ' + item.fansub + ' na lista de fansubs' : ''),
+  conflict: item => 'InfoAnime aponta outra ficha' + (item.work?.title ? ' (' + item.work.title + ')' : '') + ' · conferir',
+  filled: item => 'ficha indicada pelo InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
+};
+
+// Markdown release names that differ from what the Telegram shows, grouped by the topic that holds each post.
+function captionCorrections(plan, currentPosts) {
+  const originals = new Map([...source.posts, ...currentPosts].map(post => [post.id, post]));
+  const topics = new Map();
+  for (const group of plan.groups) {
+    const topicId = group.origin === 'current' ? rebuildSelection.current.id : source.topicId;
+    for (const post of group.posts) {
+      const original = originals.get(post.id);
+      if (!post.referenceName || !original?.filename || original.protected) continue;
+      const name = source.reference?.match(original.filename)?.name;
+      const caption = original.caption ?? '';
+      if (!name || hasReleaseCaption(caption, name) || captionWithReleaseName(name, caption).length > 1024) continue;
+      if (!topics.has(topicId)) topics.set(topicId, []);
+      topics.get(topicId).push({ id: post.id, filename: original.filename, name, caption });
+    }
+  }
+  return topics;
+}
+
+function captionStep(corrections) {
+  const total = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
+  if (!total) return undefined;
+  const channelId = rebuildSelection.channelId;
+  return async (signal, say) => {
+    let done = 0;
+    let updated = 0;
+    for (const [topicId, posts] of corrections) {
+      for (let start = 0; start < posts.length;) {
+        const batch = posts.slice(start, start + catalogCaptionBatch);
+        const input = catalogCaptionInput({ channelId, topicId, confirm: true, posts: batch });
+        if (!input) { start += batch.length; done += batch.length; continue; }
+        say('Aplicando os nomes do Markdown às legendas · ' + done + '/' + total + '…');
+        const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
+          method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+        const result = await response.json().catch(() => ({}));
+        if (result.state === 'rate_limited') {
+          const wait = pause.record(result).retryAfter ?? 30;
+          const until = Date.now() + wait * 1000;
+          await new Promise(resolve => {
+            const tick = () => {
+              const left = Math.ceil((until - Date.now()) / 1000);
+              if (left <= 0 || signal.aborted) { clearInterval(timer); resolve(); return; }
+              say('O Telegram pediu uma pausa. Os nomes continuam em ' + formatWait(left) + ', depois a cópia começa.');
+            };
+            const timer = setInterval(tick, 1000);
+            tick();
+          });
+          continue;
+        }
+        const receipts = result.state === 'catalog_captions' && catalogCaptionResponse(result.results);
+        if (!response.ok || !receipts) throw new Error('caption step failed: ' + (result.state ?? response.status));
+        updated += receipts.filter(row => row.outcome === 'updated').length;
+        done += batch.length;
+        start += batch.length;
+      }
+    }
+    say(updated + ' legendas com o nome do Markdown. Conferindo a letra antes de copiar…');
+    return updated > 0;
+  };
+}
+
+// A MyAnimeList state learned later, or a Client ID typed for this session, runs the letter import again.
+for (const event of ['rhea:mal-state', 'rhea:mal-client-ready']) {
+  root.addEventListener(event, () => {
+    if (!rebuildSelection || !rebuildInventory || (letterMetadata?.result && !letterMetadata.result.fatal)) return;
+    letterMetadata?.controller?.abort();
+    letterMetadata = undefined;
+    renderRebuildPlan(rebuildInventory);
+  });
+}
+
+// The letter cards count every series waiting in Requests, so the whole topic is read once, page by page,
+// in the same Telegram lane as the other reads. Each page refreshes the cards.
+let intakeReading = false;
+async function completeIntake() {
+  if (intakeReading || rebuildSelection || !source || source.complete) return;
+  intakeReading = true;
+  const topic = source;
+  try {
+    for (let page = 0; page < 60 && source && !source.complete && !rebuildSelection; page++) {
+      if (source.topicId !== topic.topicId || source.channelId !== topic.channelId) return;
+      const result = await inLane(() => readSourcePage(source.topicId, source.channelId));
+      if (result.state !== 'ok') {
+        if (result.state === 'rate_limited') pause.record(result);
+        return;
+      }
+    }
+  } finally {
+    intakeReading = false;
+  }
+}

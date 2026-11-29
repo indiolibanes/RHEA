@@ -64,9 +64,47 @@ function json(body, status = 200) {
     ...(body.retryAfter ? { 'Retry-After': String(body.retryAfter) } : {}) } });
 }
 
+// MyAnimeList refuses very long search terms; the full title is still used to choose the entry locally.
+const malQuery = title => title.length <= 64 ? title : (title.slice(0, 65).replace(/\s+\S*$/u, '') || title.slice(0, 64));
+const malSearch = (rawTitle, limit = '6', fields = 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis') => {
+  const url = new URL('https://api.myanimelist.net/v2/anime');
+  url.search = new URLSearchParams({ q: malQuery(rawTitle), limit, nsfw: 'false', fields });
+  return url.href;
+};
+const malEntry = id => {
+  const url = new URL('https://api.myanimelist.net/v2/anime/' + id);
+  url.search = new URLSearchParams({ nsfw: 'false', fields: new URL(malSearch('x')).searchParams.get('fields') });
+  return url.href;
+};
+const malRequest = clientId => ({ headers: { 'X-MAL-Client-ID': clientId, Accept: 'application/json' } });
+
+// Presence of the binding is not proof that MyAnimeList accepts it. One real, minimal lookup tells "working" from
+// "refused"; a definitive answer is kept for ten minutes per isolate. Only the outcome is returned or logged.
+let probe;
+const probeTtl = 10 * 60_000;
+async function malStatus(clientId, fetcher, now = Date.now()) {
+  if (probe?.clientId === clientId && now - probe.at < probeTtl) return probe.state;
+  let state = 'unavailable';
+  try {
+    const response = await fetcher(malSearch('Cowboy Bebop', '1', 'id'), { ...malRequest(clientId), redirect: 'manual',
+      signal: AbortSignal.timeout(5000) });
+    await response.body?.cancel();
+    state = response.ok ? 'working' : response.status === 401 || response.status === 403 ? 'refused' :
+      response.status === 429 ? 'rate_limited' : 'unavailable';
+  } catch { /* Network failures leave the state undecided. */ }
+  if (state === 'working' || state === 'refused') probe = { clientId, state, at: now };
+  else console.warn('[rhea-anime-metadata] probe_failed', { provider: 'mal', state });
+  return state;
+}
+
 export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   const origin = new URL(request.url).origin;
   if (!data.cloudflareAccess?.JWT?.payload?.sub) return json({ state: 'access_required' }, 401);
+  const binding = env?.RHEA_MAL_CLIENT_ID;
+  const configured = typeof binding === 'string' && validMalClientId(binding.trim()) ? binding.trim() : undefined;
+  if (request.method === 'GET') {
+    return json({ malConfigured: Boolean(configured), mal: configured ? await malStatus(configured, fetcher) : 'missing' });
+  }
   const suppliedOrigin = request.headers.get('Origin');
   // The workspace uses no-referrer, which can suppress Origin even for same-origin POSTs.
   const sameOrigin = suppliedOrigin === origin ||
@@ -83,11 +121,9 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
     const keys = Object.keys(input ?? {});
     if (keys.length === 1 && validAniListId(input?.aniListId)) aniListId = input.aniListId;
     // A MyAnimeList id read from a second source (InfoAnime) is fetched directly.
-    else if (validAniListId(input?.malId) && keys.every(key => ['malId', 'malClientId'].includes(key)) &&
-        (!Object.hasOwn(input, 'malClientId') || validMalClientId(input.malClientId))) {
+    else if (keys.length === 1 && validAniListId(input?.malId)) {
       malId = input.malId;
       provider = 'mal';
-      sessionClientId = input.malClientId;
     }
     else if (typeof input?.title === 'string' && keys.every(key => ['title', 'provider', 'malClientId'].includes(key)) &&
         (!Object.hasOwn(input, 'malClientId') || (input.provider === 'mal' && validMalClientId(input.malClientId))) &&
@@ -105,13 +141,10 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   let options = { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(aniListId ? { query: byIdQuery, variables: { id: aniListId } } : { query, variables: { title } }) };
   if (useMal) {
-    const clientId = sessionClientId ?? env?.RHEA_MAL_CLIENT_ID?.trim();
+    const clientId = configured ?? sessionClientId;
     if (!clientId) return json({ state: 'provider_unconfigured' }, 503);
-    const url = new URL('https://api.myanimelist.net/v2/anime' + (malId ? '/' + malId : ''));
-    url.search = new URLSearchParams({ ...(malId ? {} : { q: title, limit: '6' }), nsfw: 'false',
-      fields: 'id,title,alternative_titles,start_date,num_episodes,average_episode_duration,media_type,genres,studios,main_picture,end_date,status,mean,source,rating,synopsis' });
-    endpoint = url.href;
-    options = { headers: { 'X-MAL-Client-ID': clientId, Accept: 'application/json' } };
+    endpoint = malId ? malEntry(malId) : malSearch(title);
+    options = malRequest(clientId);
   }
   // Fixed categories only: no title, upstream body, header or session value reaches the log.
   const failed = (stage, state, status, extra = {}) => {
@@ -122,6 +155,13 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   try {
     // Cloudflare Workers reject redirect: 'error' before any network I/O, so redirects are refused manually.
     response = await fetcher(endpoint, { ...options, redirect: 'manual', signal: AbortSignal.timeout(6000) });
+    // The server credential stays first. If MyAnimeList refuses it and the operator supplied a session ID, that ID
+    // is tried once for this request only; the binding is never replaced from the browser.
+    if (useMal && response.status === 401 && configured && sessionClientId && sessionClientId !== configured) {
+      await response.body?.cancel();
+      probe = { clientId: configured, state: 'refused', at: Date.now() };
+      response = await fetcher(endpoint, { ...malRequest(sessionClientId), redirect: 'manual', signal: AbortSignal.timeout(6000) });
+    }
   } catch (error) {
     return error?.name === 'TimeoutError' || error?.name === 'AbortError' ?
       failed('timeout', 'provider_timeout', 504) : failed('transport', 'provider_unreachable', 503);
@@ -133,7 +173,9 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
       return json({ state: 'rate_limited',
         ...(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 3600 ? { retryAfter } : {}) }, 429);
     }
-    if (useMal && response.status === 401) return failed('credential', 'credential_refused', 503, { status: 401 });
+    if (useMal && response.status === 401) {
+      return failed('refused', 'credential_refused', 503, { status: 401 });
+    }
     if (response.status === 403) {
       return failed('refused', 'provider_refused', 503,
         { status: response.status, html: /text\/html/i.test(response.headers.get('Content-Type') ?? '') });

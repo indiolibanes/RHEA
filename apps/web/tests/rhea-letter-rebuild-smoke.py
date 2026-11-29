@@ -88,6 +88,7 @@ PAGES = {1: 20, 30: 100, 9: 100}
 
 calls = []
 lookups = []
+infoanime = []
 held = []
 state = {}
 
@@ -97,7 +98,7 @@ def fresh_state(**changes):
     state.update({'waits': {}, 'fail': {}, 'hold': set(), 'backup_closed': False, 'lookup': {},
                   'lookup_waits': {}, 'lookup_hold': set()})
     state.update(changes)
-    calls.clear(); lookups.clear(); held.clear()
+    calls.clear(); lookups.clear(); infoanime.clear(); held.clear()
 
 
 def page_of(topic, cursor):
@@ -112,6 +113,26 @@ def page_of(topic, cursor):
 def respond(route):
     request = route.request
     url = request.url
+    if '/telegram-reference' in url:
+        assert request.method == 'GET'
+        if 'reference' in state:
+            route.fulfill(body=state['reference'], content_type='text/plain; charset=utf-8')
+        else:
+            route.fulfill(status=404, json={'code': 'reference_missing'})
+        return
+    if '/infoanime' in url:
+        query = dict(re.findall(r'[?&]([a-z]+)=([^&]*)', url))
+        infoanime.append(query.get('op'))
+        if query.get('op') == 'fansubs':
+            route.fulfill(json={'state': 'fansubs', 'fansubs': ['Fixture']})
+        elif query.get('op') == 'search':
+            route.fulfill(json={'state': 'works', 'works': []})
+        else:
+            route.fulfill(status=404, json={'state': 'invalid_request'})
+        return
+    if '/anime-metadata' in url and request.method == 'GET':
+        route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
+        return
     if '/anime-metadata' in url:
         data = request.post_data_json
         lookups.append(data)
@@ -127,6 +148,12 @@ def respond(route):
         wait = state['lookup_waits'].pop(key, None)
         if wait is not None:
             route.fulfill(status=429, json={'state': 'rate_limited', **({'retryAfter': wait} if wait else {})})
+            return
+        if state.get('lookup_echo'):
+            # A provider entry titled exactly like the query: one per work, as a well-curated database would.
+            title = data.get('title')
+            route.fulfill(json={'state': 'candidates', 'candidates': [{'id': 9000 + len(lookups), 'provider': provider,
+                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26, 'studios': [], 'genres': []}]})
             return
         answer = state['lookup'].get(key) or state['lookup'].get(provider)
         status, payload = answer if answer else (200, {'state': 'candidates', 'candidates': []})
@@ -156,6 +183,10 @@ def respond(route):
         route.fulfill(status=202, json={'state': 'rebuild_cancel_requested'})
     elif operation == 'rebuildqueue' and state.get('live_activity'):
         route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
+    elif operation == 'catalogcaptions':
+        assert data['confirm'] is True and 1 <= len(data['posts']) <= 5
+        state.setdefault('captioned', []).extend(data['posts'])
+        route.fulfill(json={'state': 'catalog_captions', 'results': [{'id': post['id'], 'outcome': 'updated'} for post in data['posts']]})
     elif operation == 'forumtopics':
         if data.get('scope') == 'backup':
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '11111', 'scope': 'backup', 'topics': [
@@ -232,6 +263,7 @@ def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
                                          args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
     context = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, reduced_motion='reduce')
     context.route('**/api/relay/**', respond)
+    context.route('**/api/rhea/**', respond)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -274,10 +306,10 @@ def scenario_letter_k(playwright, viewport, mobile, label):
     before = len(telegram())
     rpc = lambda: len([call for call in calls if call[0] != 'status'])
     report['telegram_rpc_before_wait'] = rpc()
-    # The shared pause also holds the rest of Requests and the backup check: one countdown names all three.
+    # Requests was already read to the end when the letters were counted; the pause holds the letter and backup.
     expect(page.locator('#enrich-rebuild-wait-status')).to_have_text(
-        'O Telegram pediu uma pausa. A RHEA retoma sozinha ao fim da espera: Letter K, Requests e backup.')
-    expect(page.locator('#enrich-rebuild-requests')).to_have_text('A leitura de Requests está em pausa.')
+        'O Telegram pediu uma pausa. A RHEA retoma sozinha ao fim da espera: Letter K e backup.')
+    expect(page.locator('#enrich-rebuild-requests')).to_have_text('Requests lido por completo · 39 publicações.')
     expect(page.locator('#enrich-backup-status')).to_have_text('A conferência do backup está em pausa.')
     assert not page.locator('#enrich-rebuild-review').is_visible(), 'no manual "build preview" button in the normal path'
     snap(page, f'{label}-1-wait-12')
@@ -523,6 +555,75 @@ def scenario_backup_closed(playwright):
     browser.close()
 
 
+def scenario_markdown_and_metadata(playwright):
+    # Requests arrives with names flattened by Telegram; the Markdown has the release names. Opening letter K
+    # imports a MyAnimeList entry for all 29 works and, after the single authorization, applies the 37 release
+    # names to the captions before the copy is checked and approved.
+    mangled = ([doc(1000 + n, f'Fixture_Kanade_Sky_{n:02d}_1080p_{n:08X}.mkv') for n in range(1, 24)] +
+               [doc(1100 + n, f'Fixture_Kotone_Field_S2_{n:02d}_1080p_{n + 100:08X}.mkv') for n in range(1, 15)] +
+               [doc(1200 + n, f'[Fixture] Tsuki ga Kirei - {n:02d} [720p].mkv') for n in range(1, 3)])
+    markdown = ('# Animes\n## Kanade Sky\n' + ''.join(f'[Fixture] Kanade Sky - {n:02d} [1080p] [{n:08X}]\n' for n in range(1, 24)) +
+                '## Kotone Field\n### 2nd Season\n' + ''.join(f'[Fixture] Kotone Field S2 - {n:02d} [1080p] [{n + 100:08X}]\n' for n in range(1, 15)))
+    original = TOPICS[1]
+    TOPICS[1] = mangled
+    try:
+        fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True)
+        browser, page, errors = launch(playwright)
+        page.goto(base)
+        # Opening the tab loads the Markdown from Drive and the topic list on its own.
+        page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+        expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso: 37 nomes')
+        expect(page.locator('#forum-topic')).to_be_enabled()
+        page.locator('#forum-topic').select_option('1')
+        expect(page.locator('#forum-organize')).to_be_visible()
+        page.locator('#forum-organize').click()
+        expect(page.locator('#enrich-letter-options')).to_contain_text('Letra K')
+        now = page.evaluate('Date.now()')
+        page.clock.pause_at((now + 1_000) / 1000)
+        page.get_by_role('button', name='Organizar letra K').click()
+        approve = page.get_by_role('button', name='Autorizar e executar')
+        expect(approve).to_be_visible()
+        metadata = page.locator('#enrich-rebuild-metadata')
+        for _ in range(120):
+            page.clock.run_for(500)
+            if 'obras com ficha' in metadata.inner_text() and 'InfoAnime:' not in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
+                break
+        # MyAnimeList first; then InfoAnime is asked about every work (no page found in this fixture).
+        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha · 0 conferidas no InfoAnime.')
+        assert infoanime.count('search') >= 29, infoanime
+        assert len([item for item in lookups if item.get('provider') == 'mal']) == 29, lookups
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('37 legendas recebem o nome do Markdown')
+        page.locator('#enrich-rebuild-works > summary').click()
+        works = page.locator('#enrich-rebuild-work-list')
+        expect(works).to_contain_text('Kanade Sky')
+        expect(works).to_contain_text('23 nomes do Markdown')
+        expect(works).to_contain_text('Kotone Field · Temporada 2')
+        snap(page, 'mobile-9-letter-metadata')
+        snap_element(page, '#enrich-rebuild', 'mobile-9-letter-metadata-section')
+        assert copies() == [] and 'captioned' not in state, 'nothing is written before the authorization'
+        approve.click()
+        publish = page.locator('#enrich-publish-status')
+        expect(publish).to_contain_text('Aplicando os nomes do Markdown às legendas')
+        for _ in range(60):
+            page.clock.run_for(500)
+            if 'Cópia em andamento no servidor' in publish.inner_text():
+                break
+            page.wait_for_timeout(100)
+        expect(publish).to_contain_text('Cópia em andamento no servidor')
+        names = [post['name'] for post in state['captioned']]
+        assert len(names) == 37, len(names)
+        assert names[0] == '[Fixture] Kanade Sky - 01 [1080p] [00000001]', names[0]
+        assert '[Fixture] Kotone Field S2 - 01 [1080p] [00000065]' in names
+        order = [call[0] for call in calls if call[0] in ('catalogcaptions', 'rebuildpreview', 'rebuildapprove')]
+        assert order[-2:] == ['rebuildpreview', 'rebuildapprove'] and order.count('catalogcaptions') == 8, order
+        assert order.index('rebuildapprove') > max(i for i, op in enumerate(order) if op == 'catalogcaptions')
+        assert not errors, errors
+        browser.close()
+    finally:
+        TOPICS[1] = original
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -554,5 +655,6 @@ with sync_playwright() as playwright:
         scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
         scenario_context(playwright)
         scenario_backup_closed(playwright)
+        scenario_markdown_and_metadata(playwright)
 print(json.dumps(report))
 print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')
