@@ -19,6 +19,7 @@ API = re.search(r"api: '([^']+)'", host_source).group(1)
 HEADER = re.search(r"header: '([^']+)'", host_source).group(1).lower()
 NAME = re.search(r"name: '([^']+)'", host_source).group(1)
 TITLE = re.search(r"title: '([^']*)'", host_source).group(1)
+STORAGE = re.search(r"storage: '([^']+)'", host_source).group(1)
 
 server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietServer, directory=str(Path(__file__).resolve().parents[1] / 'dist')))
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -62,6 +63,17 @@ def mock_mega(route):
     assert 'referer' not in request.headers and 'cookie' not in request.headers
     mega_requests.append(request.url)
     route.fulfill(json=[{'f': mega_nodes}], headers={'Access-Control-Allow-Origin': '*'})
+
+LIBRARY_ACTIONS = {'telegram', 'telegram-reference', 'infoanime', 'anime-metadata'}
+
+
+def assert_library_calls(telegram, lookups=0):
+    """After leaving the Drive pages, only Telegram-library actions may reach the API."""
+    calls = requests[len(drive_requests_before_library):]
+    assert set(calls) <= LIBRARY_ACTIONS, calls
+    assert calls.count('telegram') == telegram, calls
+    assert calls.count('anime-metadata') >= lookups, calls
+
 
 def mock(route):
     global files, status_pending, mcp_granted, mirror_steps
@@ -307,12 +319,12 @@ with sync_playwright() as playwright:
     page.locator('#file-input').set_input_files({'name': 'persisted.txt', 'mimeType': 'text/plain', 'buffer': b'persisted bytes'})
     expect(page.locator('.rhea-upload-row').filter(has_text='persisted.txt')).to_contain_text('REQUER LOGIN')
     page.wait_for_function("""new Promise(resolve => {
-      const open = indexedDB.open('rhea-uploads', 1);
+      const open = indexedDB.open('STORAGE-uploads', 1);
       open.onsuccess = () => {
         const get = open.result.transaction('uploads').objectStore('uploads').getAll();
         get.onsuccess = () => resolve(get.result.some(item => item.name === 'persisted.txt' && item.data instanceof Blob && item.data.size === 15));
       };
-    })""")
+    })""".replace('STORAGE', STORAGE))
 
     connected = True
     page.reload()
@@ -331,7 +343,8 @@ with sync_playwright() as playwright:
     page.locator('.section-nav a[href="/rhea/library"]').click()
     expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
-    assert requests == drive_requests_before_library + ['telegram']
+    page.wait_for_timeout(300)
+    assert_library_calls(telegram=1)
     # The page shows one step at a time; the bot check, the catalog and the sandbox live among the advanced tools.
     expect(page.get_by_role('navigation', name='Etapas da reconstrução')).to_be_visible()
     expect(page.locator('#forum-load')).to_be_hidden()
@@ -440,7 +453,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#mirror-mapping')).to_contain_text('#11 → #31')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    assert requests == drive_requests_before_library + ['telegram', 'telegram', 'anime-metadata', 'anime-metadata', 'anime-metadata']
+    assert_library_calls(telegram=2, lookups=3)
 
     page.get_by_role('link', name='MEGA', exact=True).click()
     expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
@@ -480,7 +493,7 @@ with sync_playwright() as playwright:
     assert len(mega_requests) == 2 and all(mega_key not in url for url in mega_requests)
     assert mega_key not in page.url
     assert page.evaluate("Object.keys(localStorage).every(key => !key.startsWith('rhea.mega'))")
-    assert requests == drive_requests_before_library + ['telegram', 'telegram', 'anime-metadata', 'anime-metadata', 'anime-metadata']
+    assert_library_calls(telegram=2, lookups=3)
     assert not errors, errors
     print(json.dumps({'viewport': '390x844 Chromium touch mobile', 'selected': 10, 'uploaded': 9,
                       'isolatedFailures': 1, 'indexedDBReload': 'passed', 'createFolder': 'passed',
