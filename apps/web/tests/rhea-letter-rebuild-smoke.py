@@ -96,7 +96,9 @@ state = {}
 def fresh_state(**changes):
     state.clear()
     state.update({'waits': {}, 'fail': {}, 'hold': set(), 'backup_closed': False, 'lookup': {},
-                  'lookup_waits': {}, 'lookup_hold': set()})
+                  'lookup_waits': {}, 'lookup_hold': set(),
+                  # A reference is always present in the Drive; these fixtures' files are simply not listed in it.
+                  'reference': '# Animes\n## Unlisted Fixture\n- `[Fixture] Unlisted Fixture - 01 [1080p] [0000FFFF]`\n'})
     state.update(changes)
     calls.clear(); lookups.clear(); infoanime.clear(); held.clear()
 
@@ -153,7 +155,8 @@ def respond(route):
             # A provider entry titled exactly like the query: one per work, as a well-curated database would.
             title = data.get('title')
             route.fulfill(json={'state': 'candidates', 'candidates': [{'id': 9000 + len(lookups), 'provider': provider,
-                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26, 'studios': [], 'genres': []}]})
+                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26,
+                **({'studios': [], 'genres': []} if state.get('lookup_sparse') else {'studios': ['Fixture Studio'], 'genres': ['Drama']})}]})
             return
         answer = state['lookup'].get(key) or state['lookup'].get(provider)
         status, payload = answer if answer else (200, {'state': 'candidates', 'candidates': []})
@@ -273,6 +276,8 @@ def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
 
 def open_requests(page):
     page.goto(base)
+    page.locator('#forum-reference').click()
+    expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
     page.locator('#forum-load').click()
     page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-organize')).to_be_visible()
@@ -564,8 +569,10 @@ def scenario_markdown_and_metadata(playwright):
                [doc(1200 + n, f'[Fixture] Tsuki ga Kirei - {n:02d} [720p].mkv') for n in range(1, 3)])
     markdown = ('# Animes\n## Kanade Sky\n' + ''.join(f'[Fixture] Kanade Sky - {n:02d} [1080p] [{n:08X}]\n' for n in range(1, 24)) +
                 '## Kotone Field\n### 2nd Season\n' + ''.join(f'[Fixture] Kotone Field S2 - {n:02d} [1080p] [{n + 100:08X}]\n' for n in range(1, 15)))
-    original = TOPICS[1]
+    original, original_k = TOPICS[1], TOPICS[30]
     TOPICS[1] = mangled
+    # The letter's first work has a cover written by the operator; it receives the MyAnimeList sheet below it.
+    TOPICS[30] = [{'id': 2000, 'kind': 'cover', 'heading': 'Kestrel Acorn', 'caption': 'Kestrel Acorn [1.2GB]'}] + original_k
     try:
         fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True)
         browser, page, errors = launch(playwright)
@@ -586,13 +593,14 @@ def scenario_markdown_and_metadata(playwright):
         metadata = page.locator('#enrich-rebuild-metadata')
         for _ in range(120):
             page.clock.run_for(500)
-            if 'obras com ficha' in metadata.inner_text() and 'InfoAnime:' not in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
+            if 'obras com ficha' in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
                 break
-        # MyAnimeList first; then InfoAnime is asked about every work (no page found in this fixture).
-        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha · 0 conferidas no InfoAnime.')
-        assert infoanime.count('search') >= 29, infoanime
+        # Complete entries with a known fansub: InfoAnime is not asked at all.
+        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha.')
+        assert infoanime.count('search') == 0, infoanime
         assert len([item for item in lookups if item.get('provider') == 'mal']) == 29, lookups
-        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 244 publicações')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text('as capas recebem a ficha técnica do MyAnimeList')
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('37 legendas recebem o nome do Markdown')
         page.locator('#enrich-rebuild-works > summary').click()
         works = page.locator('#enrich-rebuild-work-list')
@@ -604,24 +612,49 @@ def scenario_markdown_and_metadata(playwright):
         assert copies() == [] and 'captioned' not in state, 'nothing is written before the authorization'
         approve.click()
         publish = page.locator('#enrich-publish-status')
-        expect(publish).to_contain_text('Aplicando os nomes do Markdown às legendas')
+        expect(publish).to_contain_text('Aplicando os nomes do Markdown e as fichas às legendas')
         for _ in range(60):
             page.clock.run_for(500)
             if 'Cópia em andamento no servidor' in publish.inner_text():
                 break
             page.wait_for_timeout(100)
         expect(publish).to_contain_text('Cópia em andamento no servidor')
-        names = [post['name'] for post in state['captioned']]
+        names = [post['name'] for post in state['captioned'] if 'name' in post]
         assert len(names) == 37, len(names)
+        covers = [post for post in state['captioned'] if post.get('kind') == 'cover']
+        assert [post['id'] for post in covers] == [2000], covers
+        assert covers[0]['caption'] == 'Kestrel Acorn [1.2GB]'
+        assert covers[0]['details'].startswith('Ficha técnica · Kestrel Acorn\nSérie de TV · 2020 · 26 episódios'), covers[0]['details']
+        assert 'Fansub: Fixture' in covers[0]['details'] and 'https://myanimelist.net/anime/' in covers[0]['details']
         assert names[0] == '[Fixture] Kanade Sky - 01 [1080p] [00000001]', names[0]
         assert '[Fixture] Kotone Field S2 - 01 [1080p] [00000065]' in names
         order = [call[0] for call in calls if call[0] in ('catalogcaptions', 'rebuildpreview', 'rebuildapprove')]
-        assert order[-2:] == ['rebuildpreview', 'rebuildapprove'] and order.count('catalogcaptions') == 8, order
+        assert order[-2:] == ['rebuildpreview', 'rebuildapprove'] and order.count('catalogcaptions') == 9, order
         assert order.index('rebuildapprove') > max(i for i, op in enumerate(order) if op == 'catalogcaptions')
         assert not errors, errors
         browser.close()
     finally:
-        TOPICS[1] = original
+        TOPICS[1], TOPICS[30] = original, original_k
+
+
+def scenario_reference_missing(playwright):
+    # Without the Markdown the letter is not copied: the names would stay as Telegram shows them.
+    fresh_state()
+    state.pop('reference')
+    browser, page, errors = launch(playwright)
+    page.goto(base)
+    page.locator('#forum-reference').click()
+    expect(page.locator('#forum-reference-status')).to_contain_text('Nenhum Markdown de referência')
+    page.locator('#forum-load').click()
+    page.locator('#forum-topic').select_option('1')
+    page.locator('#forum-organize').click()
+    page.get_by_role('button', name='Organizar letra K').click()
+    expect(page.locator('#enrich-rebuild-status')).to_contain_text('só é copiada com os nomes do Markdown')
+    expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum Markdown de referência')
+    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    assert copies() == [] and not telegram(operation='rebuildpreview'), calls
+    assert not errors, errors
+    browser.close()
 
 
 def scenario_baseline(playwright):
@@ -656,5 +689,6 @@ with sync_playwright() as playwright:
         scenario_context(playwright)
         scenario_backup_closed(playwright)
         scenario_markdown_and_metadata(playwright)
+        scenario_reference_missing(playwright)
 print(json.dumps(report))
 print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

@@ -76,11 +76,9 @@ def respond(route):
     request = route.request
     url = request.url
     if '/telegram-reference' in url:
-        assert request.method == 'GET'
-        if 'reference' in state:
-            route.fulfill(body=state['reference'], content_type='text/plain; charset=utf-8')
-        else:
-            route.fulfill(status=404, json={'code': 'reference_missing'})
+        # The Drive reference exists; the fixture's files are not listed in it.
+        route.fulfill(body='# Animes\n## Unlisted Fixture\n- `[Fixture] Unlisted Fixture - 01 [1080p] [0000FFFF]`\n',
+                      content_type='text/plain; charset=utf-8')
         return
     if '/infoanime' in url:
         query = dict(re.findall(r'[?&]([a-z]+)=([^&]*)', url))
@@ -217,6 +215,8 @@ def small_targets(page):
 
 def reach_enrichment(page, expected='Tsuki ga Kirei'):
     page.goto(base)
+    page.locator('#forum-reference').click()
+    expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
     page.locator('#forum-load').click()
     page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-status')).to_contain_text('arquivos disponíveis')

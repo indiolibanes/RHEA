@@ -8,15 +8,15 @@ import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './l
 import { letterFor } from './catalog.mjs';
 import { rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
-import { forumEnrichmentSnapshot, readSourcePage } from './forum-panel.mjs';
+import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
-import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catalogCaptionResponse,
-  hasReleaseCaption } from './catalog-caption-contract.mjs';
+import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catalogCaptionResponse, coverDetails,
+  hasCoverDetails, hasReleaseCaption } from './catalog-caption-contract.mjs';
 import { importMetadata } from './metadata-import.mjs';
-import { crossCheck } from './infoanime-check.mjs';
+import { crossCheck, fansubOf } from './infoanime-check.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#enrich-' + id);
@@ -536,12 +536,14 @@ function clearRebuild() {
 function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
   const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
-  const names = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
-  get('rebuild-summary').textContent += names ? ' · ao autorizar, ' + names +
-    (names === 1 ? ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown') + ' antes da cópia' : '';
+  const names = [...corrections.values()].flat().filter(post => post.kind !== 'cover').length;
+  const covers = plan.groups.filter(group => group.header).length;
+  get('rebuild-summary').textContent += names || covers ? ' · ao autorizar, antes da cópia: ' + [
+    names ? names + (names === 1 ? ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown') : '',
+    covers ? 'as capas recebem a ficha técnica do MyAnimeList' : ''].filter(Boolean).join(' e ') : '';
   publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order }, plan.order,
-    { beforeApprove: captionStep(corrections) });
+    { beforeApprove: captionStep(plan) });
   setStep('review');
 }
 
@@ -752,7 +754,10 @@ function renderRebuildPlan({ posts, complete }) {
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
     !plan.order.length ? 'Nenhuma publicação encontrada para esta letra.' :
     plan.order.length > rebuildLimit ? 'O leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.' :
-    plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' : '';
+    plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' :
+    // Without the Markdown the copy would keep the names Telegram shows: wait for it instead of copying.
+    !source.reference ? (referenceStatus().loading ? 'Carregando o Markdown de referência do Google Drive…' :
+      'A letra só é copiada com os nomes do Markdown, e ele não foi carregado. ' + (referenceStatus().message || 'Toque em Atualizar Markdown.')) : '';
   say('rebuild-status', blocker || '');
   const summary = get('rebuild-summary');
   summary.hidden = !plan;
@@ -1159,7 +1164,8 @@ function rememberCandidate(provider, query, candidate) {
 }
 
 const workLabel = group => (group.referenceSeries ?? group.title) +
-  (group.edition ? ' · ' + group.edition : group.season ? ' · Temporada ' + group.season : '');
+  (group.film ? ' · Filme' : group.edition ? ' · ' + group.edition : group.season ? ' · Temporada ' + group.season : '') +
+  (group.release ? ' · ' + group.release : '');
 const fichaLine = candidate => [candidate.titles?.[0], animeFormats[candidate.format], candidate.year,
   candidate.episodes && candidate.episodes + ' episódios'].filter(Boolean).join(' · ');
 
@@ -1206,6 +1212,8 @@ async function importLetterMetadata(plan) {
   letterMetadata?.controller.abort();
   const controller = new AbortController();
   const run = letterMetadata = { key, controller, partial: new Map() };
+  // The authorization waits for this promise, so the covers get the entries found for their works.
+  run.settled = (async () => {
   const provider = animeProviderPreference();
   const feedback = get('rebuild-metadata');
   feedback.hidden = false;
@@ -1238,16 +1246,17 @@ async function importLetterMetadata(plan) {
   run.result = result;
   const summary = () => {
     const review = run.result.unresolved.length;
-    const checked = run.infoanime ? [...run.infoanime.values()].filter(item => item.state === 'confirmed').length : 0;
+    const asked = run.infoanime?.size ?? 0;
     return (result.fatal ? lookupMessage(result.fatal, provider) + ' ' : animeProviders[provider] + ': ') +
       run.result.imported.size + '/' + plan.groups.length + ' obras com ficha' +
-      (run.infoanime ? ' · ' + checked + ' conferidas no InfoAnime' : '') +
+      (asked ? ' · ' + asked + (asked === 1 ? ' consultada' : ' consultadas') + ' no InfoAnime' : '') +
       (review ? ' · ' + review + ' sem ficha automática (a cópia não depende delas).' : '.');
   };
-  feedback.textContent = summary() + (result.fatal ? '' : ' Conferindo no InfoAnime…');
+  feedback.textContent = summary();
   renderLetterWorks(plan, run);
   if (result.fatal && provider === 'mal') return;
-  // Second source: InfoAnime confirms the entry and the fansub, and names the entry MyAnimeList search missed.
+  // Second source, only where MyAnimeList left something open (no entry, missing fields, an unread fansub, the same
+  // work in several fansubs): InfoAnime confirms the entry and the fansub and names the entry the search missed.
   const api = (query, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op: query, ...params }), {
     credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: controller.signal }).then(response => response.json());
   const checked = await crossCheck(plan.groups, result.imported, {
@@ -1255,19 +1264,22 @@ async function importLetterMetadata(plan) {
     search: title => api('search', { title }),
     work: id => api('work', { id: String(id) }),
     lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, controller.signal, 'mal'),
-    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' InfoAnime: ' + (index + 1) + '/' + total + '…'; },
+    reference: source.reference,
+    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' Conferindo no InfoAnime: ' + (index + 1) + '/' + total + '…'; },
   }).catch(() => undefined);
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   if (checked) {
     run.infoanime = checked.results;
     for (const [key, item] of checked.results) {
-      if (item.state !== 'filled') continue;
+      if (!item.candidate) continue;
       result.imported.set(key, item.candidate);
       result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
     }
   }
   feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.');
   renderLetterWorks(plan, run);
+  })();
+  return run.settled;
 }
 
 const infoAnimeNotes = {
@@ -1275,6 +1287,7 @@ const infoAnimeNotes = {
   same_entry: item => 'mesma ficha no InfoAnime' + (item.fansub ? ', sem ' + item.fansub + ' na lista de fansubs' : ''),
   conflict: item => 'InfoAnime aponta outra ficha' + (item.work?.title ? ' (' + item.work.title + ')' : '') + ' · conferir',
   filled: item => 'ficha indicada pelo InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
+  corrected: item => 'ficha corrigida pelo InfoAnime pelo fansub ' + item.fansub,
 };
 
 // Markdown release names that differ from what the Telegram shows, grouped by the topic that holds each post.
@@ -1292,15 +1305,32 @@ function captionCorrections(plan, currentPosts) {
       if (!topics.has(topicId)) topics.set(topicId, []);
       topics.get(topicId).push({ id: post.id, filename: original.filename, name, caption });
     }
+    // The cover of the work gets the technical sheet of the entry imported for it, below its own caption.
+    const cover = group.header && originals.get(group.header.id);
+    // Covers are read from the letter's own topic, also when they now lead files from Requests.
+    const coverTopic = rebuildSelection.current.id;
+    const candidate = letterMetadata?.result?.imported.get(group.key);
+    if (cover?.kind === 'cover' && !cover.protected && candidate && !hasCoverDetails(cover.caption)) {
+      const details = coverDetails(candidate, { caption: cover.caption ?? '', fansub: group.release ?? fansubOf(group, source.reference) });
+      if (details) {
+        if (!topics.has(coverTopic)) topics.set(coverTopic, []);
+        topics.get(coverTopic).push({ id: cover.id, kind: 'cover', details, caption: cover.caption ?? '' });
+      }
+    }
   }
   return topics;
 }
 
-function captionStep(corrections) {
-  const total = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
-  if (!total) return undefined;
+function captionStep(plan) {
   const channelId = rebuildSelection.channelId;
   return async (signal, say) => {
+    // The entries are still being looked up: wait, so every cover gets its sheet in this same authorization.
+    if (letterMetadata?.settled && !letterMetadata.result?.imported) say('Aguardando as fichas do MyAnimeList antes de escrever as legendas…');
+    await letterMetadata?.settled;
+    if (signal.aborted) return false;
+    const corrections = captionCorrections(plan, rebuildInventory?.posts ?? []);
+    const total = [...corrections.values()].reduce((sum, posts) => sum + posts.length, 0);
+    if (!total) return false;
     let done = 0;
     let updated = 0;
     for (const [topicId, posts] of corrections) {
@@ -1308,7 +1338,7 @@ function captionStep(corrections) {
         const batch = posts.slice(start, start + catalogCaptionBatch);
         const input = catalogCaptionInput({ channelId, topicId, confirm: true, posts: batch });
         if (!input) { start += batch.length; done += batch.length; continue; }
-        say('Aplicando os nomes do Markdown às legendas · ' + done + '/' + total + '…');
+        say('Aplicando os nomes do Markdown e as fichas às legendas · ' + done + '/' + total + '…');
         const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
@@ -1334,7 +1364,7 @@ function captionStep(corrections) {
         start += batch.length;
       }
     }
-    say(updated + ' legendas com o nome do Markdown. Conferindo a letra antes de copiar…');
+    say(updated + (updated === 1 ? ' legenda atualizada' : ' legendas atualizadas') + ' com os nomes do Markdown e as fichas. Conferindo a letra antes de copiar…');
     return updated > 0;
   };
 }

@@ -423,6 +423,7 @@ export async function onRequest({ request, env, data, params }) {
         ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment',
         ...(version.modifiedTime && { 'X-Rhea-Reference-Modified': version.modifiedTime }),
         ...(version.md5 && { 'X-Rhea-Reference-Version': version.md5.slice(0, 8) }),
+        ...(version.name && { 'X-Rhea-Reference-Name': encodeURIComponent(version.name) }),
         'Content-Security-Policy': "default-src 'none'; sandbox",
       } });
     }
