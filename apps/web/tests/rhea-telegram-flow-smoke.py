@@ -444,12 +444,13 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(cards.last).to_contain_text('Destino: Letter T [NEW]')
         assert calls[-2:] == ['forumtopics', 'forumpage'], calls[-3:]
         previous_count = len(lookups)
-        state['lookup'] = [(200, {'state': 'candidates', 'candidates': [{**candidate, 'titles': ['Tada-kun']}]}),
-                           (200, {'state': 'candidates', 'candidates': [candidate]})]
+        previous_writes = calls.count('rebuildapprove')
+        state['lookup'] = []
         page.get_by_role('button', name='Organizar letra T').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('7 publicações por destino')
-        expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
-        assert len(lookups) == previous_count
+        expect(page.get_by_role('button', name='Autorizar escrita')).to_be_enabled(timeout=15000)
+        assert any(query.get('title') == 'Tada-kun' for query in lookups[previous_count:]), lookups
+        assert calls.count('rebuildapprove') == previous_writes
         state['extra_intake'] = False
         state['replacement'] = False
 
