@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readTelegramReference } from '../src/rhea/telegram-reference.mjs';
 
-const name = 'RHEA - Referência de nomes.md';
+const name = 'RHEA — Files Structured.md';
 const text = '## Aurora\n- `[Fixture] Aurora - 01.mkv`\n';
 const bytes = new TextEncoder().encode(text);
 const root = { id: 'rhea-root' };
