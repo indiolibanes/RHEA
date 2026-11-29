@@ -34,6 +34,9 @@ let active;
 let lastFailure;
 let cursor = null;
 let reference;
+let referenceSource;
+let referenceVersion = '';
+let referenceRequest;
 let channelId;
 let visible = 80;
 
@@ -82,13 +85,44 @@ function refreshButtons() {
   get('organize').disabled = Boolean(active);
 }
 
-async function read(operation, input) {
+// A paused read shows a live countdown beside the status (outside the live region) and, when the operator
+// started it, runs again by itself once at the deadline. The seconds come from the clock, never from Telegram.
+function waitLine() {
+  let line = status.nextElementSibling;
+  if (line?.id !== 'forum-wait') {
+    line = Object.assign(element('p'), { id: 'forum-wait', className: 'library-wait', hidden: true });
+    line.setAttribute('role', 'timer');
+    status.after(line);
+  }
+  return line;
+}
+
+function pauseRead(operation, retry) {
+  const line = waitLine();
+  const what = operation === 'forumtopics' ? 'A leitura dos tópicos' : 'A leitura do tópico';
+  const scheduled = retry && sharedTelegramPause.wait('forum', {
+    render(left) { line.hidden = !left; line.textContent = left ? what + ' continua em ' + formatWait(left) : ''; },
+    resume() { line.hidden = true; void retry(); },
+  });
+  status.textContent = scheduled ? 'O Telegram pediu uma pausa. ' + what + ' continua sozinha ao fim da espera.' :
+    sharedTelegramPause.remaining() ? 'O Telegram pediu uma pausa de ' + formatWait(sharedTelegramPause.remaining()) + '.' :
+      'O Telegram pediu uma pausa sem informar o prazo. Tente de novo em alguns minutos.';
+}
+
+function cancelPausedRead() {
+  sharedTelegramPause.cancel('forum');
+  const line = status.nextElementSibling;
+  if (line?.id === 'forum-wait') line.hidden = true;
+}
+
+async function read(operation, input, retry) {
   if (active) return null;
   lastFailure = undefined;
+  cancelPausedRead();
   // The Telegram pause is shared with the letter review: no read is sent before the deadline.
   if (sharedTelegramPause.remaining()) {
     lastFailure = { state: 'rate_limited', retryAfter: sharedTelegramPause.remaining() };
-    status.textContent = 'O Telegram pediu uma pausa. Aguarde ' + formatWait(sharedTelegramPause.remaining()) + '.';
+    pauseRead(operation, retry);
     return null;
   }
   const request = new AbortController();
@@ -103,10 +137,10 @@ async function read(operation, input) {
     if (request.signal.aborted) return null;
     if (!response.ok) {
       lastFailure = { state: result.state ?? 'unavailable' };
-      if (result.state === 'rate_limited') lastFailure = sharedTelegramPause.record(result);
-      status.textContent = result.state === 'rate_limited' && lastFailure.retryAfter ?
-        'O Telegram pediu uma pausa. Aguarde ' + formatWait(lastFailure.retryAfter) + '.' :
-        errors[result.state] ?? 'Não foi possível ler o inventário.';
+      if (result.state === 'rate_limited') {
+        lastFailure = sharedTelegramPause.record(result);
+        pauseRead(operation, retry);
+      } else status.textContent = errors[result.state] ?? 'Não foi possível ler o inventário.';
       return null;
     }
     return result.forum;
@@ -133,7 +167,7 @@ function topicChoices() {
 }
 
 async function readTopics(next) {
-  const data = await read('forumtopics', { cursor: next });
+  const data = await read('forumtopics', { cursor: next }, () => readTopics(next));
   if (!data) return;
   if (channelId && channelId !== data.channelId) reset();
   if (next === null) {
@@ -151,11 +185,12 @@ async function readTopics(next) {
   refreshButtons();
 }
 
-async function readPosts() {
+async function readPosts(retry = true) {
   const topicId = Number(topicSelect.value);
   if (!topics.has(topicId)) return false;
   const selected = current() ?? { next: null, posts: new Map() };
-  const data = await read('forumpage', { topicId, cursor: selected.next });
+  const data = await read('forumpage', { topicId, cursor: selected.next },
+    retry ? () => { if (Number(topicSelect.value) === topicId) void readPosts(); } : undefined);
   if (!data) return false;
   if (data.channelId !== channelId || data.topicId !== topicId) {
     reset();
@@ -179,7 +214,8 @@ export async function readSourcePage(topicId, channel) {
   if (Number(topicSelect.value) !== topicId || channel !== channelId) return { state: 'changed' };
   if (current()?.next === null) return { state: 'ok' };
   if (active) return { state: 'busy' };
-  return await readPosts() ? { state: 'ok' } : lastFailure ?? { state: 'unavailable' };
+  // The letter review schedules its own resumption for this read.
+  return await readPosts(false) ? { state: 'ok' } : lastFailure ?? { state: 'unavailable' };
 }
 
 function describeTopic(selected) {
@@ -271,14 +307,14 @@ function render() {
 function reset() {
   active?.abort();
   active = undefined;
+  cancelPausedRead();
   topics.clear();
   inventories.clear();
   notifyInventoryChanged();
   cursor = null;
-  channelId = reference = undefined;
+  channelId = undefined;
   visible = 80;
-  get('reference').value = get('query').value = '';
-  get('reference-status').textContent = '';
+  get('query').value = '';
   status.textContent = 'Toque em Ler tópicos para começar.';
   topicChoices();
   refreshButtons();
@@ -299,32 +335,84 @@ topicSelect.addEventListener('change', () => {
   else status.textContent = 'Selecione um tópico para ver os arquivos.';
 });
 get('query').addEventListener('input', () => { visible = 80; render(); });
-get('reference').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  const notice = message => get('reference-status').textContent = message +
-    (reference ? ' A referência anterior continua em uso.' : '');
-  if (file.size > 2 * 1024 * 1024) {
-    notice('O Markdown pode ter até 2 MiB.');
-    return;
-  }
+async function refreshReference() {
+  if (referenceRequest) return;
+  const request = new AbortController();
+  referenceRequest = request;
+  const { signal } = request;
+  const feedback = get('reference-status');
+  get('reference').disabled = true;
+  feedback.textContent = 'Consultando o Markdown no Google Drive…';
+  const notice = message => feedback.textContent = message + (reference ? ' A versão anterior válida' +
+    (referenceVersion ? ' (' + referenceVersion + ')' : '') + ' foi mantida.' : '');
   try {
-    const text = await file.text();
-    if (event.target.files[0] !== file) return;
-    const next = filenameReference(text);
-    if (!next.count) {
-      notice('Nenhum nome de arquivo foi reconhecido no Markdown.');
+    const response = await fetch('/api/rhea/telegram-reference', {
+      credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
+    });
+    if (signal.aborted) return;
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      if (signal.aborted) return;
+      if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') {
+        reference = referenceSource = undefined;
+        notifyInventoryChanged();
+        render();
+        const message = payload?.code === 'drive_connection_required' ?
+          'Conecte o Google Drive em Armazenamento e toque em Atualizar Markdown.' :
+          'Entre no Private e confira a conexão com o Google Drive.';
+        feedback.textContent = message;
+        return;
+      }
+      notice(payload?.code === 'reference_missing' ?
+        'Confira se RHEA - Referência de nomes.md está na raiz autorizada da RHEA e acessível à conta conectada.' :
+        payload?.code === 'reference_ambiguous' ? 'Confira se há apenas uma referência com esse nome na pasta da RHEA.' :
+        response.status === 413 || response.status === 415 ? 'Use um arquivo Markdown de até 2 MiB.' :
+        'Não foi possível atualizar o Markdown do Drive. Tente novamente.');
       return;
     }
-    reference = next;
-    notifyInventoryChanged();
-    get('reference-status').textContent = reference.count +
-      (reference.count === 1 ? ' nome de referência carregado' : ' nomes de referência carregados') + ' neste navegador.';
+    if (!/^text\/plain(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+      notice('O Private devolveu um formato inesperado para o Markdown.');
+      return;
+    }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await response.arrayBuffer());
+    if (signal.aborted) return;
+    const modified = Date.parse(response.headers.get('X-Rhea-Reference-Modified') ?? '');
+    const version = Number.isFinite(modified) ? 'versão de ' + new Intl.DateTimeFormat('pt-BR',
+      { dateStyle: 'short', timeStyle: 'short' }).format(modified) : '';
+    if (referenceSource !== text) {
+      const next = filenameReference(text);
+      if (!next.count) {
+        notice('Nenhum nome de arquivo foi reconhecido no Markdown.');
+        return;
+      }
+      reference = next;
+      referenceSource = text;
+      referenceVersion = version;
+      notifyInventoryChanged();
+      render();
+    }
+    feedback.textContent = 'Referência de nomes em uso: ' + reference.count +
+      (reference.count === 1 ? ' nome' : ' nomes') + (referenceVersion ? ', ' + referenceVersion : '') + ', do Google Drive.';
   } catch {
-    if (event.target.files[0] === file) notice('Não foi possível ler o Markdown.');
+    if (!signal.aborted) notice('Não foi possível ler o Markdown do Drive. Tente novamente.');
+  } finally {
+    if (referenceRequest === request) {
+      referenceRequest = undefined;
+      get('reference').disabled = false;
+    }
   }
-  render();
-});
+}
+
+let shown = root.dataset.telegramAutoload === 'true';
+function closeReference() {
+  referenceRequest?.abort();
+  referenceRequest = reference = referenceSource = undefined;
+  referenceVersion = '';
+  get('reference').disabled = false;
+  get('reference-status').textContent = '';
+  reset();
+}
+get('reference').addEventListener('click', refreshReference);
 // InfoAnime's list of Brazilian fansub groups teaches the parser which leading word of a flattened filename is
 // the group ("ottofansub_Koori_…"), also for groups the Markdown does not list yet. Read once per page load.
 let fansubsLoaded;
@@ -342,8 +430,17 @@ async function loadFansubs() {
     fansubsLoaded = false;
   }
 }
-root.addEventListener('rhea:telegram-show', () => { void loadFansubs(); });
-root.addEventListener('rhea:telegram-hide', reset);
+
+root.addEventListener('rhea:telegram-show', () => {
+  shown = true;
+  void refreshReference();
+  void loadFansubs();
+  // Opening the tab reads the topic list once (a single read RPC); later visits reuse it.
+  if (!topics.size && !active) void readTopics(null);
+});
+root.addEventListener('rhea:telegram-hide', () => { shown = false; closeReference(); });
 root.addEventListener('rhea:forum-clear', reset);
-window.addEventListener('pagehide', reset);
+window.addEventListener('pagehide', closeReference);
+window.addEventListener('pageshow', event => { if (event.persisted && shown) void refreshReference(); });
 reset();
+if (shown) void refreshReference();

@@ -38,13 +38,13 @@ test('uses the configured MyAnimeList client ID only at the official API and map
     assert.equal(target.searchParams.get('nsfw'), 'false');
     assert.match(target.searchParams.get('fields'), /studios/);
     assert.equal(init.redirect, 'manual');
-    assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), 'fixture-client-id');
+    assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), 'c'.repeat(32));
     assert.equal(init.body, undefined);
     return Response.json({ data: [null, { node: { id: 75, title: 'Synthetic T', media_type: 'tv', start_date: '2017-04-07',
       end_date: '2017-06-23', status: 'finished_airing', mean: 8.2, source: 'original', rating: 'pg_13',
       synopsis: 'A fixture story.', num_episodes: 12, average_episode_duration: 1500, studios: [{ name: 'Fixture Studio' }],
       genres: [{ name: 'Romance' }], main_picture: { large: 'https://cdn.myanimelist.net/images/anime/9/3.jpg' } } }] });
-  }, { env: { RHEA_MAL_CLIENT_ID: 'fixture-client-id' } });
+  }, { env: { RHEA_MAL_CLIENT_ID: 'c'.repeat(32) } });
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { state: 'candidates', candidates: [{
     id: 75, provider: 'mal', titles: ['Synthetic T'], format: 'TV', year: 2017, episodes: 12, duration: 25,
@@ -63,16 +63,21 @@ test('requires a configured MAL ID and rejects private fields and arbitrary prov
   assert.equal((await call({ ...input, provider: 'https://untrusted.invalid' }, noFetch)).status, 400);
 });
 
-test('sends the session MAL Client ID only in the MyAnimeList header', async () => {
+test('sends the session MAL Client ID only in the MyAnimeList header, after the server binding', async () => {
   const clientId = 'a'.repeat(32);
   const stored = 'b'.repeat(32);
   const reply = await call({ title: 'Synthetic T', provider: 'mal', malClientId: clientId }, (endpoint, init) => {
     assert.equal(new URL(endpoint).host, 'api.myanimelist.net');
-    assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), clientId);
-    assert.ok(!endpoint.includes(clientId));
+    assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), stored);
+    assert.ok(!endpoint.includes(clientId) && !endpoint.includes(stored));
     return Response.json({ data: [] });
   }, { env: { RHEA_MAL_CLIENT_ID: stored } });
   assert.deepEqual(await reply.json(), { state: 'candidates', candidates: [] });
+  const session = await call({ title: 'Synthetic T', provider: 'mal', malClientId: clientId }, (endpoint, init) => {
+    assert.equal(new Headers(init.headers).get('X-MAL-Client-ID'), clientId);
+    return Response.json({ data: [] });
+  });
+  assert.deepEqual(await session.json(), { state: 'candidates', candidates: [] });
   const noFetch = () => assert.fail('A credential outside its provider must not be sent.');
   assert.equal((await call({ title: 'Synthetic T', malClientId: clientId }, noFetch)).status, 400);
   assert.equal((await call({ title: 'Synthetic T', provider: 'mal', malClientId: 'invalid' }, noFetch)).status, 400);

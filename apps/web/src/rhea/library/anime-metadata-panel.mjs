@@ -1,6 +1,6 @@
 import { animeFormats as formats, animeProviders, lookupAnime, lookupMessage,
   setSessionMalClientId, validMalClientId } from './anime-lookup.mjs';
-import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
+import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider, setMalServerState } from './anime-provider-preference.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const form = root.querySelector('#anime-lookup-form');
@@ -20,6 +20,10 @@ const credentialForm = root.querySelector('#mal-client-form');
 const credential = root.querySelector('#mal-client-id');
 const clearCredential = root.querySelector('#mal-client-clear');
 const credentialStatus = root.querySelector('#mal-client-status');
+const malSettings = root.querySelector('#mal-settings');
+const malServerStatus = root.querySelector('#mal-server-status');
+const malSettingsHint = root.querySelector('#mal-settings-hint');
+let configurationRequest;
 
 function clearMalCredential() {
   setSessionMalClientId(undefined);
@@ -41,8 +45,57 @@ credentialForm.addEventListener('submit', event => {
   root.dispatchEvent(new Event('rhea:mal-client-ready'));
 });
 clearCredential.addEventListener('click', clearMalCredential);
-root.addEventListener('rhea:telegram-hide', clearMalCredential);
-window.addEventListener('pagehide', clearMalCredential);
+
+async function checkMalConfiguration() {
+  if (configurationRequest) return;
+  const request = new AbortController();
+  configurationRequest = request;
+  try {
+    const response = await fetch(endpoint, {
+      credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: request.signal,
+    });
+    if (!response.ok) throw new Error('MAL configuration unavailable');
+    const { malConfigured, mal } = await response.json();
+    if (request.signal.aborted) return;
+    if (typeof malConfigured !== 'boolean') throw new Error('Invalid MAL configuration status');
+    // configured (binding present) ≠ working (MyAnimeList accepted it) ≠ refused (credential rejected).
+    const state = malConfigured ? (['working', 'refused', 'rate_limited', 'unavailable'].includes(mal) ? mal : 'unavailable') : 'missing';
+    setMalServerState(state);
+    root.dispatchEvent(new Event('rhea:mal-state'));
+    const needsSession = state === 'missing' || state === 'refused';
+    malSettings.hidden = !needsSession;
+    if (!needsSession) clearMalCredential();
+    if (state === 'working') saveAnimeProvider('mal');
+    malServerStatus.textContent = {
+      working: 'MyAnimeList conectado pelo servidor. É a fonte dos metadados.',
+      refused: 'O MyAnimeList recusou o Client ID do servidor. Atualize a configuração do MAL. A organização da letra pode seguir com a referência de nomes disponível.',
+      rate_limited: 'MyAnimeList configurado no servidor; ele pediu uma pausa e será usado quando responder.',
+      unavailable: 'MyAnimeList configurado no servidor; ele não respondeu agora. A referência de nomes continua valendo.',
+      missing: 'O servidor ainda não tem o Client ID do MyAnimeList. A referência de nomes continua valendo.',
+    }[state];
+    malSettingsHint.hidden = !needsSession;
+  } catch {
+    if (!request.signal.aborted) malServerStatus.textContent = 'Não foi possível verificar a configuração do MyAnimeList.';
+  } finally {
+    if (configurationRequest === request) configurationRequest = undefined;
+  }
+}
+
+function clearMalConfiguration() {
+  configurationRequest?.abort();
+  configurationRequest = undefined;
+  clearMalCredential();
+  malSettings.open = false;
+  malSettings.hidden = true;
+  malServerStatus.textContent = '';
+}
+
+let shown = root.dataset.telegramAutoload === 'true';
+root.addEventListener('rhea:telegram-show', () => { shown = true; void checkMalConfiguration(); });
+root.addEventListener('rhea:telegram-hide', () => { shown = false; clearMalConfiguration(); });
+window.addEventListener('pagehide', clearMalConfiguration);
+window.addEventListener('pageshow', event => { if (event.persisted && shown) void checkMalConfiguration(); });
+if (shown) void checkMalConfiguration();
 
 function link(text, url) {
   const anchor = node('a', text);

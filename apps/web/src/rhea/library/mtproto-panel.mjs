@@ -8,6 +8,7 @@ const supportedEndpoint = ['/api/rhea/telegram-mtproto', '/api/relay/telegram-mt
 const status = get('status');
 const stageDialog = get('stage-dialog');
 let stageApproval;
+const retry = get('retry');
 const actions = ['start', 'code', 'password', 'cancel', 'inventory', 'disconnect', 'stagepreview'];
 const notification = {
   unconfigured: 'Leitor do Telegram ainda não configurado no ambiente de teste.',
@@ -60,6 +61,7 @@ function display(result, operation) {
   }
 
   status.textContent = Object.hasOwn(notification, state) ? notification[state] : notification.unavailable;
+  retry.hidden = !(operation === 'status' && ['unconfigured', 'unavailable'].includes(state));
   if (state === 'stage_preview') {
     stageApproval = result.stage.approval;
     get('stage-channels').textContent = result.stage.source + ' → ' + result.stage.destination;
@@ -100,6 +102,7 @@ async function run(operation, input) {
   const request = new AbortController();
   activeRequest = request;
   toggleButtons(true);
+  retry.hidden = true;
   status.textContent = 'Consultando o leitor de teste.';
   let result;
   try {
@@ -126,6 +129,7 @@ async function run(operation, input) {
   }
 }
 
+retry.addEventListener('click', () => run('status'));
 get('stage-confirm').addEventListener('click', () => {
   if (!stageApproval || activeRequest) return;
   const approval = stageApproval;
