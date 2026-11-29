@@ -21,7 +21,7 @@ const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/libr
 Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
 ---
 <!doctype html>
-<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-page="mega">
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-rhea-page="mega">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -57,7 +57,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
           <h1>MEGA</h1>
           <p>Explore uma pasta compartilhada e abra seus arquivos no MEGA.</p>
         </header>
-        <section class="mega-panel" aria-label="Explorador do MEGA">
+        <section class="mega-panel prism-surface" aria-label="Explorador do MEGA">
           <form id="mega-form" autocomplete="off" novalidate>
             <label for="mega-link">Link da pasta compartilhada</label>
             <div class="mega-field">

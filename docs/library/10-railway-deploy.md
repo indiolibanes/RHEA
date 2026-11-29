@@ -18,6 +18,14 @@ Add all required Telegram identity inputs and private secrets as listed in [07-m
 
 Generate independent cryptographically random 32-byte unpadded base64url keys for the bridge and session; never derive one from the other. The bridge key is shared with the protected Pages endpoint, whereas the session key never leaves the reader. Put values into Railway's private/sealed variable settings, not GitHub, chat, build arguments, logs, or the public RHEA MCP worker.
 
+## Reconstruction continuity
+
+For the approved reconstruction pilot, mount the existing volume at `/var/lib/rhea` and place the encrypted session and `letter-rebuild-pilot.jsonl` on it. The reader rejects Railway reconstruction configuration if its state directory is outside the attached volume. Keep one replica, disable Serverless so the reader can run between requests, and set the restart policy to **Always** where available. On plans that only support **On Failure**, recovery also depends on the available restart attempts.
+
+Once approval is committed, the reader operates the queue independently of the browser. On restart it loads the same approved plan, checks the destination against the recorded progress, and resumes from the first unfinished publication or album. For an interrupted send it checks the destination first and reuses the original [Telegram random IDs](https://core.telegram.org/api/updates#random-id-deduplication-and-update-message-id-mapping) if the expected prefix is intact. A conflicting destination or invalid plan requires review. The panel queries the reader again after a reload and when connectivity returns.
+
+For rollout verification on disposable topics, confirm the job ID and verified counts, close the browser, then reopen it to see the same job advancing. Restart the private reader with the same volume during a synthetic run and verify that each destination has exactly one copy per expected publication. Preserve the existing volume across updates.
+
 ## Cloudflare Tunnel and Access
 
 Reuse the already-staged `rhea-telegram-sandbox` tunnel and `RHEA Telegram Sandbox Adapter` Access application.

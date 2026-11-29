@@ -139,7 +139,10 @@ def respond(route):
             route.fulfill(status=404, json={'state': 'invalid_request'})
         return
     if '/anime-metadata' in url and request.method == 'GET':
-        route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
+        if state.get('mal_probe_offline'):
+            route.fulfill(status=503, json={'state': 'unavailable'})
+        else:
+            route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
         return
     if '/anime-metadata' in url:
         data = request.post_data_json
@@ -212,6 +215,12 @@ def respond(route):
         current = data['currentTopicId']
         order = data['order']
         assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        if state.get('preview_login'):
+            route.fulfill(status=302, headers={'Location': '/login'})
+            return
+        if state.get('preview_unavailable'):
+            route.fulfill(status=503, content_type='text/html', body='<h1>Reader unavailable</h1>')
+            return
         if state.get('occupied'):
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'occupied': state['occupied'],
                 'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty'}})
@@ -223,8 +232,11 @@ def respond(route):
             return
         state['verified_order'] = order
         targets = {'localDestination': 'Tópico [NEW]'} if data.get('backupTopicId') else {}
+        expires_at = state.pop('preview_expires_at', None)
+        approval = 'renewed' if state.get('preview_expired') else 'fixture'
         route.fulfill(json={'state': 'mirror_preview', 'mirror': {
-            'approval': 'fixture', 'source': 'Origem', 'destination': 'Destino', **targets,
+            'approval': approval, 'source': 'Origem', 'destination': 'Destino', **targets,
+            **({'expiresAt': expires_at} if expires_at is not None else {}),
             'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
     elif operation == 'rebuildstatus' and state.get('recover_existing'):
         assert data == state['saved_plan']
@@ -235,7 +247,11 @@ def respond(route):
     elif operation in ('rebuildapprove', 'rebuildstatus'):
         assert state.get('execute') and data['order'] == state['verified_order']
         if operation == 'rebuildapprove':
-            assert data['confirm'] and data['approval'] == 'fixture'
+            assert data['confirm']
+            if state.get('preview_expired') and data['approval'] == 'fixture':
+                route.fulfill(status=409, json={'state': 'mirror_changed'})
+                return
+            assert data['approval'] == ('renewed' if state.get('preview_expired') else 'fixture')
             route.fulfill(json={'state': 'mirror_progress', 'queued': True, 'mirror': {
                 'total': len(data['order']), 'copies': [], 'localCopies': []}})
             return
@@ -431,11 +447,11 @@ def scenario_visible_queue(playwright):
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     panel = page.locator('#enrich-activity')
     expect(panel).to_be_visible()
-    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     page.get_by_role('button', name='Organizar letra T').click()
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
-    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     state['live_activity'].update(local=243, backup=17)
     page.clock.run_for(4100)
@@ -453,6 +469,35 @@ def scenario_visible_queue(playwright):
     browser.close()
 
 
+def scenario_reconnect_queue(playwright):
+    unavailable = ('rebuildqueue', None, None)
+    fresh_state(fail={unavailable: (503, 'unavailable')},
+                live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    panel = page.locator('#enrich-activity')
+    expect(panel).to_have_attribute('data-phase', 'unavailable')
+    page.clock.run_for(4100)
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+
+    state['fail'][unavailable] = (503, 'unavailable')
+    page.clock.run_for(4100)
+    expect(panel.get_by_role('status')).to_contain_text('último confirmado')
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+    state['live_activity'].update(local=126)
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 126 de 243 verificadas')
+
+    page.evaluate('localStorage.clear()')
+    state['live_activity'].update(local=243, backup=28)
+    page.reload()
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 28 de 243 verificadas')
+    assert not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_cancel_queue(playwright, viewport, mobile, label):
     fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0,
                                'job': 'a' * 64, 'estimate': 180, 'io': {'read': 12, 'write': 28}})
@@ -463,12 +508,14 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel).to_have_attribute('data-featured', '')
     expect(panel.get_by_role('heading', name='Reconstrução no Telegram')).to_be_in_viewport()
     assert panel.evaluate("(panel) => panel.nextElementSibling.matches('#library-flow')")
-    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento.')
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('max', '28')
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('max', '28')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('value', '12')
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('value', '28')
+    assert panel.locator('.library-activity-read').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#4fc3ff'
+    assert panel.locator('.library-activity-write').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#e4efff'
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 0 de 243 verificadas')
     no_overflow(page, label + ' activity')
@@ -598,7 +645,7 @@ def scenario_markdown_and_metadata(playwright):
     # The letter's first work has a cover written by the operator; it receives the MyAnimeList sheet below it.
     TOPICS[30] = [{'id': 2000, 'kind': 'cover', 'heading': 'Kestrel Acorn', 'caption': 'Kestrel Acorn [1.2GB]'}] + original_k
     try:
-        fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True)
+        fresh_state(execute=True, reference=markdown, mal_binding=True, lookup_echo=True, mal_probe_offline=True)
         browser, page, errors = launch(playwright)
         page.goto(base)
         # Opening the tab loads the Markdown from Drive and the topic list on its own.
@@ -683,6 +730,12 @@ def scenario_never_plain_paste(playwright):
         snap_element(page, '#enrich-rebuild', 'mobile-12-' + label.replace(' ', '-'))
         assert copies() == [] and 'captioned' not in state, (label, calls)
         assert not telegram(operation='rebuildapprove'), label
+        # Recover the same letter after the credential/results become available.
+        state.update(mal_binding=True, lookup_echo=True)
+        lookups_before = len(lookups)
+        page.get_by_role('button', name='Refazer escrita').click()
+        import_done(page)
+        assert len(lookups) > lookups_before and not telegram(operation='rebuildapprove'), label
         assert not errors, errors
         browser.close()
 
@@ -733,6 +786,53 @@ def scenario_occupied_topics(playwright):
     browser.close()
 
 
+def scenario_preflight_unavailable(playwright):
+    fresh_state(preview_login=True)
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    hint = page.locator('#enrich-write-hint')
+    redo = page.get_by_role('button', name='Refazer escrita')
+    expect(hint).to_contain_text('Sua sessão precisa ser renovada')
+    expect(redo).to_be_enabled()
+    page.clock.run_for(5_000)
+    assert len(telegram(operation='rebuildpreview')) == 1
+    state.update(preview_login=False, preview_unavailable=True)
+    redo.click()
+    for _ in range(5):
+        page.wait_for_timeout(100)
+        page.clock.run_for(1_100)
+    expect(hint).to_contain_text('O leitor do Telegram não respondeu')
+    expect(redo).to_be_enabled()
+    assert len(telegram(operation='rebuildpreview')) == 4
+    state['preview_unavailable'] = False
+    redo.click()
+    import_done(page)
+    assert copies() == [] and 'captioned' not in state, calls
+    assert not errors, errors
+    browser.close()
+
+
+def scenario_expired_preflight(playwright):
+    # The reference already matches; a slow import can outlive the first preview without needing a caption edit.
+    fresh_state(execute=True)
+    browser, page, errors = launch(playwright)
+    now = open_requests(page)
+    state['preview_expires_at'] = now + 5 * 60_000
+    page.get_by_role('button', name='Organizar letra K').click()
+    import_done(page)
+    page.clock.run_for(5 * 60_000 + 1)
+    state['preview_expired'] = True
+    page.get_by_role('button', name='Autorizar escrita').click()
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Conferência concluída')
+    page.clock.run_for(1_100)
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia em andamento no servidor')
+    steps = [call[0] for call in calls if call[0] in ('rebuildpreview', 'catalogcaptions', 'rebuildapprove')]
+    assert steps == ['rebuildpreview', 'rebuildpreview', 'rebuildapprove'], steps
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -761,6 +861,7 @@ if __name__ == '__main__':
             scenario_execute(playwright)
             scenario_recover_existing(playwright)
             scenario_visible_queue(playwright)
+            scenario_reconnect_queue(playwright)
             scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_context(playwright)
@@ -769,5 +870,7 @@ if __name__ == '__main__':
             scenario_reference_missing(playwright)
             scenario_never_plain_paste(playwright)
             scenario_occupied_topics(playwright)
+            scenario_preflight_unavailable(playwright)
+            scenario_expired_preflight(playwright)
     print(json.dumps(report))
     print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

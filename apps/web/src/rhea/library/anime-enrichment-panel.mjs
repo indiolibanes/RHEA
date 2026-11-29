@@ -1,7 +1,7 @@
 import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
-import { aniListIdFromLink, animeFormats, animeProviders, hasSessionMalClientId, lookupAnime, lookupMessage, providerFallback,
+import { aniListIdFromLink, animeFormats, animeProviders, lookupAnime, lookupMessage, providerFallback,
   retryableLookup } from './anime-lookup.mjs';
-import { animeProviderPreference, malServerState, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
+import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
 import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
@@ -9,7 +9,7 @@ import { letterFor } from './catalog.mjs';
 import { rebuildLimit } from './organization-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
-import { organizationPublication } from './organization-panel.mjs';
+import { organizationPublication, publicationResponse } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
@@ -1262,16 +1262,7 @@ async function importLetterMetadata(plan) {
   const feedback = get('rebuild-metadata');
   feedback.hidden = false;
   renderLetterWorks(plan, run);
-  // No request is sent while MyAnimeList is known to be unusable; the Markdown names still apply.
-  const server = malServerState();
-  if (provider === 'mal' && !hasSessionMalClientId() && (!server || ['missing', 'refused'].includes(server))) {
-    run.result = { imported: new Map(), unresolved: [], fatal: { state: server === 'refused' ? 'credential_refused' : 'provider_unconfigured' } };
-    feedback.textContent = !server ? 'Fichas do MyAnimeList: aguardando a verificação da configuração.' :
-      lookupMessage(run.result.fatal, provider);
-    renderLetterWorks(plan, run);
-    if (!server) letterMetadata = undefined;
-    return;
-  }
+  // The lookup checks the current server credential. A failed or stale health probe must not gate the import.
   const sleep = ms => new Promise(resolve => {
     const timer = setTimeout(resolve, ms);
     controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
@@ -1350,30 +1341,6 @@ function sheetGate() {
     ' (marcadas na lista); as demais recebem a ficha e todas recebem os nomes do Markdown.' : '' };
 }
 
-// A reconstruction recorded on the reader (running, stopped, waiting...) must end before another write starts.
-function serverJobMessage({ letter, phase } = {}) {
-  const where = letter ? 'da letra ' + letter : 'anterior';
-  return 'O servidor ainda guarda uma reconstrução ' + where + (phase === 'stopped' ? ' interrompida' : phase === 'unreadable' ? ' ilegível' : ' não encerrada') +
-    '. Ela precisa terminar, ser cancelada ou arquivada no painel Reconstrução no Telegram antes de autorizar a escrita.';
-}
-
-// What the reader or the server answered when the caption step was refused, in words the operator can act on.
-function captionFailure(result, response) {
-  const state = result?.state;
-  const reasons = {
-    not_allowed: 'O leitor do Railway não liberou a escrita das legendas. Confira RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot, RHEA_TELEGRAM_FORUM_ID e se a conta conectada é a dona do grupo titular.',
-    mirror_disabled: 'A escrita está desabilitada no leitor do Railway (RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot).',
-    busy: 'O leitor está ocupado com outra operação (uma reconstrução salva, um cancelamento ou outra leitura). Veja o painel Reconstrução no Telegram e tente de novo.',
-    disconnected: 'O Telegram está desconectado. Reconecte na etapa 1 e toque em Autorizar escrita.',
-    access_required: 'A sessão do Cloudflare Access expirou. Entre novamente e repita a autorização.',
-    invalid_request: 'O leitor recusou o pedido das legendas. Confira se o leitor do Railway está atualizado (operação catalogcaptions) e se nenhuma legenda passa de 1024 caracteres.',
-    unavailable: 'O leitor do Railway não respondeu ao pedido das legendas. Confira se ele está no ar.',
-    unconfigured: 'O leitor do Telegram não está configurado nas Functions.',
-  };
-  const reason = reasons[state] ?? (response?.status >= 500 ? reasons.unavailable : 'O leitor respondeu "' + (state ?? response?.status ?? 'sem resposta') + '".');
-  return reason + ' Nada foi copiado.';
-}
-
 function renderWriteActions() {
   const { state, detail } = writeState;
   const actions = get('write-actions');
@@ -1384,13 +1351,13 @@ function renderWriteActions() {
   const gate = sheetGate();
   actions.hidden = !rebuildSelection || state === 'idle';
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
-  redo.disabled = ['checking', 'writing', 'blocked'].includes(state);
+  redo.disabled = ['checking', 'writing', 'activity'].includes(state);
   redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
-  const blocked = state === 'blocked';
-  const gateText = state === 'ready' ? gate.message : blocked ? serverJobMessage(detail) : '';
-  hint.hidden = actions.hidden || !(state === 'checking' || gateText);
-  hint.dataset.tone = (gate.state === 'blocked' && state === 'ready') || blocked ? 'blocked' : 'info';
-  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' : gateText;
+  const message = detail.message || (state === 'ready' ? gate.message : '');
+  hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || message);
+  hint.dataset.tone = detail.message || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
+  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' :
+    state === 'activity' ? 'Confira a operação pendente no painel Reconstrução no Telegram.' : message;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
     const topics = detail.topics ?? [];
@@ -1400,7 +1367,14 @@ function renderWriteActions() {
   }
 }
 get('write-authorize').addEventListener('click', () => publication.authorize());
-get('write-redo').addEventListener('click', () => publication.redo());
+get('write-redo').addEventListener('click', () => {
+  if (sheetGate().state === 'blocked' && rebuildInventory) {
+    letterMetadata?.controller.abort();
+    letterMetadata = undefined;
+    renderRebuildPlan(rebuildInventory);
+  }
+  publication.redo();
+});
 
 const infoAnimeNotes = {
   confirmed: item => 'conferida no InfoAnime' + (item.fansub ? ' · ' + item.fansub : ''),
@@ -1463,7 +1437,7 @@ function captionStep(plan) {
       userMessage: 'Nenhum nome do Markdown nem ficha pôde ser escrito nesta letra (nenhum arquivo casou com o Markdown e nenhuma capa foi encontrada). Nada foi copiado.' });
     if (!total) return false;
     let done = 0;
-    let updated = 0;
+    let confirmed = corrections.satisfied;
     const names = [];
     const covers = [];
     for (const [topicId, posts] of corrections) {
@@ -1475,7 +1449,7 @@ function captionStep(plan) {
         const response = await fetch(root.dataset.telegramEndpoint + '?op=catalogcaptions', {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-        const result = await response.json().catch(() => ({}));
+        const result = await publicationResponse(response);
         if (result.state === 'rate_limited') {
           const wait = pause.record(result).retryAfter ?? 30;
           const until = Date.now() + wait * 1000;
@@ -1491,17 +1465,31 @@ function captionStep(plan) {
           continue;
         }
         const receipts = result.state === 'catalog_captions' && catalogCaptionResponse(result.results);
-        if (!response.ok || !receipts) throw Object.assign(new Error('caption step failed: ' + (result.state ?? response.status)),
-          { userMessage: captionFailure(result, response) });
-        for (const row of receipts) if (row.outcome === 'updated') (batch.find(post => post.id === row.id)?.kind === 'cover' ? covers : names).push(row.id);
-        updated += receipts.filter(row => row.outcome === 'updated').length;
+        if (!response.ok || !receipts || receipts.length !== batch.length ||
+            receipts.some((row, index) => row.id !== batch[index].id)) {
+          const reason = {
+            busy: 'O leitor está ocupado com outra operação. Confira a atividade do Telegram antes de tentar novamente.',
+            disconnected: 'Reconecte o leitor do Telegram antes de autorizar a escrita.',
+            not_allowed: 'O leitor recusou a edição das legendas. Confira a conta e o grupo autorizados.',
+            access_required: 'Sua sessão precisa ser renovada. Entre novamente nesta interface antes de autorizar.',
+            endpoint_missing: 'Esta interface não encontrou a rota para editar legendas. Confira a versão implantada.',
+            invalid_request: 'O leitor recusou o formato da edição de legendas. Confira a versão implantada no Railway.',
+          }[result.state] ?? 'O leitor não confirmou a edição das legendas. Confira a conexão e a versão no Railway.';
+          throw Object.assign(new Error('caption step failed'), { userMessage: reason + ' A cópia ainda não começou.' });
+        }
+        for (const [index, row] of receipts.entries()) {
+          if (row.outcome === 'updated' || row.outcome === 'current') confirmed++;
+          if (row.outcome === 'updated') (batch[index].kind === 'cover' ? covers : names).push(row.id);
+        }
         done += batch.length;
         start += batch.length;
       }
     }
+    if (!confirmed) throw Object.assign(new Error('no caption confirmed'), {
+      userMessage: 'O Telegram não confirmou nenhum nome nem ficha desta letra. Releia o tópico antes de autorizar a escrita.' });
     say(names.length + (names.length === 1 ? ' nome do Markdown escrito' : ' nomes do Markdown escritos') + ' e ' + covers.length +
       (covers.length === 1 ? ' ficha do MyAnimeList escrita' : ' fichas do MyAnimeList escritas') + '. Conferindo a letra antes de copiar…');
-    return updated > 0;
+    return true;
   };
 }
 

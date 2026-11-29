@@ -71,6 +71,53 @@ html[data-tone='marfim'] {
 html[data-tone='terra'] .rhea-lamps { --rhea-lamp-disc: #1f130b; --rhea-lamp-off: #6a4329; --rhea-lamp-on: #ffc46b; }
 html[data-tone='marfim'] .rhea-lamps { --rhea-lamp-disc: #12302a; }
 
+/* Telegram has its own page palette. The workspace tone still determines light or dark mode. */
+:root[data-rhea-page='telegram'] {
+  --color-bg: #172b40;
+  --color-surface: #203950;
+  --color-surface-container: #294760;
+  --color-surface-container-high: #30536f;
+  --color-surface-container-highest: #3a607c;
+  --color-text-primary: #eef6ff;
+  --color-text-heading: #fff;
+  --color-text-muted: #c3d5e7;
+  --color-accent: #a4dbff;
+  --color-accent-hover: #d4edff;
+  --color-on-accent: #132e46;
+  --color-outline: #7796b3;
+  --color-outline-variant: #4e6c88;
+  --color-accent-container: #284e73;
+  --color-on-accent-container: #e2f2ff;
+  --telegram-fill: rgb(14 77 145 / 89%);
+  --telegram-fill-hover: rgb(10 63 121 / 94%);
+}
+
+:root[data-rhea-page='telegram'][data-theme='light'] {
+  --color-bg: #eaf4ff;
+  --color-surface: #f8fcff;
+  --color-surface-container: #deedfa;
+  --color-surface-container-high: #d0e4f7;
+  --color-surface-container-highest: #bdd8ef;
+  --color-text-primary: #17314a;
+  --color-text-heading: #112e49;
+  --color-text-muted: #415e78;
+  --color-accent: #155994;
+  --color-accent-hover: #104878;
+  --color-on-accent: #fff;
+  --color-outline: #537999;
+  --color-outline-variant: #adc7df;
+  --color-accent-container: #cde6fb;
+  --color-on-accent-container: #143653;
+}
+
+:root[data-rhea-page='telegram'] .rhea-lamps {
+  --rhea-lamp-disc: #182f47;
+  --rhea-lamp-off: #416582;
+  --rhea-lamp-on: #b6e3ff;
+  --rhea-lamp-core: #fff;
+  --rhea-lamp-ring: #84b8df;
+}
+
 :root {
   --font-heading: 'EB Garamond', Georgia, serif;
 }

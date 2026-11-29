@@ -9,7 +9,8 @@ const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_no
   'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty', 'destination_not_empty', 'selection_changed', 'backup_unconfigured']);
 
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
-  'text_format', 'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
+  'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
+  'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
 
 export function mirrorIssue(issue) {
   if (!issueCodes.has(issue?.code)) return undefined;

@@ -7,7 +7,7 @@ const css = readFileSync(new URL('../src/rhea/views.css', import.meta.url), 'utf
 // Reads the token blocks: selector -> { token: value }.
 function blocks() {
   const found = new Map();
-  for (const match of css.matchAll(/^(html\[data-page=[^{]+)\{([^}]*)\}/gm)) {
+  for (const match of css.matchAll(/^(html\[data-rhea-page=[^{]+)\{([^}]*)\}/gm)) {
     const tokens = {};
     for (const line of match[2].matchAll(/(--[\w-]+):\s*([^;]+);/g)) tokens[line[1]] = line[2].trim();
     found.set(match[1].trim(), tokens);
@@ -45,7 +45,7 @@ const pages = blocks();
 
 test('both pages define a dark and a light tone', () => {
   assert.deepEqual([...pages.keys()].length, 4);
-  for (const selector of pages.keys()) assert.match(selector, /data-page='(telegram|mega)'/);
+  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega)'/);
 });
 
 for (const [selector, tokens] of blocks()) {
