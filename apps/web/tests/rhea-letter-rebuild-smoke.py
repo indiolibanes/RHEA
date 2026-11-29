@@ -215,6 +215,12 @@ def respond(route):
         current = data['currentTopicId']
         order = data['order']
         assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        if state.get('preview_login'):
+            route.fulfill(status=302, headers={'Location': '/login'})
+            return
+        if state.get('preview_unavailable'):
+            route.fulfill(status=503, content_type='text/html', body='<h1>Reader unavailable</h1>')
+            return
         if state.get('occupied'):
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'occupied': state['occupied'],
                 'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty'}})
@@ -226,8 +232,11 @@ def respond(route):
             return
         state['verified_order'] = order
         targets = {'localDestination': 'Tópico [NEW]'} if data.get('backupTopicId') else {}
+        expires_at = state.pop('preview_expires_at', None)
+        approval = 'renewed' if state.get('preview_expired') else 'fixture'
         route.fulfill(json={'state': 'mirror_preview', 'mirror': {
-            'approval': 'fixture', 'source': 'Origem', 'destination': 'Destino', **targets,
+            'approval': approval, 'source': 'Origem', 'destination': 'Destino', **targets,
+            **({'expiresAt': expires_at} if expires_at is not None else {}),
             'posts': [{'id': id, 'label': 'Publicação'} for id in order]}})
     elif operation == 'rebuildstatus' and state.get('recover_existing'):
         assert data == state['saved_plan']
@@ -238,7 +247,11 @@ def respond(route):
     elif operation in ('rebuildapprove', 'rebuildstatus'):
         assert state.get('execute') and data['order'] == state['verified_order']
         if operation == 'rebuildapprove':
-            assert data['confirm'] and data['approval'] == 'fixture'
+            assert data['confirm']
+            if state.get('preview_expired') and data['approval'] == 'fixture':
+                route.fulfill(status=409, json={'state': 'mirror_changed'})
+                return
+            assert data['approval'] == ('renewed' if state.get('preview_expired') else 'fixture')
             route.fulfill(json={'state': 'mirror_progress', 'queued': True, 'mirror': {
                 'total': len(data['order']), 'copies': [], 'localCopies': []}})
             return
@@ -744,6 +757,53 @@ def scenario_occupied_topics(playwright):
     browser.close()
 
 
+def scenario_preflight_unavailable(playwright):
+    fresh_state(preview_login=True)
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    hint = page.locator('#enrich-write-hint')
+    redo = page.get_by_role('button', name='Refazer escrita')
+    expect(hint).to_contain_text('Sua sessão precisa ser renovada')
+    expect(redo).to_be_enabled()
+    page.clock.run_for(5_000)
+    assert len(telegram(operation='rebuildpreview')) == 1
+    state.update(preview_login=False, preview_unavailable=True)
+    redo.click()
+    for _ in range(5):
+        page.wait_for_timeout(100)
+        page.clock.run_for(1_100)
+    expect(hint).to_contain_text('O leitor do Telegram não respondeu')
+    expect(redo).to_be_enabled()
+    assert len(telegram(operation='rebuildpreview')) == 4
+    state['preview_unavailable'] = False
+    redo.click()
+    import_done(page)
+    assert copies() == [] and 'captioned' not in state, calls
+    assert not errors, errors
+    browser.close()
+
+
+def scenario_expired_preflight(playwright):
+    # The reference already matches; a slow import can outlive the first preview without needing a caption edit.
+    fresh_state(execute=True)
+    browser, page, errors = launch(playwright)
+    now = open_requests(page)
+    state['preview_expires_at'] = now + 5 * 60_000
+    page.get_by_role('button', name='Organizar letra K').click()
+    import_done(page)
+    page.clock.run_for(5 * 60_000 + 1)
+    state['preview_expired'] = True
+    page.get_by_role('button', name='Autorizar escrita').click()
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Conferência concluída')
+    page.clock.run_for(1_100)
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia em andamento no servidor')
+    steps = [call[0] for call in calls if call[0] in ('rebuildpreview', 'catalogcaptions', 'rebuildapprove')]
+    assert steps == ['rebuildpreview', 'rebuildpreview', 'rebuildapprove'], steps
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -780,5 +840,7 @@ if __name__ == '__main__':
             scenario_reference_missing(playwright)
             scenario_never_plain_paste(playwright)
             scenario_occupied_topics(playwright)
+            scenario_preflight_unavailable(playwright)
+            scenario_expired_preflight(playwright)
     print(json.dumps(report))
     print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')
