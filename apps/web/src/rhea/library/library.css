@@ -12,6 +12,8 @@
 .library dd { margin-inline-start: 0; }
 .library-inventory dd { font-family: var(--font-display, serif); font-size: 1.6rem; color: var(--color-text-heading); }
 .library-section { padding-block: 1.5rem; border-bottom: 1px solid var(--color-outline-variant); scroll-margin-top: 6rem; }
+.library-section-title { margin: 0; font: 700 1rem/2 var(--font-ui, system-ui, sans-serif); }
+.library-io meter { width: 100%; }
 .library-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .75rem 2rem; }
 .library label, .library-search { display: grid; gap: .25rem; min-width: 0; }
 #enrich-rebuild-picks { min-inline-size: 0; margin: 0; border: 1px solid var(--color-outline-variant); border-radius: .5rem; }

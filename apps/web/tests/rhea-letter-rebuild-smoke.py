@@ -150,6 +150,10 @@ def respond(route):
         return
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
+    elif operation == 'rebuildcancel':
+        assert request.method == 'POST' and data == {'job': 'a' * 64, 'confirm': True}
+        state['live_activity']['phase'] = 'cancelling'
+        route.fulfill(status=202, json={'state': 'rebuild_cancel_requested'})
     elif operation == 'rebuildqueue' and state.get('live_activity'):
         route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
     elif operation == 'forumtopics':
@@ -388,6 +392,33 @@ def scenario_visible_queue(playwright):
     browser.close()
 
 
+def scenario_cancel_queue(playwright):
+    fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0,
+                               'job': 'a' * 64, 'estimate': 180, 'io': {'read': 12, 'write': 28}})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    panel = page.locator('#enrich-activity')
+    expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
+    expect(panel.locator('#enrich-activity-read')).to_have_attribute('value', '12')
+    expect(panel.locator('#enrich-activity-write')).to_have_attribute('value', '28')
+    page.get_by_role('button', name='Organizar letra T').click()
+    expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
+    panel.get_by_role('button', name='Cancelar reconstrução').click()
+    confirm = page.get_by_role('dialog', name='Cancelar a reconstrução da letra K?')
+    expect(confirm).to_be_visible()
+    assert not telegram(operation='rebuildcancel')
+    confirm.get_by_role('button', name='Cancelar reconstrução').click()
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('Cancelamento solicitado')
+    state['live_activity'] = {'phase': 'idle'}
+    page.clock.run_for(4200)
+    expect(panel.locator('#enrich-activity-feedback')).to_contain_text('Você já pode iniciar outra reconstrução')
+    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+    assert len(telegram(operation='rebuildcancel')) == 1 and not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_context(playwright):
     # A held K read, then the operator switches to T: the late K answer must not touch the screen.
     fresh_state(hold={('forumpage', 30, None)})
@@ -492,6 +523,7 @@ with sync_playwright() as playwright:
         scenario_execute(playwright)
         scenario_recover_existing(playwright)
         scenario_visible_queue(playwright)
+        scenario_cancel_queue(playwright)
         scenario_context(playwright)
         scenario_backup_closed(playwright)
 print(json.dumps(report))

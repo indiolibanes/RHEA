@@ -76,6 +76,8 @@ export function telegramClient(config, makeClient = (session, options) =>
     const { client, session } = entry;
     const invoke = async (query, options) => {
       entry.rpc++;
+      const kind = writeMethods.has(query.className) ? 'write' : 'read';
+      entry.onRpc?.(kind);
       try {
         return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, options);
       } catch (error) {
@@ -83,7 +85,7 @@ export function telegramClient(config, makeClient = (session, options) =>
         if (peerErrors.has(code)) entry.chats.clear();
         if (sessionErrors.has(code)) { entry.broken = true; entry.owner = undefined; }
         // Writes and reads are throttled separately by Telegram; the caller keeps the scope of the wait.
-        if (error && typeof error === 'object') error.rheaScope = writeMethods.has(query.className) ? 'write' : 'read';
+        if (error && typeof error === 'object') error.rheaScope = kind;
         throw error;
       }
     };
@@ -215,7 +217,7 @@ export function telegramClient(config, makeClient = (session, options) =>
 
   // One operation at a time (the control serializes them). The deadline bounds the whole operation; a background
   // batch may ask for a longer one. A timed-out or failed connection is never reused.
-  return async function withClient(saved, operation, { deadline = 22_000 } = {}) {
+  return async function withClient(saved, operation, { deadline = 22_000, onRpc } = {}) {
     let timer;
     let entry;
     // Only a Telegram RPC error (it carries errorMessage) leaves the connection usable.
@@ -223,6 +225,7 @@ export function telegramClient(config, makeClient = (session, options) =>
     try {
       const task = (async () => {
         entry = await open(saved);
+        entry.onRpc = onRpc;
         return operation(entry.api);
       })();
       return await Promise.race([task, new Promise((_, reject) => {
@@ -234,6 +237,7 @@ export function telegramClient(config, makeClient = (session, options) =>
     } finally {
       clearTimeout(timer);
       if (entry) {
+        entry.onRpc = undefined;
         if (pool !== entry || entry.broken || !reusable) close(entry);
         else {
           entry.idle = setTimeout(() => close(entry), keepAliveMs);

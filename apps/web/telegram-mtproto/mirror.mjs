@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { open, rename } from 'node:fs/promises';
+import { link, open, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
@@ -24,6 +24,51 @@ export function telegramWaitSeconds(error) {
 }
 
 const rebuildJournalPath = file => join(dirname(file), 'letter-rebuild-pilot.jsonl');
+
+const cancellationArchive = (file, job) => join(dirname(file), 'letter-rebuild-cancelled-' + job + '.jsonl');
+
+export async function rebuildJob(config, path = rebuildJournalPath(config.file)) {
+  try {
+    const entry = await stat(path, { bigint: true });
+    return digest([config.actor, config.ownerId, String(entry.ino), String(entry.birthtimeNs)]);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+export async function rebuildCancellationMarked(config, job) {
+  return job !== undefined && await rebuildJob(config, cancellationArchive(config.file, job)) === job;
+}
+
+async function syncJournalDirectory(file) {
+  const dir = await open(dirname(file), 'r');
+  try { await dir.sync(); } finally { await dir.close(); }
+}
+
+export async function markRebuildCancellation(config, job) {
+  const journal = rebuildJournalPath(config.file);
+  if (await rebuildJob(config, journal) !== job) return false;
+  try {
+    // The second name for the same file is both a durable cancellation request and the archive.
+    await link(journal, cancellationArchive(config.file, job));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  if (!await rebuildCancellationMarked(config, job)) return false;
+  await syncJournalDirectory(journal);
+  return true;
+}
+
+export async function archiveCancelledRebuild(config, job) {
+  const journal = rebuildJournalPath(config.file);
+  if (await rebuildJob(config, journal) !== job) return false;
+  if (!await rebuildCancellationMarked(config, job)) throw new Error('Missing rebuild cancellation archive.');
+  await unlink(journal);
+  await syncJournalDirectory(journal);
+  return true;
+}
+
 
 export function rebuildMirror(config, input, selection) {
   const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order } = input;
@@ -300,7 +345,7 @@ export function mirrorControl(config, now = Date.now) {
     return { receipt };
   }
 
-  async function nextBatch(log, plan, batchSize = rebuildBatchSize) {
+  async function nextBatch(log, plan, batchSize = rebuildBatchSize, shouldStop) {
     const { posts, units, transport } = plan;
     const lastStep = units.length * (local ? 2 : 1);
     // Between batches only the destination being written can change; the other one is verified again when its
@@ -350,7 +395,7 @@ export function mirrorControl(config, now = Date.now) {
       const target = onLocal ? transport.local : transport;
       const mappings = onLocal ? log.localCopies : log.copies;
       const end = Math.min(log.step + batchSize, onLocal ? units.length : lastStep);
-      for (; log.step < end; log.step++) {
+      for (; log.step < end && !shouldStop(); log.step++) {
         const unit = units[local && !onLocal ? log.step - units.length : log.step];
         const sent = await send(file, log.step, unit, mappings, target.copy, log.intent);
         if (!sent.receipt) return sent.state === 'mirror_recovery' ? unconfirmed(log, true) : sent;
@@ -358,6 +403,7 @@ export function mirrorControl(config, now = Date.now) {
         mappings.push(...sent.receipt.map((id, index) => ({ sourceId: unit[index].id, destinationId: id })));
         log.intent = undefined;
       }
+      if (log.step === log.validated) return status(log);
       const boundary = log.step === lastStep || (local && log.step === units.length);
       if (!await matches(boundary)) return { state: 'mirror_changed' };
       verified = { plan, step: log.step };
@@ -374,7 +420,7 @@ export function mirrorControl(config, now = Date.now) {
     }
   }
 
-  async function next(log, plan) {
+  async function next(log, plan, shouldStop) {
     const { transport, posts, units } = plan;
     const step = log.step;
     const onLocal = local && step < units.length;
@@ -407,6 +453,7 @@ export function mirrorControl(config, now = Date.now) {
         await append(file, { type: 'verified', step });
         return status({ ...log, intent: undefined, receipt: undefined, ...(onLocal ? { localCopies: mappings } : { copies: mappings }) });
       }
+      if (shouldStop()) return status(log);
       const sent = await send(file, step, unit, verified, copy, log.intent);
       if (!sent.receipt) return sent.state === 'mirror_recovery' ? progress(sent.state, log) : sent;
       return status(log);
@@ -425,7 +472,7 @@ export function mirrorControl(config, now = Date.now) {
     return result;
   }
 
-  async function handle(operation, input, client, { batchSize } = {}) {
+  async function handle(operation, input, client, { batchSize, shouldStop = () => false } = {}) {
     if (active) return { state: 'busy' };
     active = true;
     let advancing = false;
@@ -448,7 +495,7 @@ export function mirrorControl(config, now = Date.now) {
         if (plan.evidence !== previous.evidence ||
             digest(plan.units.map(idsOf)) !== digest(previous.units)) return await block({ state: 'mirror_changed' });
         if (!reused) cached = { client, plan, at: now() };
-        const nextResult = await (previous.batch ? nextBatch(previous, plan, batchSize) : next(previous, plan));
+        const nextResult = await (previous.batch ? nextBatch(previous, plan, batchSize, shouldStop) : next(previous, plan, shouldStop));
         return nextResult.state === 'mirror_changed' ? await block(nextResult) : nextResult;
       }
       if (previous) return result;

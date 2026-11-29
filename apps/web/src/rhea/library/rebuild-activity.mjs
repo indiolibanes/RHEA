@@ -5,6 +5,13 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const status = get('activity-status');
   const wait = get('activity-wait');
   const counts = get('activity-counts');
+  const stage = get('activity-stage');
+  const estimate = get('activity-estimate');
+  const io = get('activity-io');
+  const cancel = get('activity-cancel');
+  const feedback = get('activity-feedback');
+  const dialog = get('activity-confirm');
+  const confirm = get('activity-submit');
   const targets = [
     { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text') },
     { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text') },
@@ -14,6 +21,10 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   let poll;
   let clock;
   let current;
+  let cancelJob;
+  let confirmationJob;
+  let cancellingRequest = false;
+  const activePhases = ['running', 'waiting', 'verifying'];
 
   function render(value) {
     clearInterval(clock);
@@ -22,7 +33,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const messages = {
       idle: 'Nenhuma reconstrução em andamento.',
       legacy: 'Há um registro antigo sem identificação da letra. O leitor não conseguiu comprovar uma execução ativa.',
-      unreadable: 'O leitor não conseguiu validar o registro da reconstrução. Verifique o armazenamento e a configuração no Railway.',
+      unreadable: value.job ? 'O leitor não conseguiu validar o registro da reconstrução. Arquive-o para liberar uma nova tarefa.' :
+        'O leitor não conseguiu validar o registro da reconstrução. Verifique o armazenamento no Railway.',
       running: 'Reconstrução em andamento.',
       waiting: 'O Telegram pediu uma pausa. O leitor retoma automaticamente.',
       verifying: 'O leitor está conferindo uma publicação no destino antes de continuar.',
@@ -31,9 +43,36 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
           (value.issue.side === 'local' || value.backup === undefined ? 'no [NEW].' : 'no backup.') :
         'Cópia interrompida. O progresso verificado foi preservado.',
       done: 'Reconstrução concluída.',
+      cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
     };
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
     if (status.textContent !== text) status.textContent = text;
+    const active = activePhases.includes(value.phase);
+    stage.hidden = !active;
+    if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
+    estimate.hidden = !active;
+    if (active) {
+      estimate.textContent = value.estimate ?
+        'Tempo estimado · ' + (value.estimate < 60 ? 'menos de 1 min' :
+          'cerca de ' + Math.ceil(value.estimate / 60) + ' min') : 'Estimativa disponível após as primeiras conferências.';
+    }
+    io.hidden = !value.io;
+    if (value.io) {
+      const max = Math.max(1, value.io.read, value.io.write);
+      for (const kind of ['read', 'write']) {
+        const meter = get('activity-' + kind);
+        meter.max = max;
+        meter.value = value.io[kind];
+        get('activity-' + kind + '-text').textContent = String(value.io[kind]) + ' chamadas ao Telegram';
+      }
+    }
+    cancel.hidden = !value.job || ['idle', 'done', 'cancelling'].includes(value.phase);
+    cancel.disabled = cancellingRequest || value.job === cancelJob;
+    cancel.textContent = value.letter ? 'Cancelar reconstrução' : 'Arquivar registro';
+    if (cancelJob && value.job !== cancelJob) {
+      cancelJob = undefined;
+      feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
+    }
     counts.hidden = !value.total;
     targets.forEach(({ name, bar, label }, index) => {
       const count = index ? value.backup : value.local;
@@ -93,6 +132,44 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     return task;
   }
 
+  cancel.addEventListener('click', () => {
+    if (!current?.job || cancel.disabled) return;
+    confirmationJob = current.job;
+    get('activity-confirm-title').textContent = current.letter ? 'Cancelar a reconstrução da letra ' + current.letter + '?' :
+      'Arquivar o registro pendente?';
+    get('activity-confirm-detail').textContent = 'O envio em curso pode terminar. O leitor interrompe os próximos envios, preserva as publicações já feitas e libera outra reconstrução.';
+    confirm.textContent = current.letter ? 'Cancelar reconstrução' : 'Arquivar registro';
+    dialog.showModal();
+  });
+
+  confirm.addEventListener('click', async () => {
+    const job = confirmationJob;
+    dialog.close();
+    if (!job || job !== current?.job || cancellingRequest) return;
+    cancellingRequest = true;
+    cancel.disabled = true;
+    feedback.hidden = false;
+    feedback.textContent = 'Solicitando o encerramento…';
+    try {
+      const response = await fetch(endpoint + '?op=rebuildcancel', { method: 'POST', credentials: 'same-origin', redirect: 'error',
+        cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job, confirm: true }) });
+      const result = await response.json();
+      if (result.state === 'rebuild_cancel_requested') {
+        cancelJob = job;
+        feedback.textContent = 'Cancelamento aceito. A próxima reconstrução fica disponível quando o leitor terminar de encerrar esta.';
+      } else {
+        feedback.textContent = result.state === 'rebuild_cancel_conflict' ? 'A reconstrução mudou. Confira o estado atualizado antes de cancelar.' :
+          'Não foi possível confirmar o cancelamento. Confira o estado atualizado e tente novamente, se a opção continuar disponível.';
+      }
+    } catch {
+      feedback.textContent = 'A conexão caiu durante o cancelamento. A RHEA vai conferir o estado no servidor.';
+    } finally {
+      cancellingRequest = false;
+      cancel.disabled = Boolean(cancelJob);
+      if (enabled) void refresh();
+    }
+  });
+
   return {
     refresh,
     start() { enabled = true; return refresh(); },
@@ -102,7 +179,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       request = current = undefined;
       clearTimeout(poll);
       clearInterval(clock);
-      panel.hidden = counts.hidden = wait.hidden = true;
+      if (dialog.open) dialog.close();
+      panel.hidden = counts.hidden = wait.hidden = stage.hidden = estimate.hidden = io.hidden = true;
     },
     get current() { return current; },
     get blocks() { return Boolean(current && !['idle', 'done', 'legacy'].includes(current.phase)); },
