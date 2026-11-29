@@ -1350,6 +1350,30 @@ function sheetGate() {
     ' (marcadas na lista); as demais recebem a ficha e todas recebem os nomes do Markdown.' : '' };
 }
 
+// A reconstruction recorded on the reader (running, stopped, waiting...) must end before another write starts.
+function serverJobMessage({ letter, phase } = {}) {
+  const where = letter ? 'da letra ' + letter : 'anterior';
+  return 'O servidor ainda guarda uma reconstrução ' + where + (phase === 'stopped' ? ' interrompida' : phase === 'unreadable' ? ' ilegível' : ' não encerrada') +
+    '. Ela precisa terminar, ser cancelada ou arquivada no painel Reconstrução no Telegram antes de autorizar a escrita.';
+}
+
+// What the reader or the server answered when the caption step was refused, in words the operator can act on.
+function captionFailure(result, response) {
+  const state = result?.state;
+  const reasons = {
+    not_allowed: 'O leitor do Railway não liberou a escrita das legendas. Confira RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot, RHEA_TELEGRAM_FORUM_ID e se a conta conectada é a dona do grupo titular.',
+    mirror_disabled: 'A escrita está desabilitada no leitor do Railway (RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot).',
+    busy: 'O leitor está ocupado com outra operação (uma reconstrução salva, um cancelamento ou outra leitura). Veja o painel Reconstrução no Telegram e tente de novo.',
+    disconnected: 'O Telegram está desconectado. Reconecte na etapa 1 e toque em Autorizar escrita.',
+    access_required: 'A sessão do Cloudflare Access expirou. Entre novamente e repita a autorização.',
+    invalid_request: 'O leitor recusou o pedido das legendas. Confira se o leitor do Railway está atualizado (operação catalogcaptions) e se nenhuma legenda passa de 1024 caracteres.',
+    unavailable: 'O leitor do Railway não respondeu ao pedido das legendas. Confira se ele está no ar.',
+    unconfigured: 'O leitor do Telegram não está configurado nas Functions.',
+  };
+  const reason = reasons[state] ?? (response?.status >= 500 ? reasons.unavailable : 'O leitor respondeu "' + (state ?? response?.status ?? 'sem resposta') + '".');
+  return reason + ' Nada foi copiado.';
+}
+
 function renderWriteActions() {
   const { state, detail } = writeState;
   const actions = get('write-actions');
@@ -1360,11 +1384,12 @@ function renderWriteActions() {
   const gate = sheetGate();
   actions.hidden = !rebuildSelection || state === 'idle';
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
-  redo.disabled = ['checking', 'writing'].includes(state);
+  redo.disabled = ['checking', 'writing', 'blocked'].includes(state);
   redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
-  const gateText = state === 'ready' ? gate.message : '';
+  const blocked = state === 'blocked';
+  const gateText = state === 'ready' ? gate.message : blocked ? serverJobMessage(detail) : '';
   hint.hidden = actions.hidden || !(state === 'checking' || gateText);
-  hint.dataset.tone = gate.state === 'blocked' && state === 'ready' ? 'blocked' : 'info';
+  hint.dataset.tone = (gate.state === 'blocked' && state === 'ready') || blocked ? 'blocked' : 'info';
   hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' : gateText;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
@@ -1466,7 +1491,8 @@ function captionStep(plan) {
           continue;
         }
         const receipts = result.state === 'catalog_captions' && catalogCaptionResponse(result.results);
-        if (!response.ok || !receipts) throw new Error('caption step failed: ' + (result.state ?? response.status));
+        if (!response.ok || !receipts) throw Object.assign(new Error('caption step failed: ' + (result.state ?? response.status)),
+          { userMessage: captionFailure(result, response) });
         for (const row of receipts) if (row.outcome === 'updated') (batch.find(post => post.id === row.id)?.kind === 'cover' ? covers : names).push(row.id);
         updated += receipts.filter(row => row.outcome === 'updated').length;
         done += batch.length;

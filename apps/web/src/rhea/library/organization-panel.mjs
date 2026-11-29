@@ -49,7 +49,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       approval = undefined;
       review.hidden = true;
       if (dialog.open) dialog.close();
-      status.textContent = 'Veja o painel Reconstrução no Telegram antes de iniciar outra cópia.';
+      const job = activity.current;
+      status.textContent = 'Há uma reconstrução registrada no servidor' + (job?.letter ? ' (letra ' + job.letter + ')' : '') +
+        '. Cancele-a ou arquive o registro no painel Reconstrução no Telegram antes de autorizar outra escrita.';
+      // The write buttons say so too, instead of staying silent.
+      if (isAutomaticRebuild()) notify('blocked', { letter: job?.letter, phase: job?.phase });
     } else if (approved && queued && activity.current?.letter === selection.letter) {
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
@@ -525,7 +529,18 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   dialog.addEventListener('close', () => { if (selection && !approved) review.focus(); });
   // "Autorizar escrita": the caption step (Markdown names, cover sheets), then the copy, in one authorization.
   function authorize() {
-      if (!isAutomaticRebuild() || !approval || active || activity.blocks || approved) return;
+      if (!isAutomaticRebuild() || approved) return;
+      // A click that cannot proceed says why, instead of doing nothing.
+      if (activity.blocks) {
+        status.textContent = 'Há uma reconstrução registrada no servidor' + (activity.current?.letter ? ' (letra ' + activity.current.letter + ')' : '') +
+          '. Cancele-a ou arquive o registro no painel Reconstrução no Telegram antes de autorizar.';
+        return;
+      }
+      if (active || !approval) {
+        status.textContent = active ? 'Ainda há uma leitura do Telegram em andamento. Aguarde alguns segundos e toque em Autorizar escrita.' :
+          'A conferência dos destinos ainda não terminou. Aguarde ou toque em Refazer escrita.';
+        return;
+      }
       approved = true;
       review.hidden = true;
       status.focus();
@@ -561,7 +576,16 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   // "Refazer escrita" / "Tentar novamente": the same letter is checked again from the start; the reader writes only
   // into empty topics, so a finished or partial copy asks for its topics to be emptied first.
   function redo() {
-    if (!selection || !isAutomaticRebuild() || active || activity.blocks || (approved && !['done', 'error', 'occupied'].includes(writeState))) return;
+    if (!selection || !isAutomaticRebuild() || (approved && !['done', 'error', 'occupied'].includes(writeState))) return;
+    if (activity.blocks) {
+      status.textContent = 'Há uma reconstrução registrada no servidor' + (activity.current?.letter ? ' (letra ' + activity.current.letter + ')' : '') +
+        '. Cancele-a ou arquive o registro no painel Reconstrução no Telegram antes de refazer a escrita.';
+      return;
+    }
+    if (active) {
+      status.textContent = 'Ainda há uma leitura do Telegram em andamento. Aguarde alguns segundos e tente de novo.';
+      return;
+    }
     const value = selection;
     const ids = reconstructionIds;
     const step = beforeApprove;

@@ -17,7 +17,7 @@ const initialExplorer = Astro.params.preview === 'arquivos';
 Astro.csp?.insertDirective("media-src 'self' blob:");
 ---
 <!doctype html>
-<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="off">
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -244,7 +244,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         <button type="button" data-select-tone="marfim" aria-label="Tom Marfim" title="Marfim"><span></span></button>
       </div>
       <button class="editorial-action" type="button" data-toggle-mode>Modo sério</button>
-      <button class="editorial-action" type="button" data-toggle-glass aria-pressed="false">Vidro prismático</button>
+      <button class="editorial-action" type="button" data-toggle-glass aria-pressed="true">Vidro prismático</button>
     </div>
   </template>
 </body>

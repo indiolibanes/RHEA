@@ -6,6 +6,7 @@ import '../../../rhea/tones.css';
 import '../../../rhea/autoral.css';
 import '../../../rhea/lamps.css';
 import '../../../rhea/ui.css';
+import '../../../rhea/views.css';
 import '../../../rhea/mega/styles.css';
 import RheaFace from '../../../rhea/RheaFace.astro';
 import { host, pageTitle } from '../../../rhea/host.mjs';
@@ -20,7 +21,7 @@ const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/libr
 Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
 ---
 <!doctype html>
-<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="off">
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-page="mega">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

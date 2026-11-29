@@ -112,6 +112,9 @@ def respond(route):
     data = request.post_data_json if request.post_data else None
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
+    elif operation == 'catalogcaptions' and state.get('caption_refusal'):
+        status, payload = state['caption_refusal'].pop(0)
+        route.fulfill(status=status, json=payload)
     elif operation == 'catalogcaptions':
         assert data['confirm'] is True and 1 <= len(data['posts']) <= 5
         state.setdefault('captioned', []).extend(data['posts'])
@@ -427,6 +430,15 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         page.locator('#enrich-check-destinations').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('5 publicações por destino')
         assert 'rebuildnext' not in calls
+        # A refusal from the reader states its cause and copies nothing; the next attempt goes through.
+        state['caption_refusal'] = [(403, {'state': 'not_allowed'}), (409, {'state': 'busy'})]
+        copied_before = calls.count('rebuildnext')
+        page.get_by_role('button', name='Autorizar escrita').click()
+        expect(page.locator('#enrich-publish-status')).to_contain_text('RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot')
+        expect(page.locator('#enrich-publish-status')).to_contain_text('Nada foi copiado.')
+        page.get_by_role('button', name='Autorizar escrita').click()
+        expect(page.locator('#enrich-publish-status')).to_contain_text('ocupado com outra operação')
+        assert calls.count('rebuildnext') == copied_before
         state['rebuild_waits'] = [2]
         page.get_by_role('button', name='Autorizar escrita').click()
         expect(page.locator('#enrich-publish-wait')).to_be_visible()
