@@ -32,6 +32,16 @@ function underscoreRelease(normalized) {
   return { title, episode: Number(episode[1]) };
 }
 
+// Release names from the Markdown also write "Title S2 - 03" or "Title - 19 [BD]": read them only for a name
+// the reference confirmed, never for an arbitrary filename.
+function referenceEpisode(name) {
+  const text = name.normalize('NFKC').replace(/\.(?:mkv|mp4|avi|webm)$/iu, '');
+  const seasonal = /(?:^|[ ._])S(\d{1,2})[ ._]*[-–][ ._]*(?:E|EP)?(\d{1,4})(?:v\d)?(?=$|[^\p{L}\p{N}])/iu.exec(text);
+  if (seasonal) return { season: Number(seasonal[1]), episode: Number(seasonal[2]) };
+  const plain = [...text.matchAll(/ [-–] (?:E|EP)?(\d{1,4})(?:v\d)?(?=$|[ ._\[(])/giu)];
+  return plain.length === 1 ? { episode: Number(plain[0][1]) } : {};
+}
+
 // A film or special without an episode number: "Title (1984) [1080p].mkv".
 const yearTitled = /^(?:\[[^\[\]]+\][ ._-]*)*([^\[\]()]+?)[ ._-]*[(\[](?:19|20)\d{2}[)\]]/iu;
 
@@ -93,6 +103,13 @@ export function groupTopicDocuments(posts, reference) {
     const metadata = parseEpisodeLabel(label);
     const numbered = metadata.episode === undefined ? numberedFansubEpisode(label) : null;
     if (numbered) metadata.episode = numbered.episode;
+    if (metadata.episode === undefined && canonical) {
+      const named = referenceEpisode(canonical);
+      if (named.episode !== undefined) {
+        metadata.episode = named.episode;
+        if (named.season !== undefined && metadata.season === undefined && !numbered) metadata.season = named.season;
+      }
+    }
     if (metadata.season === undefined && exact?.season !== undefined) metadata.season = exact.season;
     const detected = numbered?.title || (metadata.episode !== undefined && titleFromFilename(label)) ||
       (metadata.episode === undefined && !section && yearTitle(label));

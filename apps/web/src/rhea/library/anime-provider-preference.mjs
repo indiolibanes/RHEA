@@ -28,6 +28,12 @@ export function saveAnimeProvider(value) {
   if (changed) for (const listener of listeners) listener(value);
 }
 
+// What the Private last learned about its MyAnimeList credential (missing, working, refused, rate_limited,
+// unavailable); undefined until the Telegram tab has checked it.
+let malServer;
+export const malServerState = () => malServer;
+export function setMalServerState(value) { malServer = value; }
+
 export function onAnimeProviderChange(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);

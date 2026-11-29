@@ -10,12 +10,22 @@ const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
 const collectionHeading = /^(?:animes?|(?:(?:letter|letra)\s+)?[a-z])$/iu;
 
-// Telegram filenames can contain percent escapes and flatten release brackets into underscores.
+// Telegram filenames can contain percent escapes and flatten brackets, spaces and punctuation into underscores
+// or drop them ("[WF] Kusuriya no Hitorigoto - 19 [BD Ma10p]" → "WF_Kusuriya_no_Hitorigoto_19_BD_Ma10p").
+// The transport key keeps only letters and digits, so both spellings meet.
 function transportKey(value) {
   try { value = decodeURIComponent(value); } catch { /* Keep a literal percent sign. */ }
   return keyFor(value.normalize('NFKC')).replace(/^#(?=[^_\s]+[_\s])/u, '').toLowerCase()
-    .replace(/[\s_\-–—.\[\]]+/gu, ' ').trim();
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
+// A filename shortened by a client keeps its beginning: accept it when it is the start of exactly one reference
+// name, covers most of it and still includes the episode number.
+const shortenedMatch = (key, keys) => {
+  if (key.length < 24 || !/ \d{1,4}(?: |$)/u.test(key)) return undefined;
+  const found = keys.filter(candidate => candidate.length > key.length && candidate.startsWith(key + ' ') &&
+    key.length >= candidate.length * 0.6);
+  return found.length === 1 ? found[0] : found.length ? null : undefined;
+};
 
 
 // Only prefixes present in the reference or known release names are stripped from unbracketed text.
@@ -99,6 +109,9 @@ export function filenameReference(markdown) {
       const transported = byTransport.get(transportKey(filename));
       if (transported?.size === 1) return { ...transported.values().next().value, reason: 'exact' };
       if (transported?.size > 1) return { reason: 'ambiguous' };
+      const shortened = shortenedMatch(transportKey(filename), [...byTransport.keys()]);
+      if (shortened === null) return { reason: 'ambiguous' };
+      if (shortened && byTransport.get(shortened).size === 1) return { ...byTransport.get(shortened).values().next().value, reason: 'exact' };
       const markers = [...new Set([...transportKey(filename).matchAll(tokenCrc)].map(match => match[1].toUpperCase()))];
       if (markers.length !== 1) return { reason: 'unmatched' };
       const candidates = byTag.get(markers[0]);

@@ -2,7 +2,8 @@ import { animeProviders, lookupAnime, lookupMessage } from './anime-lookup.mjs';
 import { animeProviderPreference, onAnimeProviderChange } from './anime-provider-preference.mjs';
 import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catalogCaptionResponse,
   hasReleaseCaption } from './catalog-caption-contract.mjs';
-import { catalogMetadataLink, catalogWorks, importTitle, matchCatalogCandidate } from './catalog-import.mjs';
+import { catalogMetadataLink, catalogWorks } from './catalog-import.mjs';
+import { importMetadata } from './metadata-import.mjs';
 import { canonicalReleaseName } from './forum-names.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, setForumCaptions, setTopicMetadata } from './forum-panel.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
@@ -144,34 +145,25 @@ start.addEventListener('click', async () => {
     if (!await finishInventory(task)) return;
     pending = namesFor(selection);
     const { groups } = catalogWorks(selection.posts, selection.reference);
-    for (const [index, group] of groups.entries()) {
-      const query = importTitle(group);
-      status.textContent = animeProviders[provider] + ' · ' + (index + 1) + '/' + groups.length + ' · ' + group.title;
-      let candidates = query ? cached(provider, query) : [];
-      if (!candidates) {
-        const lookup = () => lookupAnime(root.dataset.animeMetadataEndpoint, query, task.signal, provider);
-        let result = await lookup();
-        if (!isCurrent(task)) return;
-        if (result.state === 'rate_limited' && result.retryAfter) {
-          status.textContent = lookupMessage(result, provider) + ' A RHEA retoma automaticamente.';
-          await waitThenResume(task, result.retryAfter);
-          if (!isCurrent(task)) return;
-          result = await lookup();
-          if (!isCurrent(task)) return;
-        }
-        if (result.state !== 'candidates') {
-          failure = lookupMessage(result, provider);
-          break;
-        }
-        candidates = result.candidates;
-        cache.set(provider + ':' + query, candidates);
-      }
-      const candidate = matchCatalogCandidate(group, candidates);
-      if (candidate) {
-        imported.set(group.key, candidate);
+    const result = await importMetadata(groups, {
+      signal: task.signal,
+      lookup: query => lookupAnime(root.dataset.animeMetadataEndpoint, query, task.signal, provider).catch(() => ({ state: 'network' })),
+      sleep: ms => waitThenResume(task, ms / 1000),
+      cached: query => cached(provider, query),
+      remember: (query, candidate) => {
+        cache.set(provider + ':' + query, [candidate]);
         remember(query, candidate);
-      } else unresolved.push(group.title + (group.season ? ' · Temporada ' + group.season : ''));
-    }
+      },
+      onProgress: ({ index, total, group, imported: done }) => {
+        status.textContent = animeProviders[provider] + ' · ' + (index + 1) + '/' + total + ' obras · ' + done +
+          ' fichas · ' + group.title;
+      },
+    });
+    if (!isCurrent(task)) return;
+    for (const [key, candidate] of result.imported) imported.set(key, candidate);
+    unresolved.push(...result.unresolved.map(({ group, reason }) => group.title + (group.season ? ' · Temporada ' + group.season : '') +
+      (reason === 'ambiguous' ? ' · mais de uma ficha possível' : reason === 'not_found' ? ' · sem ficha encontrada' : '')));
+    failure = result.fatal ? lookupMessage(result.fatal, provider) : undefined;
     setTopicMetadata(imported);
     showReview(unresolved);
     status.textContent = imported.size + '/' + groups.length + ' fichas vinculadas · ' + pending.length +
