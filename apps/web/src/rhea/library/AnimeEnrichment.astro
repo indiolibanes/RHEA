@@ -6,121 +6,145 @@
     <button class="editorial-action" id="enrich-activity-submit" type="button">Confirmar</button>
   </div>
 </dialog>
-<details class="library-section" id="anime-enrichment">
-  <summary><strong>Organizar com metadados</strong></summary>
-  <p id="enrich-source" tabindex="-1" role="status"></p>
-  <div class="library-actions">
-    <button class="editorial-action" id="enrich-load-more" type="button" hidden>Ler páginas anteriores do tópico</button>
-  </div>
-  <section id="enrich-letter-plans" hidden aria-labelledby="enrich-letter-title">
-    <h3 id="enrich-letter-title" tabindex="-1">Planos por letra</h3>
-    <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
-    <p id="enrich-letter-status" role="status"></p>
-    <ul id="enrich-letter-options" class="library-letter-plans"></ul>
-    <div class="library-actions">
-      <button id="enrich-refresh-letters" class="editorial-action" type="button">Atualizar tópicos</button>
-    </div>
-  </section>
-  <div id="enrich-work-tools">
-  <ol class="library-steps" id="enrich-steps" aria-label="Etapas da organização" hidden>
-    <li data-step="search">Consultar metadados</li>
-    <li data-step="confirm">Confirmar obra</li>
-    <li data-step="destinations">Conferir destinos</li>
-    <li data-step="review">Revisar publicação</li>
-  </ol>
-  <form class="library-form" id="enrich-form" method="post" hidden>
-    <label>Obra e temporada detectadas <select id="enrich-group" required></select></label>
-    <label>Título para consulta <input id="enrich-title" type="search" minlength="2" maxlength="120" required></label>
-    <label>Fonte da consulta <select id="enrich-provider"><option value="anilist">AniList</option><option value="mal">MyAnimeList</option></select></label>
-    <div class="library-actions">
-      <button type="submit" class="editorial-action rhea-primary" id="enrich-search">Buscar no AniList</button>
-    </div>
-    <div class="library-actions library-alternatives" role="group" aria-label="Alternativas sem busca automática">
-      <span>Sem busca automática:</span>
-      <button type="button" class="editorial-action" id="enrich-manual-open" aria-expanded="false" aria-controls="enrich-manual">Usar link ou preencher metadados</button>
-      <button type="button" class="editorial-action" id="enrich-use-title">Usar título sem metadados</button>
-    </div>
-  </form>
-  <form class="library-form" id="enrich-manual" method="post" hidden>
-    <label class="library-field-row">Link da obra no AniList <input name="link" type="url" maxlength="512" placeholder="https://anilist.co/anime/98202"></label>
-    <div class="library-actions library-field-row"><button class="editorial-action" id="enrich-fetch-link" type="button">Buscar pelo link</button></div>
-    <details class="library-field-row">
-      <summary>Usar uma captura como referência</summary>
-      <div class="library-actions">
-        <button class="editorial-action" id="enrich-paste-image" type="button">Colar imagem</button>
+<div class="library-flow-group" id="anime-enrichment">
+  <section class="library-step" id="library-step-letter" data-flow-step="3" aria-labelledby="flow-title-3">
+    <header class="library-step-head">
+      <span class="library-step-num" aria-hidden="true">3</span>
+      <div>
+        <p class="library-step-kicker">Etapa 3 de 4</p>
+        <h2 class="library-step-title" id="flow-title-3" tabindex="-1">Escolher a letra ou a obra</h2>
+        <p class="library-step-lead">Escolha uma letra para reconstruir com os arquivos de Requests, ou organize uma obra avulsa.</p>
       </div>
-      <label>Área de colagem <textarea id="enrich-paste-area" rows="1" placeholder="Toque e segure para colar ou use Ctrl+V" autocomplete="off" spellcheck="false"></textarea></label>
-      <label>Ou escolher um arquivo <input id="enrich-capture" type="file" accept="image/png,image/jpeg,image/webp"></label>
-      <p id="enrich-capture-status" class="library-note" role="status">A imagem fica neste aparelho para você consultar enquanto preenche os campos.</p>
-      <canvas id="enrich-capture-preview" role="img" aria-label="Captura da ficha de anime carregada como referência" hidden></canvas>
-    </details>
-    <label>Formato <select name="format">
-      <option value="">A conferir</option><option value="TV">Série</option><option value="TV_SHORT">Série curta</option>
-      <option value="MOVIE">Filme</option><option value="SPECIAL">Especial</option><option value="OVA">OVA</option><option value="ONA">ONA</option>
-    </select></label>
-    <label>Ano <input name="year" type="number" min="1900" max="2200"></label>
-    <label>Episódios <input name="episodes" type="number" min="1" max="9999"></label>
-    <label>Minutos por episódio <input name="duration" type="number" min="1" max="999"></label>
-    <label>Estúdio <input name="studio" type="text" maxlength="100"></label>
-    <label>Gêneros, separados por vírgulas <input name="genres" type="text" maxlength="160"></label>
-    <div class="library-actions library-field-row"><button class="editorial-action rhea-primary" type="submit">Usar metadados preenchidos</button></div>
-    <p class="library-field-row" id="enrich-manual-status" role="status"></p>
-  </form>
-  <p id="enrich-status" role="status"></p>
-  <a id="enrich-provider-search" href="https://anilist.co/search/anime" target="_blank" rel="noopener noreferrer" hidden>Pesquisar no site do AniList</a>
-  <div id="enrich-candidates" class="library-catalog"></div>
-  <div id="enrich-result" hidden>
-    <h3 id="enrich-review-title" tabindex="-1">Conferir organização</h3>
-    <p id="enrich-match"></p>
-    <p id="enrich-destination"></p>
-    <p id="enrich-volume"></p>
-    <p id="enrich-review"></p>
-    <blockquote id="enrich-caption"></blockquote>
-    <div class="library-actions" id="enrich-links"></div>
-    <div class="library-actions">
-      <button class="editorial-action rhea-primary" id="enrich-check-destinations" type="button" hidden>Conferir destinos</button>
+    </header>
+    <div class="library-step-body">
+      <p id="enrich-source" tabindex="-1" role="status"></p>
+      <div class="library-actions">
+        <button class="editorial-action" id="enrich-load-more" type="button" hidden>Ler páginas anteriores do tópico</button>
+      </div>
+      <section id="enrich-letter-plans" class="library-card library-card-main" hidden aria-labelledby="enrich-letter-title">
+        <h3 id="enrich-letter-title" class="library-card-title" tabindex="-1">Letras prontas para organizar</h3>
+        <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
+        <p id="enrich-letter-status" role="status"></p>
+        <ul id="enrich-letter-options" class="library-letter-plans"></ul>
+        <div class="library-actions">
+          <button id="enrich-refresh-letters" class="editorial-action" type="button">Atualizar tópicos</button>
+        </div>
+      </section>
+      <div id="enrich-work-tools" class="library-card">
+      <ol class="library-steps" id="enrich-steps" aria-label="Etapas da organização" hidden>
+        <li data-step="search">Consultar metadados</li>
+        <li data-step="confirm">Confirmar obra</li>
+        <li data-step="destinations">Conferir destinos</li>
+        <li data-step="review">Revisar publicação</li>
+      </ol>
+      <form class="library-form" id="enrich-form" method="post" hidden>
+        <label>Obra e temporada detectadas <select id="enrich-group" required></select></label>
+        <label>Título para consulta <input id="enrich-title" type="search" minlength="2" maxlength="120" required></label>
+        <label>Fonte da consulta <select id="enrich-provider"><option value="anilist">AniList</option><option value="mal">MyAnimeList</option></select></label>
+        <div class="library-actions">
+          <button type="submit" class="editorial-action rhea-primary" id="enrich-search">Buscar no AniList</button>
+        </div>
+        <div class="library-actions library-alternatives" role="group" aria-label="Alternativas sem busca automática">
+          <span>Sem busca automática:</span>
+          <button type="button" class="editorial-action" id="enrich-manual-open" aria-expanded="false" aria-controls="enrich-manual">Usar link ou preencher metadados</button>
+          <button type="button" class="editorial-action" id="enrich-use-title">Usar título sem metadados</button>
+        </div>
+      </form>
+      <form class="library-form" id="enrich-manual" method="post" hidden>
+        <label class="library-field-row">Link da obra no AniList <input name="link" type="url" maxlength="512" placeholder="https://anilist.co/anime/98202"></label>
+        <div class="library-actions library-field-row"><button class="editorial-action" id="enrich-fetch-link" type="button">Buscar pelo link</button></div>
+        <details class="library-field-row">
+          <summary>Usar uma captura como referência</summary>
+          <div class="library-actions">
+            <button class="editorial-action" id="enrich-paste-image" type="button">Colar imagem</button>
+          </div>
+          <label>Área de colagem <textarea id="enrich-paste-area" rows="1" placeholder="Toque e segure para colar ou use Ctrl+V" autocomplete="off" spellcheck="false"></textarea></label>
+          <label>Ou escolher um arquivo <input id="enrich-capture" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <p id="enrich-capture-status" class="library-note" role="status">A imagem fica neste aparelho para você consultar enquanto preenche os campos.</p>
+          <canvas id="enrich-capture-preview" role="img" aria-label="Captura da ficha de anime carregada como referência" hidden></canvas>
+        </details>
+        <label>Formato <select name="format">
+          <option value="">A conferir</option><option value="TV">Série</option><option value="TV_SHORT">Série curta</option>
+          <option value="MOVIE">Filme</option><option value="SPECIAL">Especial</option><option value="OVA">OVA</option><option value="ONA">ONA</option>
+        </select></label>
+        <label>Ano <input name="year" type="number" min="1900" max="2200"></label>
+        <label>Episódios <input name="episodes" type="number" min="1" max="9999"></label>
+        <label>Minutos por episódio <input name="duration" type="number" min="1" max="999"></label>
+        <label>Estúdio <input name="studio" type="text" maxlength="100"></label>
+        <label>Gêneros, separados por vírgulas <input name="genres" type="text" maxlength="160"></label>
+        <div class="library-actions library-field-row"><button class="editorial-action rhea-primary" type="submit">Usar metadados preenchidos</button></div>
+        <p class="library-field-row" id="enrich-manual-status" role="status"></p>
+      </form>
+      <p id="enrich-status" role="status"></p>
+      <a id="enrich-provider-search" href="https://anilist.co/search/anime" target="_blank" rel="noopener noreferrer" hidden>Pesquisar no site do AniList</a>
+      <div id="enrich-candidates" class="library-catalog"></div>
+      <div id="enrich-result" hidden>
+        <h3 id="enrich-review-title" tabindex="-1">Conferir organização</h3>
+        <p id="enrich-match"></p>
+        <p id="enrich-destination"></p>
+        <p id="enrich-volume"></p>
+        <p id="enrich-review"></p>
+        <blockquote id="enrich-caption"></blockquote>
+        <div class="library-actions" id="enrich-links"></div>
+        <div class="library-actions">
+          <button class="editorial-action rhea-primary" id="enrich-check-destinations" type="button" hidden>Conferir destinos</button>
+        </div>
+        <dl class="library-summary" id="enrich-summary" aria-label="Resumo da seleção">
+          <div><dt>Obra</dt><dd id="enrich-sum-work"></dd></div>
+          <div><dt>Arquivos</dt><dd id="enrich-sum-files"></dd></div>
+          <div><dt>Letra sugerida</dt><dd id="enrich-sum-letter"></dd></div>
+          <div><dt>Destinos</dt><dd id="enrich-sum-destinations">Ainda não conferidos</dd></div>
+        </dl>
+        <p id="enrich-destination-status" role="status"></p>
+        <p class="library-note" id="enrich-pilot-note" hidden>Cópia direta: só funciona quando o tópico da letra está vazio nos dois grupos. Para uma letra que já tem conteúdo, use o tópico [NEW] da reconstrução.</p>
+        <ul id="enrich-destinations" hidden></ul>
+        <div id="enrich-order" class="library-orders">
+          <details><summary>Ordem na origem</summary><ol id="enrich-original" class="library-order"></ol></details>
+          <details open><summary>Ordem por episódio</summary><ol id="enrich-sorted" class="library-order"></ol></details>
+        </div>
+      </div>
+      </div>
     </div>
-    <dl class="library-summary" id="enrich-summary" aria-label="Resumo da seleção">
-      <div><dt>Obra</dt><dd id="enrich-sum-work"></dd></div>
-      <div><dt>Arquivos</dt><dd id="enrich-sum-files"></dd></div>
-      <div><dt>Letra sugerida</dt><dd id="enrich-sum-letter"></dd></div>
-      <div><dt>Destinos</dt><dd id="enrich-sum-destinations">Ainda não conferidos</dd></div>
-    </dl>
-    <p id="enrich-destination-status" role="status"></p>
-    <p class="library-note" id="enrich-pilot-note" hidden>Cópia direta: só funciona quando o tópico da letra está vazio nos dois grupos. Para uma letra que já tem conteúdo, use o tópico [NEW] da reconstrução.</p>
-    <ul id="enrich-destinations" hidden></ul>
-    <div id="enrich-order" class="library-orders">
-      <details><summary>Ordem na origem</summary><ol id="enrich-original" class="library-order"></ol></details>
-      <details open><summary>Ordem por episódio</summary><ol id="enrich-sorted" class="library-order"></ol></details>
-    </div>
-  </div>
-  </div>
-  <section id="enrich-rebuild" hidden>
-    <h3 id="enrich-rebuild-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
-    <p id="enrich-rebuild-targets"></p>
-    <div id="enrich-rebuild-wait" class="library-wait-box" hidden>
-      <p id="enrich-rebuild-wait-status" role="status"></p>
-      <p id="enrich-rebuild-wait-timer" class="library-wait" role="timer"></p>
-    </div>
-    <p id="enrich-current-inventory" role="status"></p>
-    <p id="enrich-rebuild-requests" role="status"></p>
-    <p id="enrich-backup" hidden><span id="enrich-backup-status" role="status"></span></p>
-    <p id="enrich-rebuild-summary" hidden></p>
-    <p id="enrich-rebuild-metadata" role="status" hidden></p>
-    <details id="enrich-rebuild-works" class="library-rebuild-order" hidden>
-      <summary>Obras, nomes e fichas</summary>
-      <ol class="library-order" id="enrich-rebuild-work-list"></ol>
-    </details>
-    <div class="library-actions" id="enrich-write-actions" hidden>
-      <button class="editorial-action relay-primary" id="enrich-write-authorize" type="button" disabled>Autorizar escrita</button>
-      <button class="editorial-action" id="enrich-write-redo" type="button" disabled>Refazer escrita</button>
-    </div>
-    <p id="enrich-write-hint" class="library-note" hidden></p>
-    <p id="enrich-write-alert" class="library-write-alert" role="alert" hidden></p>
-    <p id="enrich-rebuild-status" role="status"></p>
-    <div class="library-actions"><button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button></div>
   </section>
-  <div id="enrich-publish" hidden>
+  <section class="library-step" id="library-step-write" data-flow-step="4" aria-labelledby="flow-title-4">
+    <header class="library-step-head">
+      <span class="library-step-num" aria-hidden="true">4</span>
+      <div>
+        <p class="library-step-kicker">Etapa 4 de 4</p>
+        <h2 class="library-step-title" id="flow-title-4" tabindex="-1">Revisar e autorizar a escrita</h2>
+        <p class="library-step-lead">Confira as obras, os nomes do Markdown e as fichas do MyAnimeList. A escrita só começa depois da sua autorização.</p>
+      </div>
+    </header>
+    <div class="library-step-body">
+      <section id="enrich-rebuild" class="library-card library-card-main" hidden>
+        <h3 id="enrich-rebuild-title" class="library-card-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
+        <p id="enrich-rebuild-targets"></p>
+        <div id="enrich-rebuild-wait" class="library-wait-box" hidden>
+          <p id="enrich-rebuild-wait-status" role="status"></p>
+          <p id="enrich-rebuild-wait-timer" class="library-wait" role="timer"></p>
+        </div>
+        <p id="enrich-current-inventory" role="status"></p>
+        <p id="enrich-rebuild-requests" role="status"></p>
+        <p id="enrich-backup" hidden><span id="enrich-backup-status" role="status"></span></p>
+        <p id="enrich-rebuild-summary" hidden></p>
+        <p id="enrich-rebuild-metadata" role="status" hidden></p>
+        <details id="enrich-rebuild-works" class="library-rebuild-order" hidden>
+          <summary>Obras, nomes e fichas</summary>
+          <ol class="library-order" id="enrich-rebuild-work-list"></ol>
+        </details>
+        <div class="library-actions library-write-actions" id="enrich-write-actions" hidden>
+          <button class="editorial-action relay-primary" id="enrich-write-authorize" type="button" disabled>Autorizar escrita</button>
+          <button class="editorial-action" id="enrich-write-redo" type="button" disabled>Refazer escrita</button>
+        </div>
+        <p id="enrich-write-hint" class="library-note" hidden></p>
+        <p id="enrich-write-alert" class="library-write-alert" role="alert" hidden></p>
+        <p id="enrich-rebuild-status" role="status"></p>
+        <div class="library-actions"><button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button></div>
+      </section>
+    </div>
+  </section>
+  <div id="enrich-publish" class="library-card" data-flow-step="3 4" hidden>
+    <h3 class="library-card-title">Situação da escrita</h3>
     <div class="library-actions">
       <button class="editorial-action rhea-primary" id="enrich-publish-review" type="button">Revisar publicação</button>
       <button class="editorial-action rhea-primary" id="enrich-publish-run" type="button" hidden>Executar cópia</button>
@@ -134,7 +158,7 @@
     <p id="enrich-publish-status" role="status" tabindex="-1"></p>
     <p id="enrich-publish-wait" class="library-wait" role="timer" hidden></p>
   </div>
-</details>
+</div>
 <dialog id="enrich-publish-dialog" aria-labelledby="enrich-publish-title">
   <h3 id="enrich-publish-title">Aprovar cópia para os dois tópicos</h3>
   <p id="enrich-publish-targets"></p>

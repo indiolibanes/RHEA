@@ -326,6 +326,10 @@ with sync_playwright() as playwright:
     expect(page).to_have_title('Telegram · RHEA')
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
     assert requests == drive_requests_before_library + ['telegram']
+    # The page shows one step at a time; the bot check, the catalog and the sandbox live among the advanced tools.
+    expect(page.get_by_role('navigation', name='Etapas da reconstrução')).to_be_visible()
+    expect(page.locator('#forum-load')).to_be_hidden()
+    page.get_by_role('button', name='Ferramentas avançadas').click()
     page.get_by_role('button', name='Verificar conexão').click()
     expect(page.locator('#telegram-status')).to_contain_text('Bot e permissões verificados')
     expect(page.get_by_role('heading', name='Catálogo do Telegram')).to_be_visible()
@@ -373,6 +377,8 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Desconectar Telegram').click()
     expect(page.get_by_role('button', name='Enviar código')).to_be_visible()
     assert mtproto_calls == ['status', 'start', 'code', 'password', 'inventory', 'status', 'disconnect']
+    page.get_by_role('button', name='Continuar para os tópicos').click()
+    expect(page.locator('#library-step-history')).to_be_hidden()
     page.locator('#forum-load').click()
     page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-status')).to_contain_text('2 arquivos disponíveis')

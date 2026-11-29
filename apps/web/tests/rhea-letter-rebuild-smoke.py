@@ -460,7 +460,7 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     panel = page.locator('#enrich-activity')
     expect(panel).to_have_attribute('data-featured', '')
     expect(panel.get_by_role('heading', name='Reconstrução no Telegram')).to_be_in_viewport()
-    assert panel.evaluate("(panel) => panel.nextElementSibling.matches('.library-inventory')")
+    assert panel.evaluate("(panel) => panel.nextElementSibling.matches('#library-flow')")
     expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento.')
     expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('max', '28')
@@ -749,22 +749,23 @@ def scenario_baseline(playwright):
     browser.close()
 
 
-with sync_playwright() as playwright:
-    if baseline:
-        scenario_baseline(playwright)
-    else:
-        scenario_letter_k(playwright, {'width': 390, 'height': 844}, True, 'mobile')
-        scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
-        scenario_execute(playwright)
-        scenario_recover_existing(playwright)
-        scenario_visible_queue(playwright)
-        scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
-        scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
-        scenario_context(playwright)
-        scenario_backup_closed(playwright)
-        scenario_markdown_and_metadata(playwright)
-        scenario_reference_missing(playwright)
-        scenario_never_plain_paste(playwright)
-        scenario_occupied_topics(playwright)
-print(json.dumps(report))
-print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')
+if __name__ == '__main__':
+    with sync_playwright() as playwright:
+        if baseline:
+            scenario_baseline(playwright)
+        else:
+            scenario_letter_k(playwright, {'width': 390, 'height': 844}, True, 'mobile')
+            scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
+            scenario_execute(playwright)
+            scenario_recover_existing(playwright)
+            scenario_visible_queue(playwright)
+            scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
+            scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
+            scenario_context(playwright)
+            scenario_backup_closed(playwright)
+            scenario_markdown_and_metadata(playwright)
+            scenario_reference_missing(playwright)
+            scenario_never_plain_paste(playwright)
+            scenario_occupied_topics(playwright)
+    print(json.dumps(report))
+    print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

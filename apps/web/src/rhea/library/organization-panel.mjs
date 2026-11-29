@@ -246,7 +246,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       return;
     }
     configure(plan, plan.order);
-    container.closest('details').open = true;
+    const holder = container.closest('details');
+    if (holder) holder.open = true;
     queued = approved = resumeAfterWait = true;
     review.hidden = true;
     status.textContent = 'Letra ' + plan.letter + ' · consultando a cópia autorizada no servidor…';
@@ -264,7 +265,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     configure(saved.selection);
     retryUntil = Math.max(retryUntil, saved.retryAt);
     review.hidden = true;
-    container.closest('details').open = true;
+    const holder = container.closest('details');
+    if (holder) holder.open = true;
     if (isAutomaticRebuild()) {
       queued = saved.queued;
       approved = true;
