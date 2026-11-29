@@ -94,6 +94,12 @@ def respond(route):
         return
     if '/anime-metadata' in url:
         lookups.append(request.post_data_json)
+        if not state['lookup']:
+            # Writing opens only after the import brought entries: unscripted works get one titled like the query.
+            title = request.post_data_json.get('title')
+            route.fulfill(json={'state': 'candidates', 'candidates': [{'id': 9000 + len(lookups), 'provider': request.post_data_json.get('provider', 'mal'),
+                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 12, 'studios': ['Fixture Studio'], 'genres': ['Drama']}]})
+            return
         status, payload = state['lookup'].pop(0)
         route.fulfill(status=status, json=payload, headers={'Content-Type': 'application/json'})
         return
@@ -102,6 +108,10 @@ def respond(route):
     data = request.post_data_json if request.post_data else None
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
+    elif operation == 'catalogcaptions':
+        assert data['confirm'] is True and 1 <= len(data['posts']) <= 5
+        state.setdefault('captioned', []).extend(data['posts'])
+        route.fulfill(json={'state': 'catalog_captions', 'results': [{'id': post['id'], 'outcome': 'updated'} for post in data['posts']]})
     elif operation == 'forumtopics':
         backup = data.get('scope') == 'backup'
         if state.get('topic_wait') and not backup:
@@ -384,6 +394,11 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(page.locator('#enrich-match')).to_contain_text('25 min por episódio')
         expect(page.locator('#enrich-links a')).to_have_attribute('href', 'https://anilist.co/anime/98202')
         assert len(lookups) == previous_count
+
+        # From here on a session Client ID is in use: writing opens only after the import brought entries.
+        page.locator('#mal-client-id').fill('b' * 32)
+        page.get_by_role('button', name='Usar nesta sessão').click()
+        expect(page.locator('#mal-client-status')).to_contain_text('Client ID pronto')
 
         # Read-only preflight starts automatically. A backend blocker prevents the authorization dialog.
         state['replacement'] = True

@@ -97,8 +97,11 @@ def fresh_state(**changes):
     state.clear()
     state.update({'waits': {}, 'fail': {}, 'hold': set(), 'backup_closed': False, 'lookup': {},
                   'lookup_waits': {}, 'lookup_hold': set(),
-                  # A reference is always present in the Drive; these fixtures' files are simply not listed in it.
-                  'reference': '# Animes\n## Unlisted Fixture\n- `[Fixture] Unlisted Fixture - 01 [1080p] [0000FFFF]`\n'})
+                  # Writing opens only after the MyAnimeList import brought entries: every fixture work has one by default.
+                  'mal_binding': True, 'lookup_echo': True,
+                  # A reference is always present in the Drive; most fixture files are simply not listed in it.
+                  'reference': '# Animes\n## Unlisted Fixture\n- `[Fixture] Unlisted Fixture - 01 [1080p] [0000FFFF]`\n' +
+                               '## Kanade Sky\n[Fixture] Kanade Sky - 01 [1080p]\n'})
     state.update(changes)
     calls.clear(); lookups.clear(); infoanime.clear(); held.clear()
 
@@ -278,8 +281,21 @@ def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
     return browser, page, errors
 
 
+def import_done(page, limit=240):
+    # Writing opens only after the MyAnimeList import finished with entries; the test moves the clock until then.
+    button = page.locator('#enrich-write-authorize')
+    for _ in range(limit):
+        if button.is_enabled():
+            return
+        page.clock.run_for(500)
+        page.wait_for_timeout(20)
+    expect(button).to_be_enabled()
+
+
 def open_requests(page):
     page.goto(base)
+    # Showing the tab is also what asks the server whether MyAnimeList is configured.
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
     page.locator('#forum-load').click()
@@ -370,6 +386,7 @@ def scenario_execute(playwright):
     approve = page.get_by_role('button', name='Autorizar escrita')
     expect(approve).to_be_visible()
     assert copies() == [], calls
+    import_done(page)
     approve.click()
     expect(approve).to_be_disabled()
     expect(page.get_by_role('button', name='Refazer escrita')).to_be_disabled()
@@ -615,6 +632,7 @@ def scenario_markdown_and_metadata(playwright):
         snap(page, 'mobile-9-letter-metadata')
         snap_element(page, '#enrich-rebuild', 'mobile-9-letter-metadata-section')
         assert copies() == [] and 'captioned' not in state, 'nothing is written before the authorization'
+        import_done(page)
         approve.click()
         publish = page.locator('#enrich-publish-status')
         expect(publish).to_contain_text('Aplicando os nomes do Markdown e as fichas às legendas')
@@ -640,6 +658,31 @@ def scenario_markdown_and_metadata(playwright):
         browser.close()
     finally:
         TOPICS[1], TOPICS[30] = original, original_k
+
+
+def scenario_never_plain_paste(playwright):
+    # The write never opens as a plain paste of the operator's work: without MyAnimeList entries nothing is copied.
+    for label, changes, message in (
+            ('mal unconfigured', {'mal_binding': False, 'lookup_echo': False}, 'Cadastre seu Client ID'),
+            ('mal without entries', {'lookup_echo': False}, 'Nenhuma obra desta letra recebeu ficha do MyAnimeList')):
+        fresh_state(**changes)
+        browser, page, errors = launch(playwright)
+        open_requests(page)
+        page.get_by_role('button', name='Organizar letra K').click()
+        for _ in range(120):
+            page.clock.run_for(500)
+            page.wait_for_timeout(10)
+            if page.locator('#enrich-write-hint').is_visible() and message in page.locator('#enrich-write-hint').inner_text():
+                break
+        expect(page.locator('#enrich-write-hint')).to_contain_text(message)
+        expect(page.locator('#enrich-write-hint')).to_contain_text('Refazer escrita')
+        expect(page.locator('#enrich-write-authorize')).to_be_disabled()
+        expect(page.locator('#enrich-write-redo')).to_be_enabled()
+        snap_element(page, '#enrich-rebuild', 'mobile-12-' + label.replace(' ', '-'))
+        assert copies() == [] and 'captioned' not in state, (label, calls)
+        assert not telegram(operation='rebuildapprove'), label
+        assert not errors, errors
+        browser.close()
 
 
 def scenario_reference_missing(playwright):
@@ -678,6 +721,7 @@ def scenario_occupied_topics(playwright):
     expect(alert).to_contain_text('O tópico Letter K [NEW] já tem arquivos.')
     state.pop('occupied')
     page.get_by_role('button', name='Tentar novamente').click()
+    import_done(page)
     expect(page.get_by_role('button', name='Autorizar escrita')).to_be_enabled()
     expect(page.get_by_role('button', name='Refazer escrita')).to_be_enabled()
     expect(alert).to_be_hidden()
@@ -720,6 +764,7 @@ with sync_playwright() as playwright:
         scenario_backup_closed(playwright)
         scenario_markdown_and_metadata(playwright)
         scenario_reference_missing(playwright)
+        scenario_never_plain_paste(playwright)
         scenario_occupied_topics(playwright)
 print(json.dumps(report))
 print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

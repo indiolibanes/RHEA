@@ -413,4 +413,5 @@
 .library-backup label { display: flex; gap: .6rem; align-items: center; min-height: 44px; }
 #enrich-rebuild-work-list li { padding-block: .35rem; overflow-wrap: anywhere; }
 #enrich-rebuild-work-list small { display: block; color: var(--color-text-muted); font-size: .875rem; }
+#enrich-write-hint[data-tone='blocked'] { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
 .library-write-alert { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }

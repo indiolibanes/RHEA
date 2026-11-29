@@ -68,10 +68,10 @@ async function checkMalConfiguration() {
     if (state === 'working') saveAnimeProvider('mal');
     malServerStatus.textContent = {
       working: 'MyAnimeList conectado pelo servidor. É a fonte dos metadados.',
-      refused: 'O MyAnimeList recusou o Client ID do servidor. Atualize a configuração do MAL. A organização da letra pode seguir com a referência de nomes disponível.',
+      refused: 'O MyAnimeList recusou o Client ID do servidor. Atualize a configuração do MAL. A escrita da letra só é liberada com as fichas importadas.',
       rate_limited: 'MyAnimeList configurado no servidor; ele pediu uma pausa e será usado quando responder.',
-      unavailable: 'MyAnimeList configurado no servidor; ele não respondeu agora. A referência de nomes continua valendo.',
-      missing: 'O servidor ainda não tem o Client ID do MyAnimeList. A referência de nomes continua valendo.',
+      unavailable: 'MyAnimeList configurado no servidor; ele não respondeu agora. A escrita da letra espera as fichas dele.',
+      missing: 'O servidor ainda não tem o Client ID do MyAnimeList. A escrita da letra só é liberada depois que ele for cadastrado, no servidor ou nesta sessão.',
     }[state];
     malSettingsHint.hidden = !needsSession;
   } catch {
