@@ -33,6 +33,32 @@ const season = group => group.season ?? 1;
 // Alphabetical by title, then by season: a later season of a work already in the letter goes right after it.
 const compareWork = (a, b) => compareTitleOrder(a.title, b.title) || season(a) - season(b);
 
+// A short text with a size in brackets between the files ("Fansub [4,5 GB]" ahead of that fansub's files, written as a
+// spoiler or not) labels the block next to it. It stays there instead of going to the end of the topic: before the
+// next file when one follows, otherwise after the last file before it. Any other note keeps the old rule.
+const labelLimit = 200;
+const sizeInBrackets = /\[\s*\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|bytes)\s*\]/iu;
+const isLabel = post => post.kind === 'note' && typeof post.caption === 'string' && post.caption.length <= labelLimit &&
+  sizeInBrackets.test(post.caption) && !/\bhttps?:\/\//iu.test(post.caption);
+function anchorLabels(groups, remaining) {
+  const items = [];
+  for (const group of groups) {
+    if (group.header) items.push({ id: group.header.id, group, file: false });
+    for (const post of group.posts) items.push({ id: post.id, group, file: true });
+  }
+  items.sort((a, b) => a.id - b.id);
+  const anchored = new Set();
+  for (const post of remaining.filter(isLabel)) {
+    const next = items.find(item => item.id > post.id);
+    const previous = items.findLast(item => item.id < post.id);
+    const side = next?.file ? [next.group, 'lead'] : previous ? [previous.group, 'trail'] : next ? [next.group, 'before'] : undefined;
+    if (!side) continue;
+    (side[0][side[1]] ??= []).push(post.id);
+    anchored.add(post.id);
+  }
+  return anchored;
+}
+
 export function planLetterRebuild({ letter, currentPosts, intakeGroup, intakeTitle, intakeWorks, reference, complete }) {
   const existing = groupTopicDocuments(currentPosts, reference);
   const current = existing.groups.map(group => ({ ...group, origin: 'current' }));
@@ -66,14 +92,17 @@ export function planLetterRebuild({ letter, currentPosts, intakeGroup, intakeTit
     group.posts = parts ? [...group.posts].sort((a, b) => a.part - b.part || a.id - b.id) :
       group.missingEpisode || group.duplicate ? [...group.posts].sort((a, b) => a.id - b.id) : sortAnimeEpisodes(group.posts);
   }
-  const grouped = groups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]);
-  const classified = new Set(grouped);
-  const remaining = currentPosts.filter(post => !classified.has(post.id)).sort((a, b) => a.id - b.id);
-  const order = [...grouped, ...remaining.map(post => post.id)];
+  const placed = new Set(groups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]));
+  const remaining = currentPosts.filter(post => !placed.has(post.id)).sort((a, b) => a.id - b.id);
+  const anchored = anchorLabels(groups, remaining);
+  const grouped = groups.flatMap(group => [...(group.before ?? []), ...(group.header ? [group.header.id] : []),
+    ...(group.lead ?? []), ...group.posts.map(post => post.id), ...(group.trail ?? [])]);
+  const loose = remaining.filter(post => !anchored.has(post.id));
+  const order = [...grouped, ...loose.map(post => post.id)];
   return { groups, order, ids: incoming.flatMap(group => group.posts.map(post => post.id)), checks: {
     incomplete: !complete,
     outOfLetter: groups.filter(group => letterFor(group.title) !== letter).length,
-    unclassified: remaining.length,
+    unclassified: loose.length,
     protectedGroups: groups.filter(group => group.posts.some(post => post.protected)).length,
   } };
 }
