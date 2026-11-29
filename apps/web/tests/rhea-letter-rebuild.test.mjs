@@ -108,3 +108,49 @@ test('keeps more than ten titled covers visible in both catalog and reconstructi
   assert.deepEqual(plan.groups.filter(entry => entry.origin === 'current').map(entry => entry.title), titles);
   assert.equal(plan.order.at(-1), 90);
 });
+
+test('places each fansub heading before its release and leaves unrelated notes in order', () => {
+  const currentPosts = [
+    { id: 10, kind: 'cover', heading: 'Tidal Collection' },
+    { id: 11, kind: 'document', filename: '[Alpha Subs] Tidal Collection - 01.mkv', albumId: '20' },
+    { id: 12, kind: 'document', filename: '[Alpha Subs] Tidal Collection - 02.mkv', albumId: '20' },
+    { id: 13, kind: 'document', filename: '[Beta] Tidal Collection - 01.mkv' },
+    { id: 14, kind: 'document', filename: '[Beta] Tidal Collection - 02.mkv' },
+    { id: 15, kind: 'note', heading: 'Alpha Subs', caption: 'Alpha Subs [2,5 GB]' },
+    { id: 16, kind: 'note', caption: 'Beta [900 MB]' },
+    { id: 17, kind: 'note', caption: 'Unrelated note' },
+  ];
+  const plan = planLetterRebuild({ letter: 'T', currentPosts, intakeWorks: [], complete: true });
+  assert.deepEqual(plan.order, [10, 15, 11, 12, 16, 13, 14, 17]);
+  assert.equal(plan.checks.unclassified, 1);
+});
+
+test('a trusted cover precedes its files even if it originally followed the first episode', () => {
+  const currentPosts = [
+    { id: 10, kind: 'document', filename: '[Team] Tundra - 01.mkv' },
+    { id: 11, kind: 'cover', heading: 'Tundra' },
+    { id: 12, kind: 'document', filename: '[Team] Tundra - 02.mkv' },
+  ];
+  const plan = planLetterRebuild({ letter: 'T', currentPosts, intakeWorks: [], complete: true });
+  assert.deepEqual(plan.order, [11, 10, 12]);
+});
+
+test('places a single-file special under its own cover when the disc numbers it with the season', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const reference = filenameReference(`## Animes
+### K-On!
+#### 2nd Season
+- \`[EA-Seitokai]K-On!!_-_26_[1920x1080][BDRIP][h264][0BEE912D]\`
+- \`[EA-Seitokai]K-On!!_-_27_Final_[1920x1080][BDRIP][h264][B4A48572]\`
+`);
+  const currentPosts = [
+    { id: 10, kind: 'cover', heading: 'K-On!!' },
+    { id: 11, kind: 'document', filename: 'EA_SeitokaiK_On!!_26_1920x1080BDRIPh2640BEE912D.mkv', sizeBytes: 721_000_000 },
+    { id: 12, kind: 'document', filename: 'EA_SeitokaiK_On!!_27_Final_1920x1080BDRIPh264B4A48572.mkv', sizeBytes: 738_616_934 },
+    { id: 13, kind: 'cover', heading: 'K-ON!!: Keikaku!', declaredSize: '739MB' },
+  ];
+  const input = { letter: 'K', currentPosts, intakeWorks: [], reference, complete: true };
+  assert.deepEqual(planLetterRebuild(input).order, [10, 11, 13, 12]);
+  currentPosts[1].sizeBytes = 739_000_001;
+  assert.deepEqual(planLetterRebuild(input).order, [10, 11, 12, 13]);
+});

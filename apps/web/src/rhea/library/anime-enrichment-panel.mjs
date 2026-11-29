@@ -1231,6 +1231,7 @@ function renderLetterWorks(plan, run) {
     const row = document.createElement('li');
     const names = group.posts.filter(post => post.referenceName).length;
     row.append(node('strong', workLabel(group)), ' ', node('span', [
+      group.header && group.posts.length ? 'abertura antes dos arquivos' : '',
       group.posts.length ? group.posts.length + (group.posts.length === 1 ? ' arquivo' : ' arquivos') : 'capa',
       group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
       names ? names + (names === 1 ? ' nome do Markdown' : ' nomes do Markdown') : '',
@@ -1409,10 +1410,9 @@ function captionCorrections(plan, currentPosts) {
     const topicId = group.origin === 'current' ? rebuildSelection.current.id : source.topicId;
     for (const post of group.posts) {
       const original = originals.get(post.id);
-      // A file Telegram already shows under its Markdown name needs no caption and is not a missing name.
-      if (!post.referenceName && original?.filename && !original.protected && source.reference?.match(original.filename)?.reason === 'exact') topics.satisfied++;
-      if (!post.referenceName || !original?.filename || original.protected) continue;
-      const name = source.reference?.match(original.filename)?.name;
+      if (!original?.filename || original.protected) continue;
+      const match = source.reference?.match(original.filename);
+      const name = match?.reason === 'exact' && match.series ? match.name : undefined;
       const caption = original.caption ?? '';
       if (name && hasReleaseCaption(caption, name)) topics.satisfied++;
       if (!name || hasReleaseCaption(caption, name) || captionWithReleaseName(name, caption).length > 1024) continue;

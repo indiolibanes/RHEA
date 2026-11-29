@@ -24,6 +24,7 @@ const editionNumber = edition => Number(/\b(?:ovas?|oads?|specials?|especial|mov
 export function metadataQuery(group) {
   const clean = value => value && value.length >= 2 && value.length <= 120 && !/[\p{Cc}]/u.test(value) ? value : '';
   if (group.referenceTitle) return clean(group.referenceTitle);
+  if (group.film) return clean(group.referenceSeries ?? group.title);
   if (group.edition) {
     const kind = editionKind(group.edition);
     return clean(((group.referenceSeries ?? group.title) + (kind ? ' ' + kind : '')).trim());
@@ -76,6 +77,13 @@ export function chooseCandidate(group, candidates = []) {
   }
   const exact = matchCatalogCandidate(group, candidates);
   if (exact) return { ...exact, match: 'exact' };
+  const query = compactTitle(metadataQuery(group));
+  if (query && !group.referenceTitle && (!group.edition || group.film)) {
+    const equivalent = candidates.filter(candidate => candidate && formatFits(group, candidate) && episodesFit(group, candidate) &&
+      candidate.titles?.some(alias => typeof alias === 'string' && compactTitle(alias) === query));
+    if (equivalent.length === 1) return { ...equivalent[0], match: 'title' };
+    if (equivalent.length > 1) return undefined;
+  }
   const base = looseTitle(group.referenceSeries ?? group.title).replace(ordinalSuffix, '').trim() || looseTitle(group.title);
   const season = group.edition ? undefined : group.season ?? 1;
   const scored = [];

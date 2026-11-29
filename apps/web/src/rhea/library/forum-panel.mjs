@@ -242,7 +242,24 @@ function postLine(post, referenceMatch, topicId) {
   line.append(title);
   if (post.caption) line.append(element('p', post.caption));
   const canonical = post.filename && canonicalReleaseName(post.filename, referenceMatch);
-  if (canonical) line.append(element('p', canonical));
+  if (canonical) {
+    const name = element('p', canonical);
+    line.append(name);
+    if (navigator.clipboard?.writeText) {
+      const copy = element('button', 'Copiar nome corrigido');
+      copy.type = 'button';
+      copy.className = 'editorial-action';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(canonical);
+          copy.textContent = 'Nome copiado';
+        } catch {
+          copy.textContent = 'Selecione o nome acima para copiar';
+        }
+      });
+      line.append(copy);
+    }
+  }
   if (post.filename && canonical !== post.filename) line.append(element('p', 'No Telegram · ' + post.filename));
   if (referenceMatch?.name) {
     if (!canonical) line.append(element('p', 'Nome de referência · ' + referenceMatch.name));
