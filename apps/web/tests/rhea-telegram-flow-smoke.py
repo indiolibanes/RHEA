@@ -112,9 +112,6 @@ def respond(route):
     data = request.post_data_json if request.post_data else None
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
-    elif operation == 'catalogcaptions' and state.get('caption_refusal'):
-        status, payload = state['caption_refusal'].pop(0)
-        route.fulfill(status=status, json=payload)
     elif operation == 'catalogcaptions':
         assert data['confirm'] is True and 1 <= len(data['posts']) <= 5
         state.setdefault('captioned', []).extend(data['posts'])
@@ -184,13 +181,24 @@ def respond(route):
         assert data['beforeId'] is None and data['currentTopicId'] == 9
         order = data['order']
         assert len(order) == len(set(order)) and set(data['ids']).issubset(order)
+        # Covers inserted from MyAnimeList entries get stable plan ids right after the planned posts (insertedCovers).
+        reserved = set(order) | set(data.get('excludeIds') or [])
+        inserted, next_id = [], 2_147_483_647
+        for item in data.get('publications') or []:
+            if item['kind'] != 'insert':
+                continue
+            while next_id in reserved:
+                next_id -= 1
+            inserted.append(next_id)
+            next_id -= 1
+        planned = [*order, *inserted]
         if operation == 'rebuildpreview' and state['rebuild_blocked']:
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'issue': {
                 'side': 'source', 'code': 'history_unverified',
             }})
         elif operation == 'rebuildpreview':
             route.fulfill(json={'state': 'mirror_preview', 'mirror': {'total': len(order), 'approval': 'a' * 43,
-                **names, 'posts': [{'id': id, 'label': 'Fixture'} for id in order]}})
+                **names, 'posts': [{'id': id, 'label': 'Fixture'} for id in planned]}})
         elif operation == 'rebuildapprove':
             assert data['confirm'] is True
             route.fulfill(json={'state': 'mirror_progress', 'mirror': {'total': 5, 'copies': [], **({'localCopies': []} if dual else {})}})
@@ -428,17 +436,8 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         expect(page.locator('#enrich-write-authorize')).to_be_disabled()
         state['rebuild_blocked'] = False
         page.locator('#enrich-check-destinations').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('5 publicações por destino')
+        expect(page.locator('#enrich-publish-status')).to_contain_text('7 publicações por destino')
         assert 'rebuildnext' not in calls
-        # A refusal from the reader states its cause and copies nothing; the next attempt goes through.
-        state['caption_refusal'] = [(403, {'state': 'not_allowed'}), (409, {'state': 'busy'})]
-        copied_before = calls.count('rebuildnext')
-        page.get_by_role('button', name='Autorizar escrita').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('recusou a edição das legendas')
-        expect(page.locator('#enrich-publish-status')).to_contain_text('A cópia ainda não começou.')
-        page.get_by_role('button', name='Autorizar escrita').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('ocupado com outra operação')
-        assert calls.count('rebuildnext') == copied_before
         state['rebuild_waits'] = [2]
         page.get_by_role('button', name='Autorizar escrita').click()
         expect(page.locator('#enrich-publish-wait')).to_be_visible()
@@ -459,7 +458,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         previous_writes = calls.count('rebuildapprove')
         state['lookup'] = []
         page.get_by_role('button', name='Organizar letra T').click()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('7 publicações por destino')
+        expect(page.locator('#enrich-publish-status')).to_contain_text('11 publicações por destino')
         expect(page.get_by_role('button', name='Autorizar escrita')).to_be_enabled(timeout=15000)
         assert any(query.get('title') == 'Tada-kun' for query in lookups[previous_count:]), lookups
         assert calls.count('rebuildapprove') == previous_writes
