@@ -1228,7 +1228,7 @@ async function importLetterMetadata(plan) {
   if (provider === 'mal' && !hasSessionMalClientId() && (!server || ['missing', 'refused'].includes(server))) {
     run.result = { imported: new Map(), unresolved: [], fatal: { state: server === 'refused' ? 'credential_refused' : 'provider_unconfigured' } };
     feedback.textContent = !server ? 'Fichas do MyAnimeList: aguardando a verificação da configuração.' :
-      lookupMessage(run.result.fatal, provider) + ' A organização segue com os nomes do Markdown.';
+      lookupMessage(run.result.fatal, provider);
     renderLetterWorks(plan, run);
     if (!server) letterMetadata = undefined;
     return;

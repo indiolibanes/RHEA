@@ -61,7 +61,7 @@ export const lookupErrors = {
   not_allowed: 'O Private recusou a consulta. Recarregue a página e tente novamente.',
   endpoint_missing: 'A busca de anime ainda não está disponível nesta versão do Private. Continue com o título sem metadados.',
   provider_unconfigured: 'Cadastre seu Client ID em Configurar MyAnimeList ou preencha os metadados manualmente.',
-  credential_refused: 'O MyAnimeList recusou o Client ID. Atualize a configuração do MAL. A organização da letra pode seguir com a referência de nomes disponível.',
+  credential_refused: 'O MyAnimeList recusou o Client ID. Atualize a configuração do MAL. A escrita da letra só é liberada com as fichas importadas.',
   provider_refused: 'O AniList recusou a consulta. Tente novamente mais tarde, pesquise no site do AniList ou continue sem metadados.',
   provider_timeout: 'O AniList demorou demais para responder. Tente novamente ou continue com o título sem metadados.',
   provider_unreachable: 'A RHEA não conseguiu alcançar o AniList. Tente novamente em instantes ou continue sem metadados.',
