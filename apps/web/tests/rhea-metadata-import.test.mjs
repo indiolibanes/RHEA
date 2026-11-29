@@ -163,3 +163,11 @@ test('an unknown fansub tag before the title never becomes part of the work', as
   ]);
   assert.deepEqual(groups.map(group => [group.title, group.posts.length]), [['Koori Zokusei Danshi to Cool na Douryou Joshi', 2]]);
 });
+
+test('matches a hyphenated provider title to the same series and checks the episode count', () => {
+  const group = { title: 'Tenkousaki no Seiso Karen na Bishoujo', posts: [{ episode: 12 }] };
+  const title = 'Tenkou-saki no Seiso Karen na Bishoujo';
+  const candidate = tv(56735, [title], 2026, 12);
+  assert.equal(chooseCandidate(group, [candidate]).id, 56735);
+  assert.equal(chooseCandidate(group, [{ ...candidate, episodes: 6 }]), undefined);
+});

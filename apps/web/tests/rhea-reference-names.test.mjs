@@ -22,6 +22,7 @@ const named = filename => {
 test('the Markdown name replaces every common Telegram spelling of the same file', () => {
   const corrected = '[WF] Kusuriya no Hitorigoto - 19 [BD Ma10p 1080p x265 OPUS AAC][DUAL] [5D95912C].mkv';
   for (const filename of [
+    '_WF_ Kusuriya_no_Hitorigoto_-_19 _BD_Ma10p_1080p_x265_OPUS_AAC__DUAL_ _5D95912C_.mkv',
     'WF_Kusuriya_no_Hitorigoto_19_BD_Ma10p_1080p_x265_OPUS_AAC_DUAL_5D95912C.mkv',
     '%5BWF%5D%20Kusuriya%20no%20Hitorigoto%20-%2019%20%5BBD%20Ma10p%201080p%20x265%20OPUS%20AAC%5D%5BDUAL%5D%20%5B5D95912C%5D.mkv',
     '[WF]_Kusuriya_no_Hitorigoto_-_19_[BD_Ma10p_1080p_x265_OPUS_AAC][DUAL]_[5D95912C].mkv',
@@ -57,4 +58,13 @@ test('a group named by InfoAnime is recognised before the title even without bra
     { id: 2, kind: 'document', filename: 'Otto_Fansub_Koori_Zokusei_Danshi_02_1080p.mkv' },
   ]);
   assert.deepEqual(groups.map(group => group.title).sort(), ['Kaguya-sama wa Kokurasetai Ultra Romantic', 'Koori Zokusei Danshi']);
+});
+
+test('an explicit episode placeholder restores the name only when all surrounding tokens match', () => {
+  const lookup = filenameReference('## Animes\n### Winter Edition\n- `[Group] Winter Edition [XX] [WEBRip 1080p x264]`\n');
+  const filename = '_Group_ Winter_Edition_07__WEBRip_1080p_x264_.mkv';
+  const { groups } = groupTopicDocuments([{ id: 1, kind: 'document', filename }], lookup);
+  assert.equal(groups[0].posts[0].episode, 7);
+  assert.equal(groups[0].posts[0].referenceName, '[Group] Winter Edition [07] [WEBRip 1080p x264].mkv');
+  assert.equal(lookup.match(filename.replace('1080p', '720p')).reason, 'unmatched');
 });

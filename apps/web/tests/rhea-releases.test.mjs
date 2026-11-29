@@ -46,6 +46,33 @@ test('archive parts of a compressed film keep the release name and their order',
   assert.equal(canonicalReleaseName('x.7z.002', match), '[Hacchi Fansub]_Kokoro ga Sakebi Fixture. [BD 1080p][H264 AAC 8 Bits] [197BD3A8].7z.002');
 });
 
+test('archives without technical tags match only a unique release stem from the full Markdown', () => {
+  const lookup = filenameReference(`## Animes
+### Tidal Collection
+#### Movie
+- [Team] Tidal Collection - The Last Tide [1080p] [A1B2C3D4]
+### Tundra
+- [Team] Tundra - 01 [1080p] (F1E2D3C4)
+- [Team] Tundra - 02 [1080p] [B1C2D3E4]
+## Movies
+### Standalone
+- [Team] Tidal Collection - The Last Tide [1080p] [A1B2C3D4]
+- [Team] Kite Wing (2022) [BD 720p] [AA11BB22]
+- [Team] Kite Wing (2022) [BD 1080p] [AA33BB44]
+- [Other] Kite Wing (1984) [DVD] [CC55DD66]
+`);
+  const film = '_Team_ Tidal_Collection_-_The_Last_Tide.zip';
+  const episode = '_Team_ Tundra_01.part02.rar';
+  assert.equal(canonicalReleaseName(film, lookup.match(film)), '[Team] Tidal Collection - The Last Tide [1080p] [A1B2C3D4].zip');
+  assert.equal(canonicalReleaseName(episode, lookup.match(episode)), '[Team] Tundra - 01 [1080p] (F1E2D3C4).part02.rar');
+  assert.equal(lookup.match('[Team] Tidal Collection - The Last Tide [A1B2C3D4].mkv').film, true);
+  assert.equal(lookup.match('[Team] Tundra - 01 [F1E2D3C4].mkv').reason, 'exact');
+  assert.equal(lookup.match('[Team] Tundra - 02 [F1E2D3C4].mkv').reason, 'tag');
+  assert.equal(lookup.match('[Team] Kite Wing (2022).rar').reason, 'ambiguous');
+  assert.equal(lookup.match('[Other] Kite Wing (1984).rar').reason, 'exact');
+  assert.equal(lookup.match('Kite Wing (1984).rar').reason, 'unmatched');
+});
+
 test('films are read one per line, by their own title, inside folders; a deeper heading is one work', () => {
   assert.equal(movieTitle('[Hacchi Fansub]_Kokoro ga Sakebitagatterunda. [BD 1080p]'), 'Kokoro ga Sakebitagatterunda');
   assert.equal(movieTitle('[MDAN] Hunter x Hunter - O Filme - Phantom Rouge v2 [6B12865B]'), 'Hunter x Hunter - Phantom Rouge');

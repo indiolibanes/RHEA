@@ -136,6 +136,7 @@ export function groupTopicDocuments(posts, reference) {
     const label = stripFansubPrefix(asVideo(canonical ?? filename), reference);
     const metadata = parseEpisodeLabel(label);
     if (archive.part !== undefined && metadata.part === undefined) metadata.part = archive.part;
+    if (exact?.episode !== undefined && metadata.episode === undefined) metadata.episode = exact.episode;
     const numbered = metadata.episode === undefined ? numberedFansubEpisode(label) : null;
     if (numbered) metadata.episode = numbered.episode;
     if (metadata.episode === undefined && canonical) {

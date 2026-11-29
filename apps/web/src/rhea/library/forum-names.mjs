@@ -4,7 +4,7 @@ const extension = /\.(?:mkv|mp4|webm|avi|ass|srt|m4v|mov|ts)$/i;
 // The release name is the same for every part; the part number orders them.
 const archiveSuffixes = [
   [/\.part0*(\d{1,3})\.rar$/iu, match => Number(match[1])],
-  [/\.(?:7z|zip|rar|mkv|mp4)\.0*(\d{1,3})$/iu, match => Number(match[1])],
+  [/\.(?:7z|zip|rar|mkv|mp4|avi|webm)\.0*(\d{1,3})$/iu, match => Number(match[1])],
   [/\.z0*(\d{1,2})$/iu, match => Number(match[1])],
   [/\.r0*(\d{1,2})$/iu, match => Number(match[1]) + 2],
   [/\.(?:7z|zip|rar)$/iu, () => undefined],
@@ -18,12 +18,19 @@ export function archivePart(filename) {
   return { base: value, suffix: '', archive: false };
 }
 const keyFor = value => archivePart(value.normalize('NFC')).base.replace(extension, '');
-const tags = value => [...new Set([...value.matchAll(/\[([a-f0-9]{8})\]/gi)].map(match => match[1].toUpperCase()))];
+const tags = value => [...new Set([...value.matchAll(/\[([a-f0-9]{8})\]|\(([a-f0-9]{8})\)/giu)]
+  .map(match => (match[1] ?? match[2]).toUpperCase()))];
 const tokenCrc = /(?:^|[^\p{L}\p{N}])([a-f0-9]{8})(?=$|[^\p{L}\p{N}])/giu;
-const releaseHead = name => transportKey(name.replace(/^(\[[^\[\]]+\])?([^\[]+).*$/u, '$1$2'));
+const technicalTag = /[\[(](?:\d{3,4}(?:p|x\d{3,4})|bd(?:rip)?|blu-?ray|web(?:-?dl|rip)?|dvd(?:rip)?|h\.?26[45]|x26[45]|hevc|avc|hi10p|flac|aac|opus|softsub|[a-f0-9]{8})(?=[^\p{L}\p{N}]|$)/iu;
+function releaseHead(name) {
+  const start = /^\[[^\[\]]+\]/u.exec(name)?.[0].length ?? 0;
+  const index = name.slice(start).search(technicalTag);
+  return transportKey(index < 0 ? name : name.slice(0, start + index));
+}
 const bracketedPrefix = /^\[([^\[\]]+)\][ ._-]*/u;
+const episodePlaceholder = /\[XX\]/giu;
 const knownFansub = /^(Infinite[ ._]+Fansub)[ ._-]+(?=\S)/iu;
-const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*\[[^\[\]]+\]$/u;
+const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*(?:\[[^\[\]]+\]|\([a-f0-9]{8}\))(?:v\d+)?$/iu;
 const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
 const collectionHeading = /^(?:animes?|missing|(?:(?:letter|letra)\s+)?[a-z])$/iu;
@@ -31,6 +38,18 @@ const collectionHeading = /^(?:animes?|missing|(?:(?:letter|letra)\s+)?[a-z])$/i
 // heading ("#### Byousoku 5 Centimeter") is one work with several files.
 const movieCollection = /^(?:movies?|films?|filmes?|longas?(?:[ -]metragens?)?)$/iu;
 const editionWords = /\b(?:movies?|films?|filmes?|ovas?|oads?|onas?|specials?|especial|especiais|extras?|spin[ -]?off|gekijouban)\b/iu;
+const movieEdition = /\b(?:movies?|films?|filmes?|gekijouban)\b/iu;
+
+function singleEntry(entries) {
+  if (entries.size === 1) return entries.values().next().value;
+  const candidates = [...entries.values()];
+  const films = candidates.filter(entry => entry.film);
+  const [film] = films;
+  // A film can appear both under its series' Movie subsection and in the Movies index.
+  if (films.length === 1 && candidates.every(entry => entry === film ||
+      (keyFor(entry.name) === keyFor(film.name) && movieEdition.test(entry.edition ?? '') &&
+        entry.series && compactKey(film.series).startsWith(compactKey(entry.series))))) return film;
+}
 
 // "2nd Season — Kaguya-sama wa Kokurasetai?: …", "OVA 1: Kako-hen", "Biyori (Especial)", "Movie": the season,
 // the edition and the provider title written after an em dash.
@@ -133,6 +152,8 @@ export function filenameReference(markdown) {
   const byTransport = new Map();
   const byCompact = new Map();
   const byFolded = new Map();
+  const byHead = new Map();
+  const episodeTemplates = [];
   const prefixes = new Set();
   let parent = '';
   let series = '';
@@ -199,9 +220,10 @@ export function filenameReference(markdown) {
       }
       continue;
     }
-    const bare = line.trim();
+    const bare = line.trim().replace(/^[-*+]\s+/u, '');
     const name = /^\s*(?:[-*]\s+)?`([^`]+)`\s*$/.exec(line)?.[1] ??
-      (series && (fileLine.test(bare) || extension.test(bare)) && !/\]\(|https?:\/\//iu.test(bare) ? bare : undefined);
+      ((series || films) && (fileLine.test(bare) || extension.test(bare) || archivePart(bare).archive) &&
+        !/\]\(|https?:\/\//iu.test(bare) ? bare : undefined);
     if (!name || name.length > 512 || /[\x00-\x1f]/.test(name)) continue;
     const film = films && !series ? movieTitle(name) : undefined;
     if (film && !filmNames.has(compactKey(film))) filmNames.set(compactKey(film), film);
@@ -211,6 +233,12 @@ export function filenameReference(markdown) {
         ...(alternate && { title: alternate }) };
     count++;
     const key = keyFor(name);
+    if (series && [...key.matchAll(episodePlaceholder)].length === 1) {
+      const [start, end] = key.split(episodePlaceholder);
+      if (transportKey(start) && transportKey(end)) {
+        episodeTemplates.push({ entry, start: transportKey(start) + ' ', end: ' ' + transportKey(end) });
+      }
+    }
     const identity = JSON.stringify([name, series, section]);
     if (!byName.has(key)) byName.set(key, new Map());
     byName.get(key).set(identity, entry);
@@ -230,6 +258,11 @@ export function filenameReference(markdown) {
       const release = tag + '\0' + key.slice(prefix[0].length);
       if (!byRelease.has(release)) byRelease.set(release, new Map());
       byRelease.get(release).set(identity, entry);
+      const head = releaseHead(key);
+      if (series || film) {
+        if (!byHead.has(head)) byHead.set(head, new Map());
+        byHead.get(head).set(identity, entry);
+      }
     }
     for (const tag of tags(name)) {
       if (!byTag.has(tag)) byTag.set(tag, new Map());
@@ -257,32 +290,52 @@ export function filenameReference(markdown) {
       if (!filename) return { reason: 'unmatched' };
       const key = keyFor(filename);
       const prefix = bracketedPrefix.exec(key) ?? unbracketed.exec(key);
-      const exact = byName.get(key) ?? (prefix && byRelease.get(prefixKey(prefix[1]) + '\0' + key.slice(prefix[0].length)));
-      if (exact?.size === 1) return { ...exact.values().next().value, reason: 'exact' };
-      if (exact?.size > 1) return { reason: 'ambiguous' };
-      const transported = byTransport.get(transportKey(filename)) ?? byCompact.get(compactKey(filename));
-      if (transported?.size === 1) return { ...transported.values().next().value, reason: 'exact' };
-      if (transported?.size > 1) return { reason: 'ambiguous' };
-      const shortened = shortenedMatch(transportKey(filename), [...byTransport.keys()]);
+      const transported = transportKey(filename);
+      const exact = byName.get(key) ?? (prefix && byRelease.get(prefixKey(prefix[1]) + '\0' + key.slice(prefix[0].length))) ??
+        byTransport.get(transported) ?? byCompact.get(compactKey(filename)) ?? byFolded.get(foldedKey(filename));
+      if (exact) {
+        const entry = singleEntry(exact);
+        return entry ? { ...entry, reason: 'exact' } : { reason: 'ambiguous' };
+      }
+      const templates = new Map();
+      for (const { entry, start, end } of episodeTemplates) {
+        if (!transported.startsWith(start) || !transported.endsWith(end)) continue;
+        const number = transported.slice(start.length, -end.length);
+        if (!/^\d{1,3}$/u.test(number) || Number(number) < 1) continue;
+        const name = entry.name.replace(episodePlaceholder, '[' + number.padStart(2, '0') + ']');
+        templates.set(JSON.stringify([entry.series, entry.section, name]), { ...entry, name, episode: Number(number) });
+      }
+      if (templates.size) {
+        const entry = singleEntry(templates);
+        return entry ? { ...entry, reason: 'exact' } : { reason: 'ambiguous' };
+      }
+      const shortened = shortenedMatch(transported, [...byTransport.keys()]);
       if (shortened === null) return { reason: 'ambiguous' };
-      if (shortened && byTransport.get(shortened).size === 1) return { ...byTransport.get(shortened).values().next().value, reason: 'exact' };
-      const folded = byFolded.get(foldedKey(filename));
-      if (folded?.size === 1) return { ...folded.values().next().value, reason: 'exact' };
-      if (folded?.size > 1) return { reason: 'ambiguous' };
+      if (shortened) {
+        const entry = singleEntry(byTransport.get(shortened));
+        return entry ? { ...entry, reason: 'exact' } : { reason: 'ambiguous' };
+      }
+      const markers = [...new Set([...transported.matchAll(tokenCrc)].map(match => match[1].toUpperCase()))];
+      if (markers.length === 1 && byTag.has(markers[0])) {
+        const entry = singleEntry(byTag.get(markers[0]));
+        if (!entry) return { reason: 'ambiguous' };
+        const head = releaseHead(entry.name);
+        const confirmed = entry.series && (entry.film || /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(head)) &&
+          transported.startsWith(head + ' ');
+        return { ...entry, reason: confirmed ? 'exact' : 'tag' };
+      }
+      // A compressed release can be named after only the fansub and title (and episode, for a series).
+      // Use that complete stem only when no other release shares it.
+      const archive = archivePart(filename).archive ? byHead.get(transported) : undefined;
+      if (archive) {
+        const entry = singleEntry(archive);
+        if (!entry) return { reason: 'ambiguous' };
+        if (entry.film || /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(transported)) return { ...entry, reason: 'exact' };
+      }
       const truncated = truncatedEntries(filename);
       if (truncated?.length === 1) return { ...truncated[0], reason: 'exact', truncated: true };
       if (truncated?.length > 1) return { reason: 'ambiguous', truncated: true };
-      const markers = [...new Set([...transportKey(filename).matchAll(tokenCrc)].map(match => match[1].toUpperCase()))];
-      if (markers.length !== 1) return { reason: 'unmatched' };
-      const candidates = byTag.get(markers[0]);
-      if (candidates?.size === 1) {
-        const entry = candidates.values().next().value;
-        const head = releaseHead(entry.name);
-        const confirmed = entry.series && head && /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(head) &&
-          transportKey(filename).startsWith(head + ' ');
-        return { ...entry, reason: confirmed ? 'exact' : 'tag' };
-      }
-      return { reason: candidates?.size ? 'ambiguous' : 'unmatched' };
+      return { reason: 'unmatched' };
     },
   };
 }
