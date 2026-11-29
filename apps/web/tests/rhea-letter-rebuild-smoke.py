@@ -26,6 +26,8 @@ web = Path(__file__).resolve().parents[1]
 library = Path(os.environ.get('RHEA_LIBRARY_DIR') or web / 'src' / 'rhea' / 'library')
 shots = Path(os.environ['RHEA_SHOTS_DIR']) if os.environ.get('RHEA_SHOTS_DIR') else None
 baseline = os.environ.get('RHEA_BASELINE') == '1'
+# The mirrored hosts serve the same interface under their own API prefix (src/rhea/host.mjs).
+API = re.search(r"api: '([^']+)'", (library.parent / 'host.mjs').read_text()).group(1)
 if shots:
     shots.mkdir(parents=True, exist_ok=True)
 
@@ -38,15 +40,16 @@ def body(path):
 
 
 markup = body(library / 'TelegramLibrary.astro')
-markup = markup.replace('{endpoint}', '"/api/relay/telegram-mtproto"').replace('{String(autoLoad)}', '"false"')
-markup = markup.replace('{animeMetadataEndpoint}', '"/api/relay/anime-metadata"')
-markup = markup.replace('/api/rhea/', '/api/relay/')
+markup = markup.replace('{endpoint}', f'"{API}/telegram-mtproto"').replace('{String(autoLoad)}', '"false"')
+markup = markup.replace('{animeMetadataEndpoint}', f'"{API}/anime-metadata"')
 markup = re.sub(r'\{letters\.map\(.*?</button>\)\}', '', markup, flags=re.S)
 markup = markup.replace('<AnimeEnrichment />', body(library / 'AnimeEnrichment.astro'))
 site = Path(tempfile.mkdtemp(prefix='rhea-letter-rebuild-'))
 for item in library.glob('*.mjs'):
     shutil.copy(item, site / item.name)
 shutil.copy(library / 'library.css', site / 'library.css')
+# Library modules import ../host.mjs, which resolves to the site root.
+shutil.copy(library.parent / 'host.mjs', site / 'host.mjs')
 tokens = (':root{--color-surface:#fff;--color-text-primary:#111;--color-text-muted:#555;--color-outline:#888;'
           '--color-outline-variant:#ccc;--color-accent:#1d6fb8;--color-on-accent:#fff;--color-text-heading:#000}'
           'body{margin:0;font:16px system-ui}.editorial-action{border:1px solid var(--color-outline);background:var(--color-surface);'
@@ -272,8 +275,7 @@ def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'),
                                          args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
     context = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, reduced_motion='reduce')
-    context.route('**/api/relay/**', respond)
-    context.route('**/api/rhea/**', respond)
+    context.route(f'**{API}/**', respond)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))

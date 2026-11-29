@@ -3,6 +3,7 @@ import { driveStatusMessage } from './oauth-status.mjs';
 import { createDriveSmokeFile } from './drive-smoke.mjs';
 import { mountUploadPanel } from './upload-panel.mjs';
 import { watchOAuthTabReturn } from './oauth-tab-sync.mjs';
+import { apiPath, headerName } from './host.mjs';
 
 const byId = id => document.getElementById(id);
 const driveUrl = 'https://drive.google.com';
@@ -19,7 +20,7 @@ const submit = data => ({ method: 'POST', headers: { 'Content-Type': 'applicatio
 export async function request(endpoint, options) {
   let response;
   try {
-    response = await fetch('/api/rhea/' + endpoint, {
+    response = await fetch(apiPath(endpoint), {
       ...options, headers: { Accept: 'application/json', ...options?.headers }, redirect: 'manual', cache: 'no-store',
     });
   } catch {
@@ -120,19 +121,19 @@ async function loadStatus() {
 }
 
 export const submitDrive = (endpoint, body, extra = {}) =>
-  json(endpoint, { ...submit(body), headers: { 'Content-Type': 'application/json', 'X-Rhea-Account': accountId ?? '', ...extra } });
+  json(endpoint, { ...submit(body), headers: { 'Content-Type': 'application/json', [headerName('Account')]: accountId ?? '', ...extra } });
 export const driveAccount = () => accountId;
 export function enqueueFiles(files, parent = null) {
   return uploadPanel.add(files, parent);
 }
 const uploadApi = {
-  bootstrap: destination => submitDrive('bootstrap', {}, { 'X-Rhea-Account': destination }),
+  bootstrap: destination => submitDrive('bootstrap', {}, { [headerName('Account')]: destination }),
   reserve: item => submitDrive('reserve', { name: item.name, size: item.size, mimeType: item.data.type, parent: item.parent },
-    { 'X-Rhea-Account': item.account }),
+    { [headerName('Account')]: item.account }),
   start: item => submitDrive('start', { keepBoth: item.keepBoth },
-    { 'X-Rhea-Account': item.account, 'X-Rhea-Reservation': item.reservation }),
+    { [headerName('Account')]: item.account, [headerName('Reservation')]: item.reservation }),
   chunk: (item, range, body) => json('chunk', {
-    method: 'PUT', headers: { 'X-Rhea-Upload': item.ticket, 'X-Rhea-Account': item.account, 'Content-Range': range }, body,
+    method: 'PUT', headers: { [headerName('Upload')]: item.ticket, [headerName('Account')]: item.account, 'Content-Range': range }, body,
   }),
 };
 

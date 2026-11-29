@@ -17,6 +17,7 @@ import { captionWithReleaseName, catalogCaptionBatch, catalogCaptionInput, catal
   hasCoverDetails, hasReleaseCaption } from './catalog-caption-contract.mjs';
 import { importMetadata } from './metadata-import.mjs';
 import { crossCheck, fansubOf } from './infoanime-check.mjs';
+import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#enrich-' + id);
@@ -402,6 +403,21 @@ async function readForumTopics(scope, signal, existing) {
     cursor = forum.next;
   }
   return { state: 'incomplete' };
+}
+
+// One page is enough to know whether a topic already holds publications.
+async function topicHasContent(channelId, topic, signal) {
+  const response = await fetch(root.dataset.telegramEndpoint + '?op=forumpage', {
+    method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topicId: topic.id, cursor: null }),
+  });
+  const data = await response.json();
+  if (data.state === 'rate_limited') return recordTelegramWait(data);
+  const forum = data.forum;
+  if (!response.ok || data.state !== 'forum_page' || forum?.channelId !== channelId ||
+      forum.topicId !== topic.id || !Array.isArray(forum.posts)) return undefined;
+  return forum.posts.length > 0 ? true : forum.next === null ? false : undefined;
 }
 
 async function checkForum(letter, scope, signal) {
@@ -843,6 +859,29 @@ get('check-destinations').addEventListener('click', async () => {
         'Há mais de um tópico de reconstrução com a mesma letra.';
       return;
     }
+    if (local.state === 'found' && local.replacement?.state === 'missing') {
+      // A letter that already has content cannot receive a direct copy: it needs the empty [NEW] topic.
+      const filled = await topicHasContent(local.channelId, local.topic, request.signal).catch(() => undefined);
+      if (request.signal.aborted) return;
+      if (filled?.state === 'rate_limited' || filled === undefined) {
+        results.replaceChildren(destinationLine('Tópico atual (origem)', local, letter));
+        results.hidden = false;
+        get('pilot-note').hidden = true;
+        get('sum-destinations').textContent = 'Conteúdo do tópico atual não conferido';
+        feedback.textContent = filled?.state === 'rate_limited' ? telegramWaitMessage() :
+          'Não foi possível confirmar se o tópico atual está vazio. Confira novamente.';
+        return;
+      }
+      if (filled) {
+        results.replaceChildren(destinationLine('Tópico atual do grupo titular', local, letter));
+        results.hidden = false;
+        get('pilot-note').hidden = true;
+        get('sum-destinations').textContent = 'Falta o tópico Letter ' + letter + ' [NEW]';
+        feedback.textContent = 'O tópico Letter ' + letter + ' do grupo titular já tem publicações. Para acrescentar esta obra, ' +
+          'crie no titular um tópico vazio chamado "Letter ' + letter + ' [NEW]" e toque em Conferir destinos de novo.';
+        return;
+      }
+    }
     const backup = await lookup('backup');
     if (request.signal.aborted) return;
     results.replaceChildren(destinationLine('No mesmo grupo', local, letter), destinationLine('No backup', backup, letter));
@@ -862,7 +901,7 @@ get('check-destinations').addEventListener('click', async () => {
       found + ' de 2 destinos encontrados. Veja o que falta abaixo.';
     if (found === 2) {
       const choice = group();
-      const blocker = !source.complete ? 'Carregue as páginas anteriores do tópico antes de publicar.' :
+      const blocker = !source.complete ? 'Toque em "Ler páginas anteriores do tópico" até o fim antes de publicar.' :
         preview.sorted.length > mirrorLimit ? 'O piloto permite até ' + mirrorLimit + ' arquivos por obra.' :
         choice.posts.some(post => post.protected) ? 'O Telegram protege um ou mais arquivos contra cópia.' :
         choice.duplicate || choice.missingEpisode || choice.albumReview || preview.countMismatch || preview.editionReview ?
@@ -1262,7 +1301,7 @@ async function importLetterMetadata(plan) {
   if (result.fatal && provider === 'mal') return;
   // Second source, only where MyAnimeList left something open (no entry, missing fields, an unread fansub, the same
   // work in several fansubs): InfoAnime confirms the entry and the fansub and names the entry the search missed.
-  const api = (query, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op: query, ...params }), {
+  const api = (query, params) => fetch(apiPath('infoanime?') + new URLSearchParams({ op: query, ...params }), {
     credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: controller.signal }).then(response => response.json());
   const checked = await crossCheck(plan.groups, result.imported, {
     signal: controller.signal, sleep,

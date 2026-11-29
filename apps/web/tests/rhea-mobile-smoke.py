@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import functools
 from pathlib import Path
@@ -10,6 +11,14 @@ from playwright.sync_api import sync_playwright, expect
 class QuietServer(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+web = Path(__file__).resolve().parents[1]
+# The mirrored hosts serve the same interface under their own API prefix and header names (src/rhea/host.mjs).
+host_source = (web / 'src' / 'rhea' / 'host.mjs').read_text()
+API = re.search(r"api: '([^']+)'", host_source).group(1)
+HEADER = re.search(r"header: '([^']+)'", host_source).group(1).lower()
+NAME = re.search(r"name: '([^']+)'", host_source).group(1)
+TITLE = re.search(r"title: '([^']*)'", host_source).group(1)
 
 server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietServer, directory=str(Path(__file__).resolve().parents[1] / 'dist')))
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -57,15 +66,12 @@ def mock_mega(route):
 def mock(route):
     global files, status_pending, mcp_granted, mirror_steps
     request = route.request
-    action = request.url.split('/api/rhea/', 1)[1].split('?', 1)[0]
+    action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
         if operation == 'rebuildqueue':
             assert request.method == 'GET'
             route.fulfill(status=409, json={'state': 'mirror_disabled'})
-            return
-        if operation == 'forumtopics':
-            route.fulfill(status=409, json={'state': 'disconnected'})
             return
         mtproto_calls.append(operation)
         if operation.startswith('organize'):
@@ -207,11 +213,11 @@ def mock(route):
         reservations[ticket] = data
         response = {'reservation': ticket}
     elif action == 'start':
-        ticket = request.headers['x-rhea-reservation']
+        ticket = request.headers[HEADER + '-reservation']
         reservations['up-' + ticket] = reservations[ticket]
         response = {'ticket': 'up-' + ticket, 'chunkSize': 262144}
     elif action == 'chunk':
-        data = reservations[request.headers['x-rhea-upload']]
+        data = reservations[request.headers[HEADER + '-upload']]
         name = data['name']
         seen.add(name)
         if name == 'synthetic-4.txt':
@@ -236,15 +242,15 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'), args=args)
     context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
     context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
-    context.route('**/api/rhea/**', mock)
+    context.route(f'**{API}/**', mock)
     context.route('https://g.api.mega.co.nz/**', mock_mega)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(base + '/rhea/')
-    expect(page).to_have_title('RHEA')
+    expect(page).to_have_title(NAME + TITLE)
     expect(page.get_by_role('navigation', name='Navegação da RHEA')).to_be_visible()
-    expect(page.get_by_role('heading', name='RHEA', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name=NAME, exact=True)).to_be_visible()
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
     assert requests == ['status'], requests
     status_pending = True
@@ -323,7 +329,7 @@ with sync_playwright() as playwright:
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     drive_requests_before_library = requests.copy()
     page.locator('.section-nav a[href="/rhea/library"]').click()
-    expect(page).to_have_title('Telegram · RHEA')
+    expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
     assert requests == drive_requests_before_library + ['telegram']
     # The page shows one step at a time; the bot check, the catalog and the sandbox live among the advanced tools.

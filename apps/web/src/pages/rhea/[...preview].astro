@@ -7,6 +7,7 @@ import '../../rhea/autoral.css';
 import '../../rhea/lamps.css';
 import '../../rhea/ui.css';
 import RheaFace from '../../rhea/RheaFace.astro';
+import { apiPath, host, pageTitle } from '../../rhea/host.mjs';
 
 export function getStaticPaths() {
   return [{ params: { preview: undefined } }, { params: { preview: 'arquivos' } }];
@@ -21,7 +22,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
-  <title>RHEA</title>
+  <title>{pageTitle()}</title>
   <script is:inline src="/rhea-ui/settings.js"></script>
   <script>
     import "../../rhea/rhea.mjs";
@@ -48,7 +49,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
   <div class="shell">
     <aside class="sidebar prism-surface">
-      <a class="brand" href="/" aria-label="Voltar ao início da RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a>
+      <a class="brand" href={host.home} aria-label={host.homeLabel}><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
         <a href="#enviar" aria-current="location">Enviar</a>
         <a href="#explorador">Arquivos do Drive</a>
@@ -65,7 +66,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
     <div class="workspace">
       <header class="mobile-head prism-surface">
         <div class="mobile-masthead">
-          <a class="brand" href="/" aria-label="Voltar ao início da RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a>
+          <a class="brand" href={host.home} aria-label={host.homeLabel}><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
           <details class="mobile-nav">
             <summary>Aparência</summary>
             <div class="view-options prism-surface"></div>
@@ -83,8 +84,8 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
       <main id="conteudo" tabindex="-1">
         <header class="intro">
           <div class="intro-copy">
-            <h1 id="rhea-title">RHEA</h1>
-            <p>Organize arquivos do Drive e gerencie assistentes em um só lugar.</p>
+            <h1 id="rhea-title">{host.name}</h1>
+            <p>{host.intro}</p>
           </div>
           <div class="intro-greeting">
             <button type="button" id="rhea-poke" aria-describedby="rhea-greeting">
@@ -99,7 +100,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <p id="drive-status" role="status">Verificando a conexão.</p>
           </div>
           <div class="drive-actions rhea-controls">
-            <a class="editorial-action" id="drive-connect" href="/api/rhea/connect" hidden>Conectar ao Google Drive</a>
+            <a class="editorial-action" id="drive-connect" href={apiPath('connect')} hidden>Conectar ao Google Drive</a>
             <details id="drive-options">
               <summary class="editorial-action">Opções do Drive</summary>
               <div class="rhea-controls">
@@ -213,7 +214,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           </div>
         </section>
       </main>
-      <footer><a href="/">Voltar ao início da RHEA</a><a href="#inicio">Voltar ao início ↑</a></footer>
+      <footer><a href={host.home}>{host.homeLabel}</a><a href="#inicio">Voltar ao início ↑</a></footer>
     </div>
   </div>
   <p class="announcement" id="announcement" role="status" aria-live="polite"></p>

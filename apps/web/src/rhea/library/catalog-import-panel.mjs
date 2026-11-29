@@ -8,6 +8,7 @@ import { crossCheck } from './infoanime-check.mjs';
 import { canonicalReleaseName } from './forum-names.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, setForumCaptions, setTopicMetadata } from './forum-panel.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
+import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#catalog-import' + (id ? '-' + id : ''));
@@ -164,7 +165,7 @@ start.addEventListener('click', async () => {
     // Second source: InfoAnime confirms the entry and the fansub, and names the entry the search missed.
     let confirmed = 0;
     if (!(result.fatal && provider === 'mal')) {
-      const api = (op, params) => fetch('/api/rhea/infoanime?' + new URLSearchParams({ op, ...params }), {
+      const api = (op, params) => fetch(apiPath('infoanime?') + new URLSearchParams({ op, ...params }), {
         credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: task.signal }).then(response => response.json());
       const checked = await crossCheck(groups, result.imported, {
         signal: task.signal, sleep: ms => waitThenResume(task, ms / 1000),

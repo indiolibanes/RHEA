@@ -8,6 +8,7 @@ import '../../rhea/lamps.css';
 import '../../rhea/ui.css';
 import TelegramLibrary from '../../rhea/library/TelegramLibrary.astro';
 import RheaFace from '../../rhea/RheaFace.astro';
+import { apiPath, host, pageTitle } from '../../rhea/host.mjs';
 
 const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['#telegram', 'Telegram'], ['/rhea#assistente', 'Assistente']];
 ---
@@ -18,7 +19,7 @@ const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['#telegram'
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
-  <title>Telegram · RHEA</title>
+  <title>{pageTitle('Telegram')}</title>
   <script is:inline src="/rhea-ui/settings.js"></script>
   <script>
     import '../../rhea/library/telegram-panel.mjs';
@@ -28,14 +29,14 @@ const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['#telegram'
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
   <div class="shell">
     <aside class="sidebar prism-surface">
-      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a>
+      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
         {links.map(([href, label]) => <a href={href} aria-current={href === "#telegram" ? "page" : undefined}>{label}</a>)}
       </nav>
     </aside>
     <div class="workspace">
       <header class="mobile-head prism-surface">
-        <div class="mobile-masthead"><a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a></div>
+        <div class="mobile-masthead"><a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a></div>
         <nav class="section-nav" aria-label="Navegação da RHEA">{links.map(([href, label]) => <a href={href} aria-current={href === "#telegram" ? "page" : undefined}>{label}</a>)}</nav>
       </header>
       <main id="conteudo" class="library-main" tabindex="-1">

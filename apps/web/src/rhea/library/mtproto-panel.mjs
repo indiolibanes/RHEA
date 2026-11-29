@@ -1,10 +1,11 @@
 import { catalogSnapshot } from './live-catalog.mjs';
 import { setCatalogSnapshot } from './preview.mjs';
+import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#mtproto-' + id);
 const endpoint = root.dataset.telegramEndpoint;
-const supportedEndpoint = ['/api/rhea/telegram-mtproto', '/api/relay/telegram-mtproto'].includes(endpoint);
+const supportedEndpoint = endpoint === apiPath('telegram-mtproto');
 const status = get('status');
 const stageDialog = get('stage-dialog');
 let stageApproval;

@@ -1,14 +1,15 @@
 ---
 import './library.css';
 import AnimeEnrichment from './AnimeEnrichment.astro';
+import { apiPath } from '../host.mjs';
 
 interface Props {
-  endpoint?: '/api/rhea/telegram-mtproto' | '/api/relay/telegram-mtproto';
+  endpoint?: string;
   autoLoad?: boolean;
   animeMetadataEndpoint?: string;
 }
 
-const { endpoint = '/api/rhea/telegram-mtproto', autoLoad = true, animeMetadataEndpoint = '/api/rhea/anime-metadata' } = Astro.props;
+const { endpoint = apiPath('telegram-mtproto'), autoLoad = true, animeMetadataEndpoint = apiPath('anime-metadata') } = Astro.props;
 const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 ---
 <div class="library" data-rhea-telegram-library data-telegram-endpoint={endpoint} data-telegram-autoload={String(autoLoad)} data-anime-metadata-endpoint={animeMetadataEndpoint}>

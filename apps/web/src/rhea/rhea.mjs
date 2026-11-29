@@ -63,6 +63,8 @@ drop.addEventListener('drop', event => {
 
 function reflectView() {
   const hash = location.hash;
+  // The Telegram library has its own page; old links to #telegram land there.
+  if (hash === '#telegram') { location.replace('/rhea/library'); return; }
   const params = new URLSearchParams(location.search);
   let request = params.has('mcp_request');
   if (!request && hash === '#armazenamento' && params.get('drive') === 'connected') {
