@@ -40,7 +40,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       legacy: 'Há um registro antigo sem identificação da letra. O leitor não conseguiu comprovar uma execução ativa.',
       unreadable: value.job ? 'O leitor não conseguiu validar o registro da reconstrução. Arquive-o para liberar uma nova tarefa.' :
         'O leitor não conseguiu validar o registro da reconstrução. Verifique o armazenamento no Railway.',
-      running: 'Reconstrução em andamento.',
+      running: 'Reconstrução em andamento na nuvem. Pode fechar esta aba.',
       waiting: 'O Telegram pediu uma pausa. O leitor retoma automaticamente.',
       verifying: 'O leitor está conferindo uma publicação no destino antes de continuar.',
       stopped: value.issue?.code === 'receipt_unconfirmed' ?
@@ -116,8 +116,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   function reportUnavailable() {
     panel.hidden = false;
     panel.dataset.phase = 'unavailable';
-    status.textContent = current ? 'Não foi possível atualizar a reconstrução. O progresso abaixo é o último confirmado.' :
-      'Não foi possível consultar as reconstruções no leitor.';
+    status.textContent = current ? 'Painel desconectado. O progresso abaixo é o último confirmado pelo leitor.' :
+      'Aguardando conexão com o leitor para consultar a reconstrução.';
   }
 
   function refresh() {
@@ -128,7 +128,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       let result;
       try {
         const response = await fetch(endpoint + '?op=rebuildqueue', { credentials: 'same-origin', redirect: 'error',
-          cache: 'no-store', signal: controller.signal });
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) });
         result = await response.json();
         if (controller.signal.aborted) return;
         if (result.activity) {
@@ -142,7 +142,9 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       } finally {
         if (request?.controller === controller) {
           request = undefined;
-          if (enabled && (current || result?.state === 'busy')) poll = setTimeout(refresh, current?.phase === 'waiting' ? 8000 : 4000);
+          if (enabled && !['mirror_disabled', 'not_allowed', 'access_required'].includes(result?.state)) {
+            poll = setTimeout(refresh, current?.phase === 'waiting' ? 8000 : 4000);
+          }
         }
       }
       return result;
@@ -150,6 +152,13 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     request = { controller, task };
     return task;
   }
+
+  function reconnect() {
+    if (enabled && !document.hidden) void refresh();
+  }
+  window.addEventListener('online', reconnect);
+  window.addEventListener('pageshow', reconnect);
+  document.addEventListener('visibilitychange', reconnect);
 
   cancel.addEventListener('click', () => {
     if (!current?.job || cancel.disabled) return;

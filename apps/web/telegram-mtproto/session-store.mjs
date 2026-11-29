@@ -4,6 +4,10 @@ import { basename, dirname, join } from 'node:path';
 
 export function sessionStore(file, key, binding) {
   const associatedData = Buffer.from(JSON.stringify(['rhea-telegram-session-v1', ...binding]));
+  async function syncDirectory() {
+    const directory = await open(dirname(file), 'r');
+    try { await directory.sync(); } finally { await directory.close(); }
+  }
   return {
     async read() {
       let sealed;
@@ -37,12 +41,14 @@ export function sessionStore(file, key, binding) {
           await handle.close();
         }
         await rename(temporary, file);
+        await syncDirectory();
       } finally {
         await rm(temporary, { force: true });
       }
     },
     async clear() {
       await rm(file, { force: true });
+      await syncDirectory();
     },
   };
 }

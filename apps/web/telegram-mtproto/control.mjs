@@ -44,6 +44,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let queuedPlan;
   let executingRebuild;
   let queueTimer;
+  let restoreRetry;
   let failures = 0;
   let confirmationAttempts = 0;
   let confirmationStep;
@@ -146,8 +147,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     } else if (result.state === 'mirror_progress' || result.state === 'busy') {
       failures = confirmationAttempts = 0;
       scheduleRebuild(1000);
-    } else if (result.confirmationStep !== undefined && confirmationAttempts < confirmationRetryMs.length) {
-      scheduleRebuild(confirmationRetryMs[confirmationAttempts++]);
+    } else if (result.confirmationStep !== undefined) {
+      scheduleRebuild(confirmationRetryMs[confirmationAttempts] ?? 30_000);
+      confirmationAttempts = Math.min(confirmationAttempts + 1, confirmationRetryMs.length);
     } else if (result.state === 'unavailable') {
       failures = Math.min(5, failures + 1);
       scheduleRebuild(1000 * 2 ** failures);
@@ -384,9 +386,14 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (request.body) return mtprotoResult('invalid_request');
       if (!config.rebuildEnabled) return mtprotoResult('mirror_disabled');
       // Read-only journal snapshot: available even during a long Telegram batch.
-      const job = await rebuildJob(config);
-      const log = await rebuildRecord(config);
-      if ((busy && !log) || job !== await rebuildJob(config)) return mtprotoResult('busy');
+      let job, log;
+      try {
+        job = await rebuildJob(config);
+        log = await rebuildRecord(config);
+        if ((busy && !log) || job !== await rebuildJob(config)) return mtprotoResult('busy');
+      } catch {
+        return mtprotoResult('unavailable');
+      }
       const running = Boolean(log?.selection && [queuedPlan, executingRebuild]
         .some(plan => JSON.stringify(log.selection) === JSON.stringify(plan)));
       const reconciling = confirmationStep !== undefined && confirmationStep === log?.step;
@@ -439,6 +446,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   handle.resumeRebuilds = async () => {
     queueEnabled = Boolean(config.rebuildEnabled);
     if (!queueEnabled || queueLoading) return;
+    clearTimeout(restoreRetry);
     queueLoading = true;
     try {
       const job = await rebuildJob(config);
@@ -459,6 +467,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
     } catch {
       console.warn('[rhea-telegram] could not restore the reconstruction journal');
+      restoreRetry = setTimeout(handle.resumeRebuilds, 5000);
+      restoreRetry.unref();
     } finally {
       queueLoading = false;
     }
