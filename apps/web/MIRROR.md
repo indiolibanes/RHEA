@@ -1,0 +1,43 @@
+# RHEA interface mirror
+
+RHEA is the only place where the interface is edited: the Drive, MEGA and Telegram pages
+(`src/pages/rhea/`), their modules and styles (`src/rhea/`), the appearance script
+(`public/rhea-ui/`) and the browser smokes that cover them. Other hosts — the Private today,
+a portfolio subdomain later — serve an exact copy.
+
+## What a host owns
+
+`ui-mirror.json` lists the files that are never copied:
+
+- `src/rhea/host.mjs` — the API prefix (`/api/rhea`, `/api/relay`, ...), the request header
+  prefix, the browser storage prefix and the words shown in the pages (name, context line,
+  home link, title suffix). Every mirrored module and page reads these values from here.
+- `src/rhea/host-site.ts` — `rheaPages`, read by the pages at build time: a host with several
+  builds (the Private also builds share.horologiarius.com) turns the RHEA pages off there.
+- Server modules (`access-gate.mjs`, `deployment.mjs`, `drive-files.mjs`, `mcp/`): each host
+  keeps its own authentication, bindings and Drive root.
+
+## Mirroring
+
+From `apps/web` in a clean RHEA checkout:
+
+```sh
+node scripts/mirror-ui.mjs ../../../horologiarius/vault
+```
+
+The script copies every mirrored file, deletes files it mirrored before that RHEA no longer
+has, and writes into the host:
+
+- `rhea-mirror.json` — the RHEA commit and the SHA-256 of every mirrored file;
+- `scripts/verify-rhea-mirror.mjs` — run by the host's CI. It fails when a mirrored file was
+  edited in the host, is missing, or when an unknown file appears in a mirrored folder.
+
+Open the host's pull request with the mirrored files only. A fix needed in the host is made
+in RHEA first and mirrored again.
+
+## A new host
+
+1. Copy `src/rhea/host.mjs` and `src/rhea/host-site.ts` from RHEA into the host and adjust them.
+2. Provide the server side under the chosen API prefix (Pages Functions or a proxy to RHEA).
+3. Run the mirror, add `node scripts/verify-rhea-mirror.mjs` to the host's checks and run the
+   mirrored smokes there: they read the API prefix, headers and title from `host.mjs`.

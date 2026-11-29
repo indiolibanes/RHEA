@@ -1,14 +1,20 @@
 ---
-import '../../styles/fonts.css';
-import '../../rhea/tokens.css';
-import '../../rhea/styles.css';
-import '../../rhea/tones.css';
-import '../../rhea/autoral.css';
-import '../../rhea/lamps.css';
-import '../../rhea/ui.css';
-import '../../rhea/mega/styles.css';
-import RheaFace from '../../rhea/RheaFace.astro';
-import { MEGA_API_ORIGIN } from '../../rhea/mega/folder-link.mjs';
+import '../../../styles/fonts.css';
+import '../../../rhea/tokens.css';
+import '../../../rhea/styles.css';
+import '../../../rhea/tones.css';
+import '../../../rhea/autoral.css';
+import '../../../rhea/lamps.css';
+import '../../../rhea/ui.css';
+import '../../../rhea/mega/styles.css';
+import RheaFace from '../../../rhea/RheaFace.astro';
+import { host, pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+import { MEGA_API_ORIGIN } from '../../../rhea/mega/folder-link.mjs';
 
 const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/library', 'Telegram'], ['/rhea#assistente', 'Assistente']];
 Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
@@ -20,17 +26,17 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
-  <title>MEGA · RHEA</title>
+  <title>{pageTitle('MEGA')}</title>
   <script is:inline src="/rhea-ui/settings.js"></script>
   <script>
-    import '../../rhea/mega/explorer.mjs';
+    import '../../../rhea/mega/explorer.mjs';
   </script>
 </head>
 <body>
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
   <div class="shell">
     <aside class="sidebar prism-surface">
-      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a>
+      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
         {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label}</a>)}
       </nav>
@@ -38,7 +44,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
     <div class="workspace">
       <header class="mobile-head prism-surface">
         <div class="mobile-masthead">
-          <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>RHEA</strong></span></a>
+          <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
         </div>
         <nav class="section-nav" aria-label="Navegação da RHEA">
           {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label}</a>)}

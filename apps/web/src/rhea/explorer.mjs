@@ -1,11 +1,12 @@
 import { driveAccount, enqueueFiles, json, openOnDrive, submitDrive } from './tools.mjs';
+import { apiPath, headerName } from './host.mjs';
 const folderType = 'application/vnd.google-apps.folder';
 
 const byId = id => document.getElementById(id);
 const inputParams = () => new URLSearchParams(location.search);
 const locale = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short' });
 const size = new Intl.NumberFormat('pt-BR', { style: 'unit', unit: 'byte' });
-const urlFor = (action, id) => '/api/rhea/' + action + '?' + new URLSearchParams({ id });
+const urlFor = (action, id) => apiPath(action) + '?' + new URLSearchParams({ id });
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -174,7 +175,7 @@ export function mountExplorer(openPreview) {
     if (append && cursor) params.set('page', cursor);
     setStatus('Consultando o Google Drive…');
     try {
-      const data = await json('files?' + params, { headers: { 'X-Rhea-Account': account } });
+      const data = await json('files?' + params, { headers: { [headerName('Account')]: account } });
       if (generation !== revision || account !== driveAccount()) return;
       root = data.folderId;
       folderChain = data.breadcrumbs;
@@ -211,7 +212,7 @@ export function mountExplorer(openPreview) {
     if (pickerId) params.set('id', pickerId);
     if (append && pickerPage) params.set('page', pickerPage);
     try {
-      const result = await json('files?' + params, { headers: { 'X-Rhea-Account': driveAccount() ?? '' } });
+      const result = await json('files?' + params, { headers: { [headerName('Account')]: driveAccount() ?? '' } });
       if (current !== dialogGeneration) return;
       pickerId = result.breadcrumbs.at(-1)?.id;
       pickerPage = result.page;
@@ -265,7 +266,7 @@ export function mountExplorer(openPreview) {
     dialogNote.textContent = 'Aguardando a confirmação do Drive…';
     const failures = [];
     let successes = 0;
-    const apply = async (action, body) => submitDrive(action, body, { 'X-Rhea-Account': current.account });
+    const apply = async (action, body) => submitDrive(action, body, { [headerName('Account')]: current.account });
     if (current.action === 'folder') {
       try { await apply('folder', { parent: current.parent, name: nameInput.value }); successes++; }
       catch (error) { failures.push(error.message); }

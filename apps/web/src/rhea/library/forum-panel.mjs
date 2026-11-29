@@ -1,6 +1,7 @@
 import { canonicalReleaseName, filenameReference, forumDocumentTotals, registerFansubs } from './forum-names.mjs';
 import { formatSize } from './sizes.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
+import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#forum-' + id);
@@ -351,7 +352,7 @@ async function refreshReference() {
   const notice = message => feedback.textContent = message + (reference ? ' A versão anterior válida' +
     (referenceVersion ? ' (' + referenceVersion + ')' : '') + ' foi mantida.' : '');
   try {
-    const response = await fetch('/api/rhea/telegram-reference', {
+    const response = await fetch(apiPath('telegram-reference'), {
       credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
     });
     if (signal.aborted) return;
@@ -430,7 +431,7 @@ async function loadFansubs() {
   if (fansubsLoaded) return;
   fansubsLoaded = true;
   try {
-    const response = await fetch('/api/rhea/infoanime?op=fansubs', { credentials: 'same-origin', redirect: 'manual', cache: 'no-store' });
+    const response = await fetch(apiPath('infoanime?op=fansubs'), { credentials: 'same-origin', redirect: 'manual', cache: 'no-store' });
     const result = await response.json();
     if (result.state !== 'fansubs' || !Array.isArray(result.fansubs)) throw new Error('fansubs');
     registerFansubs(result.fansubs);

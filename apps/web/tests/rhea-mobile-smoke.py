@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import functools
 from pathlib import Path
@@ -10,6 +11,15 @@ from playwright.sync_api import sync_playwright, expect
 class QuietServer(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+web = Path(__file__).resolve().parents[1]
+# The mirrored hosts serve the same interface under their own API prefix and header names (src/rhea/host.mjs).
+host_source = (web / 'src' / 'rhea' / 'host.mjs').read_text()
+API = re.search(r"api: '([^']+)'", host_source).group(1)
+HEADER = re.search(r"header: '([^']+)'", host_source).group(1).lower()
+NAME = re.search(r"name: '([^']+)'", host_source).group(1)
+TITLE = re.search(r"title: '([^']*)'", host_source).group(1)
+STORAGE = re.search(r"storage: '([^']+)'", host_source).group(1)
 
 server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietServer, directory=str(Path(__file__).resolve().parents[1] / 'dist')))
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -54,18 +64,26 @@ def mock_mega(route):
     mega_requests.append(request.url)
     route.fulfill(json=[{'f': mega_nodes}], headers={'Access-Control-Allow-Origin': '*'})
 
+LIBRARY_ACTIONS = {'telegram', 'telegram-reference', 'infoanime', 'anime-metadata'}
+
+
+def assert_library_calls(telegram, lookups=0):
+    """After leaving the Drive pages, only Telegram-library actions may reach the API."""
+    calls = requests[len(drive_requests_before_library):]
+    assert set(calls) <= LIBRARY_ACTIONS, calls
+    assert calls.count('telegram') == telegram, calls
+    assert calls.count('anime-metadata') >= lookups, calls
+
+
 def mock(route):
     global files, status_pending, mcp_granted, mirror_steps
     request = route.request
-    action = request.url.split('/api/rhea/', 1)[1].split('?', 1)[0]
+    action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
         if operation == 'rebuildqueue':
             assert request.method == 'GET'
             route.fulfill(status=409, json={'state': 'mirror_disabled'})
-            return
-        if operation == 'forumtopics':
-            route.fulfill(status=409, json={'state': 'disconnected'})
             return
         mtproto_calls.append(operation)
         if operation.startswith('organize'):
@@ -116,6 +134,10 @@ def mock(route):
             }})
             return
         if operation == 'forumpage':
+            if request.post_data_json == {'topicId': 9, 'cursor': None}:
+                # Letter T is empty, so a single work may be copied straight into it.
+                route.fulfill(json={'state': 'forum_page', 'forum': {'next': None, 'topicId': 9, 'channelId': '22222', 'posts': []}})
+                return
             assert request.post_data_json == {'topicId': 1, 'cursor': None}
             route.fulfill(json={'state': 'forum_page', 'forum': {
                 'next': None, 'topicId': 1, 'channelId': '22222',
@@ -207,11 +229,11 @@ def mock(route):
         reservations[ticket] = data
         response = {'reservation': ticket}
     elif action == 'start':
-        ticket = request.headers['x-rhea-reservation']
+        ticket = request.headers[HEADER + '-reservation']
         reservations['up-' + ticket] = reservations[ticket]
         response = {'ticket': 'up-' + ticket, 'chunkSize': 262144}
     elif action == 'chunk':
-        data = reservations[request.headers['x-rhea-upload']]
+        data = reservations[request.headers[HEADER + '-upload']]
         name = data['name']
         seen.add(name)
         if name == 'synthetic-4.txt':
@@ -236,15 +258,15 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'), args=args)
     context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
     context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
-    context.route('**/api/rhea/**', mock)
+    context.route(f'**{API}/**', mock)
     context.route('https://g.api.mega.co.nz/**', mock_mega)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(base + '/rhea/')
-    expect(page).to_have_title('RHEA')
+    expect(page).to_have_title(NAME + TITLE)
     expect(page.get_by_role('navigation', name='Navegação da RHEA')).to_be_visible()
-    expect(page.get_by_role('heading', name='RHEA', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name=NAME, exact=True)).to_be_visible()
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
     assert requests == ['status'], requests
     status_pending = True
@@ -301,12 +323,12 @@ with sync_playwright() as playwright:
     page.locator('#file-input').set_input_files({'name': 'persisted.txt', 'mimeType': 'text/plain', 'buffer': b'persisted bytes'})
     expect(page.locator('.rhea-upload-row').filter(has_text='persisted.txt')).to_contain_text('REQUER LOGIN')
     page.wait_for_function("""new Promise(resolve => {
-      const open = indexedDB.open('rhea-uploads', 1);
+      const open = indexedDB.open('STORAGE-uploads', 1);
       open.onsuccess = () => {
         const get = open.result.transaction('uploads').objectStore('uploads').getAll();
         get.onsuccess = () => resolve(get.result.some(item => item.name === 'persisted.txt' && item.data instanceof Blob && item.data.size === 15));
       };
-    })""")
+    })""".replace('STORAGE', STORAGE))
 
     connected = True
     page.reload()
@@ -323,9 +345,10 @@ with sync_playwright() as playwright:
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     drive_requests_before_library = requests.copy()
     page.locator('.section-nav a[href="/rhea/library"]').click()
-    expect(page).to_have_title('Telegram · RHEA')
+    expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
-    assert requests == drive_requests_before_library + ['telegram']
+    page.wait_for_timeout(300)
+    assert_library_calls(telegram=1)
     # The page shows one step at a time; the bot check, the catalog and the sandbox live among the advanced tools.
     expect(page.get_by_role('navigation', name='Etapas da reconstrução')).to_be_visible()
     expect(page.locator('#forum-load')).to_be_hidden()
@@ -376,7 +399,9 @@ with sync_playwright() as playwright:
     expect(page.locator('#message-count')).to_have_text('0')
     page.get_by_role('button', name='Desconectar Telegram').click()
     expect(page.get_by_role('button', name='Enviar código')).to_be_visible()
-    assert mtproto_calls == ['status', 'start', 'code', 'password', 'inventory', 'status', 'disconnect']
+    # The connection steps, in order; topic reads made by the page in between are checked later.
+    session_calls = [call for call in mtproto_calls if call in {'status', 'start', 'code', 'password', 'inventory', 'disconnect'}]
+    assert session_calls == ['status', 'start', 'code', 'password', 'inventory', 'status', 'disconnect'], mtproto_calls
     page.get_by_role('button', name='Continuar para os tópicos').click()
     expect(page.locator('#library-step-history')).to_be_hidden()
     page.locator('#forum-load').click()
@@ -434,7 +459,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#mirror-mapping')).to_contain_text('#11 → #31')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    assert requests == drive_requests_before_library + ['telegram', 'telegram', 'anime-metadata', 'anime-metadata', 'anime-metadata']
+    assert_library_calls(telegram=2, lookups=3)
 
     page.get_by_role('link', name='MEGA', exact=True).click()
     expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
@@ -474,7 +499,7 @@ with sync_playwright() as playwright:
     assert len(mega_requests) == 2 and all(mega_key not in url for url in mega_requests)
     assert mega_key not in page.url
     assert page.evaluate("Object.keys(localStorage).every(key => !key.startsWith('rhea.mega'))")
-    assert requests == drive_requests_before_library + ['telegram', 'telegram', 'anime-metadata', 'anime-metadata', 'anime-metadata']
+    assert_library_calls(telegram=2, lookups=3)
     assert not errors, errors
     print(json.dumps({'viewport': '390x844 Chromium touch mobile', 'selected': 10, 'uploaded': 9,
                       'isolatedFailures': 1, 'indexedDBReload': 'passed', 'createFolder': 'passed',

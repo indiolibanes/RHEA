@@ -1,0 +1,23 @@
+{
+  "source": "indiolibanes/RHEA",
+  "app": "apps/web",
+  "include": [
+    "src/rhea/",
+    "src/pages/rhea/",
+    "public/rhea-ui/",
+    "tests/rhea-letter-rebuild-smoke.py",
+    "tests/rhea-library-flow-smoke.py",
+    "tests/rhea-mobile-smoke.py",
+    "tests/rhea-telegram-flow-smoke.py"
+  ],
+  "hostOwned": [
+    "src/rhea/host.mjs",
+    "src/rhea/host-site.ts",
+    "src/rhea/access-gate.mjs",
+    "src/rhea/deployment.mjs",
+    "src/rhea/drive-files.mjs",
+    "src/rhea/mcp/"
+  ],
+  "stamp": "rhea-mirror.json",
+  "verifier": "scripts/verify-rhea-mirror.mjs"
+}

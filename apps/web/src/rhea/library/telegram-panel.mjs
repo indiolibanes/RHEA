@@ -1,4 +1,5 @@
-const endpoint = '/api/rhea/telegram';
+import { apiPath } from '../host.mjs';
+const endpoint = apiPath('telegram');
 const status = document.getElementById('telegram-status');
 const button = document.getElementById('telegram-check');
 const messages = {

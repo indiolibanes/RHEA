@@ -25,6 +25,8 @@ web = Path(__file__).resolve().parents[1]
 library = Path(os.environ.get('RHEA_LIBRARY_DIR') or web / 'src' / 'rhea' / 'library')
 shots = Path(os.environ['RHEA_SHOTS_DIR']) if os.environ.get('RHEA_SHOTS_DIR') else None
 baseline = os.environ.get('RHEA_BASELINE') == '1'
+# The mirrored hosts serve the same interface under their own API prefix (src/rhea/host.mjs).
+API = re.search(r"api: '([^']+)'", (library.parent / 'host.mjs').read_text()).group(1)
 if shots:
     shots.mkdir(parents=True, exist_ok=True)
 
@@ -35,8 +37,8 @@ def body(path):
     return re.sub(r'<(script|style)>.*?</\1>', '', text, flags=re.S)
 
 page_markup = body(library / 'TelegramLibrary.astro')
-page_markup = page_markup.replace('{endpoint}', '"/api/rhea/telegram-mtproto"').replace('{String(autoLoad)}', '"false"')
-page_markup = page_markup.replace('{animeMetadataEndpoint}', '"/api/rhea/anime-metadata"')
+page_markup = page_markup.replace('{endpoint}', f'"{API}/telegram-mtproto"').replace('{String(autoLoad)}', '"false"')
+page_markup = page_markup.replace('{animeMetadataEndpoint}', f'"{API}/anime-metadata"')
 page_markup = re.sub(r'\{letters\.map\(.*?</button>\)\}', '', page_markup, flags=re.S)
 page_markup = page_markup.replace('<AnimeEnrichment />', body(library / 'AnimeEnrichment.astro'))
 assert 'enrich-form' in page_markup and 'forum-load' in page_markup, 'Telegram markup not found.'
@@ -45,6 +47,8 @@ site = Path(tempfile.mkdtemp(prefix='rhea-telegram-flow-'))
 for item in library.glob('*.mjs'):
     shutil.copy(item, site / item.name)
 shutil.copy(library / 'library.css', site / 'library.css')
+# Library modules import ../host.mjs, which resolves to the site root.
+shutil.copy(library.parent / 'host.mjs', site / 'host.mjs')
 tokens = (':root{--color-surface:#fff;--color-text-primary:#111;--color-text-muted:#555;--color-outline:#888;'
           '--color-outline-variant:#ccc;--color-accent:#1d6fb8;--color-on-accent:#fff;--color-text-heading:#000;color-scheme:light dark}'
           '@media (prefers-color-scheme:dark){:root{--color-surface:#16202c;--color-text-primary:#f2f6fb;'
@@ -144,11 +148,13 @@ def respond(route):
             ]}})
             return
         if data['topicId'] == 9:
+            # Letter T holds publications only when a [NEW] topic exists or the scenario fills it on purpose.
+            filled = state['replacement'] or state.get('local_filled')
             route.fulfill(json={'state': 'forum_page', 'forum': {'next': None, 'topicId': 9, 'channelId': '22222', 'posts': [
                 {'id': 19, 'kind': 'document', 'filename': '[Fixture] Tundra - 01.mkv'},
                 {'id': 16, 'kind': 'document', 'filename': '[Fixture] Tapestry - 01.mkv'},
                 {'id': 15, 'kind': 'cover', 'caption': 'Tapestry'},
-            ]}})
+            ] if filled else []}})
             return
         extra = [
             {'id': 39, 'kind': 'document', 'filename': 'Tada-kun - 01.mkv', 'sizeBytes': GIB},
@@ -243,7 +249,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'),
                                           args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
     context = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, color_scheme=scheme, reduced_motion=reduced)
-    context.route('**/api/rhea/**', respond)
+    context.route(f'**{API}/**', respond)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -306,6 +312,12 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
     expect(page.locator('#enrich-pilot-note')).to_be_visible()
     expect(page.locator('#enrich-publish')).to_be_hidden()
     state['local_closed'] = False
+    # A letter topic that already holds publications needs an empty Letter T [NEW]: no direct copy.
+    state['local_filled'] = True
+    page.locator('#enrich-check-destinations').click()
+    expect(page.locator('#enrich-destination-status')).to_contain_text('crie no titular um tópico vazio chamado "Letter T [NEW]"')
+    expect(page.locator('#enrich-publish')).to_be_hidden()
+    state['local_filled'] = False
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-destination-status')).to_contain_text('2 de 2 destinos encontrados')
     expect(page.locator('#enrich-sum-destinations')).to_contain_text('Mesmo grupo: encontrado · Backup: encontrado')
@@ -504,7 +516,7 @@ def scenario_destination_wait(playwright):
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'),
                                           args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
     context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
-    context.route('**/api/rhea/**', respond)
+    context.route(f'**{API}/**', respond)
     page = context.new_page()
     reach_enrichment(page)
     expect(page.locator('#enrich-letter-status')).to_contain_text('letra detectada')
@@ -549,7 +561,7 @@ def scenario_backup(playwright):
     browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'),
                                           args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
     context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, reduced_motion='reduce')
-    context.route('**/api/rhea/**', respond)
+    context.route(f'**{API}/**', respond)
     page = context.new_page()
     reach_enrichment(page)
     page.locator('#enrich-use-title').click()

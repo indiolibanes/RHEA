@@ -1,3 +1,4 @@
+import { host } from './host.mjs';
 const MiB = 1024 ** 2;
 const perFileLimit = 48 * MiB;
 const retainedBytes = 128 * MiB;
@@ -10,11 +11,11 @@ const message = error => String(error?.message ?? 'O envio falhou.').slice(0, 26
 export function indexedQueue(indexedDB) {
   const connection = new Promise((resolve, reject) => {
     if (!indexedDB) { reject(new Error('IndexedDB indisponível.')); return; }
-    const request = indexedDB.open('rhea-uploads', 1);
+    const request = indexedDB.open(host.storage + '-uploads', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('uploads', { keyPath: ['owner', 'id'] }).createIndex('owner', 'owner');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error('Feche outras abas antigas do Rhea.'));
+    request.onblocked = () => reject(new Error('Feche outras abas antigas da ' + host.name + '.'));
   });
   // Browsers can reject access before the first authenticated status check.
   void connection.catch(() => {});

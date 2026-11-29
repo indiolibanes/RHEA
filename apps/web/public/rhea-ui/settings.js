@@ -9,7 +9,8 @@
   const applyTheme = () => { root.dataset.theme = root.dataset.tone === 'marfim' ? 'light' : 'dark'; };
 
   try {
-    let saved = JSON.parse(localStorage.getItem(key));
+    // A mirrored host (the Private) kept its tone and glass under relay.appearance.v2.
+    let saved = JSON.parse(localStorage.getItem(key)) ?? JSON.parse(localStorage.getItem('relay.appearance.v2'));
     if (!saved) {
       const legacy = JSON.parse(localStorage.getItem(legacyKey));
       if (legacy) saved = { mode: legacy.mode, glass: legacy.glass, tone: legacy.theme === 'light' ? 'marfim' : 'floresta' };

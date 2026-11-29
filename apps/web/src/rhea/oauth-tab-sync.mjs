@@ -1,3 +1,4 @@
+import { host } from './host.mjs';
 // Sends only fixed OAuth outcome codes between same-origin tabs. Credentials
 // for persistent sessions stay in D1.
 const RETURN_CODES = new Set([
@@ -6,7 +7,7 @@ const RETURN_CODES = new Set([
   'oauth_token_timeout', 'oauth_token_network', 'oauth_token_response', 'oauth_token_rejected', 'oauth_token_redirect',
   'oauth_scope', 'oauth_offline', 'oauth_link_changed', 'oauth_drive', 'erro',
 ]);
-const CHANNEL_NAME = 'rhea-oauth';
+const CHANNEL_NAME = host.storage + '-oauth';
 
 export function oauthReturnCode(search) {
   if (typeof search !== 'string') return null;

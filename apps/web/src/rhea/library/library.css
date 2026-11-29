@@ -206,7 +206,7 @@
   justify-content: space-between;
   block-size: var(--activity-plot-height);
   color: var(--activity-muted);
-  font-size: .72rem;
+  font-size: .75rem;
   font-variant-numeric: tabular-nums;
 }
 .library .library-activity-bars {

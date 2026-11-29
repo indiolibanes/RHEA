@@ -1,5 +1,7 @@
 import { json } from './tools.mjs';
 
+const hasScope = (item, scope) => item.scope.split(' ').includes(scope);
+
 const idPattern = /^[A-Za-z0-9_-]{43}$/;
 const byId = id => document.getElementById(id);
 const requestKey = 'rhea-mcp-request';
@@ -28,8 +30,8 @@ export function mountMcpPanel() {
   function updateProvider() {
     const selected = grants?.filter(item => item.provider === provider.value) ?? [];
     state.textContent = !grants ? 'A autorização MCP pela RHEA ainda está indisponível.' : !selected.length ? 'Sem autorização MCP nesta sessão.' :
-      selected.some(item => item.scope.includes('rhea:organize')) ? 'MCP autorizado · leitura e organização até revogação.' :
-      selected.some(item => item.scope.includes('rhea:propose')) ? 'MCP autorizado · leitura e propostas sujeitas à sua confirmação.' :
+      selected.some(item => hasScope(item, 'rhea:organize')) ? 'MCP autorizado · leitura e organização até revogação.' :
+      selected.some(item => hasScope(item, 'rhea:propose')) ? 'MCP autorizado · leitura e propostas sujeitas à sua confirmação.' :
         'MCP autorizado · somente leitura.';
   }
   provider.addEventListener('change', updateProvider);
@@ -139,7 +141,7 @@ export function mountMcpPanel() {
         row.className = 'rhea-controls';
         const label = document.createElement('span');
         label.textContent = grant.client + ' · ' + (grant.persistent
-          ? (grant.scope.includes('rhea:organize') ? 'Leitura e organização até revogação' : 'Leitura até revogação')
+          ? (hasScope(grant, 'rhea:organize') ? 'Leitura e organização até revogação' : 'Leitura até revogação')
           : 'Autorização até ' + new Date(grant.expires * 1000).toLocaleTimeString('pt-BR'));
         const revoke = document.createElement('button');
         revoke.className = 'editorial-action';
@@ -165,13 +167,13 @@ export function mountMcpPanel() {
         approve.disabled = !pending.account;
         allowOrganize.disabled = deny.disabled = false;
         allowOrganize.hidden = !pending.canOrganize;
-        approve.textContent = pending.scope.includes('rhea:propose') ? 'Autorizar leitura e propostas' : 'Autorizar leitura';
+        approve.textContent = hasScope(pending, 'rhea:propose') ? 'Autorizar leitura e propostas' : 'Autorizar leitura';
         if (displayedRequest !== id) {
           displayedRequest = id;
           approval.scrollIntoView({ block: 'nearest' });
         }
         byId('mcp-consent-text').textContent = pending.client + ' solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
-          (pending.scope.includes('rhea:propose') ? ' e propor alterações para sua aprovação' : '') +
+          (hasScope(pending, 'rhea:propose') ? ' e propor alterações para sua aprovação' : '') +
           (pending.account ? ' na conta ' + pending.account + '.' : '. Conecte sua conta na seção Google Drive.') +
           (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '');
       } catch (error) {
