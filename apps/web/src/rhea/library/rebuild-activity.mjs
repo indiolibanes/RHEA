@@ -1,5 +1,7 @@
 import { formatWait } from './telegram-wait.mjs';
 
+const formatCalls = new Intl.NumberFormat('pt-BR');
+
 export function watchRebuildActivity(get, endpoint, onUpdate) {
   const panel = get('activity');
   const status = get('activity-status');
@@ -30,6 +32,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     clearInterval(clock);
     current = value;
     panel.hidden = false;
+    panel.dataset.phase = value.phase;
     const messages = {
       idle: 'Nenhuma reconstrução em andamento.',
       legacy: 'Há um registro antigo sem identificação da letra. O leitor não conseguiu comprovar uma execução ativa.',
@@ -48,6 +51,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
     if (status.textContent !== text) status.textContent = text;
     const active = activePhases.includes(value.phase);
+    panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
     stage.hidden = !active;
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active;
@@ -59,11 +63,12 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     io.hidden = !value.io;
     if (value.io) {
       const max = Math.max(1, value.io.read, value.io.write);
+      get('activity-scale').textContent = formatCalls.format(max);
       for (const kind of ['read', 'write']) {
         const meter = get('activity-' + kind);
         meter.max = max;
         meter.value = value.io[kind];
-        get('activity-' + kind + '-text').textContent = String(value.io[kind]) + ' chamadas ao Telegram';
+        get('activity-' + kind + '-text').textContent = formatCalls.format(value.io[kind]);
       }
     }
     cancel.hidden = !value.job || ['idle', 'done', 'cancelling'].includes(value.phase);
@@ -82,7 +87,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
       bar.value = count;
-      label.textContent = target + ' · ' + count + ' de ' + value.total + ' verificadas';
+      label.textContent = (index ? 'Backup · ' : '') + target + ' · ' + count + ' de ' + value.total + ' verificadas';
     });
     wait.hidden = value.phase !== 'waiting';
     if (!wait.hidden) {
@@ -97,6 +102,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
 
   function reportUnavailable() {
     panel.hidden = false;
+    panel.dataset.phase = 'unavailable';
     status.textContent = current ? 'Não foi possível atualizar a reconstrução. O progresso abaixo é o último confirmado.' :
       'Não foi possível consultar as reconstruções no leitor.';
   }

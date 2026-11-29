@@ -12,6 +12,45 @@ const { endpoint = '/api/rhea/telegram-mtproto', autoLoad = true, animeMetadataE
 const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 ---
 <div class="library" data-rhea-telegram-library data-telegram-endpoint={endpoint} data-telegram-autoload={String(autoLoad)} data-anime-metadata-endpoint={animeMetadataEndpoint}>
+  <section class="library-section library-activity" id="enrich-activity" aria-labelledby="enrich-activity-title" hidden>
+    <header class="library-activity-header">
+      <div>
+        <h2 id="enrich-activity-title" class="library-section-title">Reconstrução no Telegram</h2>
+        <p id="enrich-activity-status" class="library-activity-status" role="status"></p>
+      </div>
+      <p id="enrich-activity-wait" class="library-wait library-activity-wait" role="timer" hidden></p>
+    </header>
+    <div class="library-activity-dashboard">
+      <figure class="library-activity-card library-activity-io" id="enrich-activity-io" aria-labelledby="enrich-activity-io-title" aria-describedby="enrich-activity-io-scope" hidden>
+        <figcaption id="enrich-activity-io-title">Atividade no Telegram</figcaption>
+        <p id="enrich-activity-io-scope">Chamadas desde a última inicialização do leitor</p>
+        <div class="library-activity-plot">
+          <div class="library-activity-axis" aria-hidden="true"><span id="enrich-activity-scale"></span><span>0</span></div>
+          <ul class="library-activity-bars">
+            <li class="library-activity-read">
+              <meter id="enrich-activity-read" aria-label="Leituras no Telegram" min="0" max="1" value="0"></meter>
+              <div><strong id="enrich-activity-read-text"></strong><span>Leituras</span></div>
+            </li>
+            <li class="library-activity-write">
+              <meter id="enrich-activity-write" aria-label="Escritas no Telegram" min="0" max="1" value="0"></meter>
+              <div><strong id="enrich-activity-write-text"></strong><span>Escritas</span></div>
+            </li>
+          </ul>
+        </div>
+      </figure>
+      <section class="library-activity-card" id="enrich-activity-counts" aria-labelledby="enrich-activity-progress-title" hidden>
+        <h3 id="enrich-activity-progress-title">Progresso da reconstrução</h3>
+        <p id="enrich-activity-stage" hidden></p>
+        <p id="enrich-activity-estimate" hidden></p>
+        <ul class="library-activity-targets">
+          <li><strong id="enrich-activity-local-text"></strong><progress id="enrich-activity-local" max="1" value="0"></progress></li>
+          <li><strong id="enrich-activity-backup-text"></strong><progress id="enrich-activity-backup" max="1" value="0"></progress></li>
+        </ul>
+      </section>
+    </div>
+    <button class="editorial-action library-activity-cancel" id="enrich-activity-cancel" type="button" hidden>Cancelar reconstrução</button>
+    <p id="enrich-activity-feedback" role="status" hidden></p>
+  </section>
   <section class="library-inventory library-demo prism-surface" aria-labelledby="mtproto-title">
     <div>
       <h2 id="mtproto-title">Histórico do Telegram</h2>

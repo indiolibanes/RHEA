@@ -378,7 +378,7 @@ def scenario_visible_queue(playwright):
     expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
     state['live_activity'].update(local=243, backup=17)
     page.clock.run_for(4100)
-    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Letter K · 17 de 243 verificadas')
+    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 17 de 243 verificadas')
     assert not copies() and not telegram(operation='rebuildpreview'), calls
     state['live_activity'].update(phase='waiting', retryAt=page.evaluate('Date.now()') + 30_000)
     page.clock.run_for(4200)
@@ -392,17 +392,42 @@ def scenario_visible_queue(playwright):
     browser.close()
 
 
-def scenario_cancel_queue(playwright):
+def scenario_cancel_queue(playwright, viewport, mobile, label):
     fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0,
                                'job': 'a' * 64, 'estimate': 180, 'io': {'read': 12, 'write': 28}})
-    browser, page, errors = launch(playwright)
-    open_requests(page)
+    browser, page, errors = launch(playwright, viewport, mobile)
+    page.goto(base)
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     panel = page.locator('#enrich-activity')
+    expect(panel).to_have_attribute('data-featured', '')
+    expect(panel.get_by_role('heading', name='Reconstrução no Telegram')).to_be_in_viewport()
+    assert panel.evaluate("(panel) => panel.nextElementSibling.matches('.library-inventory')")
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento.')
     expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
+    expect(panel.locator('#enrich-activity-read')).to_have_attribute('max', '28')
+    expect(panel.locator('#enrich-activity-write')).to_have_attribute('max', '28')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('value', '12')
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('value', '28')
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 0 de 243 verificadas')
+    no_overflow(page, label + ' activity')
+    snap_element(page, '#enrich-activity', label + '-activity')
+
+    state['live_activity'] = {**state['live_activity'], 'phase': 'waiting', 'retryAt': 1_800_000_015_000,
+                              'io': {'read': 18, 'write': 28}}
+    page.clock.run_for(4200)
+    expect(panel).to_have_attribute('data-phase', 'waiting')
+    expect(panel.locator('#enrich-activity-read-text')).to_have_text('18')
+    timer = panel.get_by_role('timer')
+    expect(timer).to_contain_text('Retomada em')
+    before = timer.inner_text()
+    page.clock.run_for(2000)
+    expect(timer).not_to_have_text(before)
+
+    open_requests(page)
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     page.get_by_role('button', name='Organizar letra T').click()
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K')
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
     panel.get_by_role('button', name='Cancelar reconstrução').click()
     confirm = page.get_by_role('dialog', name='Cancelar a reconstrução da letra K?')
@@ -412,6 +437,8 @@ def scenario_cancel_queue(playwright):
     expect(panel.locator('#enrich-activity-status')).to_contain_text('Cancelamento solicitado')
     state['live_activity'] = {'phase': 'idle'}
     page.clock.run_for(4200)
+    expect(panel).to_have_attribute('data-phase', 'idle')
+    expect(panel.locator('#enrich-activity-io')).to_be_hidden()
     expect(panel.locator('#enrich-activity-feedback')).to_contain_text('Você já pode iniciar outra reconstrução')
     expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
     assert len(telegram(operation='rebuildcancel')) == 1 and not copies(), calls
@@ -523,7 +550,8 @@ with sync_playwright() as playwright:
         scenario_execute(playwright)
         scenario_recover_existing(playwright)
         scenario_visible_queue(playwright)
-        scenario_cancel_queue(playwright)
+        scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
+        scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
         scenario_context(playwright)
         scenario_backup_closed(playwright)
 print(json.dumps(report))
