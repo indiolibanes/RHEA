@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,6 +32,8 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   const store = { 8: old, 1: intake, 9: [], 18: [] };
   const sends = { 9: [], 18: [] };
   const reads = { count: 0 };
+  const attempts = [];
+  const telegramReceipts = new Map();
   const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false, pauseAfter: -1, loseReceipt: false, readFlood: 0, omitReceipt: false, hidePublicationReads: 0, shortReceipt: false };
   const names = { 8: 'Letter K', 9: 'Letter K [NEW]', 18: 'Letter K', ...titles };
   const provider = () => ({ connect: async () => {}, destroy: async () => {}, updateManager: { stop() {} },
@@ -64,12 +66,17 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const backup = query.peer.channelId.toString() === '22222';
       const topic = backup ? 18 : 9;
       const flood = backup ? 'backupSendFlood' : 'sendFlood';
+      const items = query instanceof Api.messages.SendMultiMedia ? query.multiMedia : [query];
+      const ids = items.map(item => item.randomId.toString());
+      attempts.push({ topic, ids });
+      if (attempts.length === fault.dropBeforeSendAt) throw new Error('Connection dropped before send');
+      const previous = telegramReceipts.get(topic + ':' + ids.join(','));
+      if (previous) return { updates: previous };
       if (!backup && sends[9].length === fault.pauseAfter) {
         fault.pauseAfter = -1;
         throw new FloodWaitError({ capture: 1800, request: query });
       }
       if (fault[flood]) { const seconds = fault[flood]; fault[flood] = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
-      const items = query instanceof Api.messages.SendMultiMedia ? query.multiMedia : [query];
       const everything = [...old, ...intake];
       const updates = [];
       for (const item of items) {
@@ -82,6 +89,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
       }
+      telegramReceipts.set(topic + ':' + ids.join(','), updates);
       if (fault.loseReceipt) { fault.loseReceipt = false; throw new Error('Connection dropped after send'); }
       if (fault.omitReceipt) { fault.omitReceipt = false; return { updates: [] }; }
       if (fault.shortReceipt && updates.length === 1) return { className: 'UpdateShortSentMessage', id: updates[0].id };
@@ -89,7 +97,12 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     } });
   const transport = telegramClient(config, provider);
   let clock = 1_000_000;
-  const start = () => mtprotoControl(config, { read: async () => 'test' }, (_s, fn, options) => transport(null, fn, options), () => clock);
+  let boot = 0;
+  const start = () => {
+    const generation = ++boot;
+    return mtprotoControl(config, { read: async () => generation === boot ? 'test' : null },
+      (_s, fn, options) => transport(null, fn, options), () => clock);
+  };
   let adapter = start();
   const call = async (operation, body) => (await adapter(new Request('https://adapter.example/v1/rebuild' + operation, { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
@@ -101,7 +114,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': subject },
       body: JSON.stringify({ job, confirm }) }))).json();
   return { plan, call, queue, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
-    journal: join(directory, 'letter-rebuild-pilot.jsonl') };
+    attempts, journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
 test('case K, 243 publications: one approval and one run complete both destinations in order with zero duplicates', async t => {
@@ -270,6 +283,50 @@ test('a lost send receipt is reconciled against matching outgoing history withou
   w.restart();
   assert.equal((await w.call('status', plan)).state, 'mirror_recovery');
   assert.equal((await w.call('next', plan)).state, 'mirror_progress');
+  assert.equal((await w.call('next', plan)).state, 'mirror_done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('the cloud queue resumes a torn checkpoint and replays the unsent unit with the original IDs', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  w.fault.dropBeforeSendAt = 2;
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  for (let i = 0; i < 100 && w.attempts.length < 2; i++) await delay(25);
+  assert.equal(w.attempts.length, 2);
+  assert.deepEqual(w.sends, { 9: plan.order.slice(0, 1), 18: [] });
+  const { job } = (await w.queue()).activity;
+  // An abrupt termination can leave the last event unfinished. Earlier synced lines must survive.
+  await appendFile(w.journal, '{"type":"receipt","step":1');
+  w.restart();
+  await w.enableQueue();
+  assert.equal((await w.queue()).activity.job, job);
+
+  // After restart the only progress reads here are observational. No browser advances the queue.
+  let activity;
+  for (let i = 0; i < 160; i++) {
+    activity = (await w.queue()).activity;
+    if (activity?.phase === 'done') break;
+    await delay(25);
+  }
+  assert.equal(activity?.phase, 'done');
+  assert.deepEqual(w.attempts[2], w.attempts[1]);
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('a missing Telegram response is replayed with the same IDs if history has not caught up', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 20 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  w.fault.loseReceipt = true;
+  assert.equal((await w.call('next', plan)).state, 'unavailable');
+  w.restart();
+  w.fault.hidePublicationReads = 1;
+  assert.equal((await w.call('next', plan)).state, 'mirror_progress');
+  assert.deepEqual(w.attempts[1], w.attempts[0]);
   assert.equal((await w.call('next', plan)).state, 'mirror_done');
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
 });

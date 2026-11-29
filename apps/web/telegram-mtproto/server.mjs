@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { mtprotoControl } from './control.mjs';
 import { sessionStore } from './session-store.mjs';
@@ -67,6 +67,14 @@ export function configuration(env) {
         destination.channelId === forumId;
     if (!invalidMirror) mirror = { source, destination, ...(dual && { local: { ...source, topicId: localTopicId } }) };
   }
+  const rebuildEnabled = Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot');
+  if (rebuildEnabled && env.RAILWAY_ENVIRONMENT_ID) {
+    const mount = env.RAILWAY_VOLUME_MOUNT_PATH;
+    const directory = isAbsolute(mount ?? '') && relative(mount, dirname(env.RHEA_TELEGRAM_SESSION_FILE));
+    if (directory === false || isAbsolute(directory) || directory === '..' || directory.startsWith('..' + sep)) {
+      throw new Error('Telegram reconstruction requires the session and journal on the Railway Volume.');
+    }
+  }
   return {
     apiId, apiHash: env.RHEA_TELEGRAM_API_HASH, channelId: env.RHEA_TELEGRAM_CHANNEL_ID,
     ownerId: env.RHEA_TELEGRAM_OWNER_ID, phone: env.RHEA_TELEGRAM_PHONE, inviteHash, actor: env.RHEA_TELEGRAM_ACCESS_SUB,
@@ -75,7 +83,7 @@ export function configuration(env) {
     // Reuse one authorized connection for a minute and the resolved groups for 15 minutes (see telegram.mjs).
     keepAliveMs: 60_000, peerCacheMs: 15 * 60_000,
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
-    rebuildEnabled: Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
+    rebuildEnabled,
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,
     forum: forumId ? { channelId: forumId, inviteHash: invite(forumInvite) } : undefined,
   };

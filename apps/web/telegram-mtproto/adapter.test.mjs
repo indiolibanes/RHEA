@@ -281,12 +281,14 @@ test('teleproto staging validates the destination and uses one pinned forwarding
   assert.equal(filesRead, 1);
 });
 
-test('Node runtime refuses missing or reused secrets and accepts isolated configuration', () => {
-  const env = { RHEA_TELEGRAM_MTPROTO_MODE: 'sandbox', RHEA_TELEGRAM_API_ID: String(testConfig.apiId),
+const runtimeEnv = { RHEA_TELEGRAM_MTPROTO_MODE: 'sandbox', RHEA_TELEGRAM_API_ID: String(testConfig.apiId),
     RHEA_TELEGRAM_API_HASH: testConfig.apiHash, RHEA_TELEGRAM_CHANNEL_ID: testConfig.channelId,
     RHEA_TELEGRAM_CHANNEL_INVITE: 'https://t.me/+' + testConfig.inviteHash, RHEA_TELEGRAM_OWNER_ID: testConfig.ownerId,
     RHEA_TELEGRAM_ACCESS_SUB: testConfig.actor, RHEA_TELEGRAM_PHONE: testConfig.phone, RHEA_TELEGRAM_MTPROTO_KEY: testConfig.key,
     RHEA_TELEGRAM_SESSION_FILE: '/isolated/telegram/session', RHEA_TELEGRAM_SESSION_KEY: randomBytes(32).toString('base64url') };
+
+test('Node runtime refuses missing or reused secrets and accepts isolated configuration', () => {
+  const env = runtimeEnv;
   assert.equal(configuration(env).encryptionKey.length, 32);
   assert.equal(configuration(env).bindHost, '127.0.0.1');
   assert.equal(configuration({ ...env, RHEA_TELEGRAM_BIND_HOST: '0.0.0.0' }).bindHost, '0.0.0.0');
@@ -299,4 +301,13 @@ test('Node runtime refuses missing or reused secrets and accepts isolated config
   assert.equal(configuration(staged).staging.channelId, staged.RHEA_TELEGRAM_STAGING_CHANNEL_ID);
   assert.throws(() => configuration({ ...staged, RHEA_TELEGRAM_STAGING_CHANNEL_ID: env.RHEA_TELEGRAM_CHANNEL_ID }), /Invalid/);
   assert.throws(() => configuration({ ...staged, RHEA_TELEGRAM_STAGING_CHANNEL_INVITE: '' }), /Invalid/);
+});
+
+test('Railway reconstruction requires the persistent volume to contain its journal and session', () => {
+  const railway = { ...runtimeEnv, RHEA_TELEGRAM_FORUM_ID: '52345', RHEA_TELEGRAM_FORUM_INVITE: 'https://t.me/+TestForumInviteXX',
+    RHEA_TELEGRAM_ORGANIZE_MODE: 'approved-pilot', RAILWAY_ENVIRONMENT_ID: 'test-env',
+    RHEA_TELEGRAM_SESSION_FILE: '/var/lib/rhea/session.enc' };
+  assert.throws(() => configuration(railway), /requires the session and journal on the Railway Volume/);
+  assert.throws(() => configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea-other' }), /Railway Volume/);
+  assert.equal(configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea' }).rebuildEnabled, true);
 });

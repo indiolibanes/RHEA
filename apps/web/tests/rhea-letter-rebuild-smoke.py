@@ -447,11 +447,11 @@ def scenario_visible_queue(playwright):
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     panel = page.locator('#enrich-activity')
     expect(panel).to_be_visible()
-    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     page.get_by_role('button', name='Organizar letra T').click()
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
-    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     state['live_activity'].update(local=243, backup=17)
     page.clock.run_for(4100)
@@ -469,6 +469,35 @@ def scenario_visible_queue(playwright):
     browser.close()
 
 
+def scenario_reconnect_queue(playwright):
+    unavailable = ('rebuildqueue', None, None)
+    fresh_state(fail={unavailable: (503, 'unavailable')},
+                live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    panel = page.locator('#enrich-activity')
+    expect(panel).to_have_attribute('data-phase', 'unavailable')
+    page.clock.run_for(4100)
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+
+    state['fail'][unavailable] = (503, 'unavailable')
+    page.clock.run_for(4100)
+    expect(panel.get_by_role('status')).to_contain_text('último confirmado')
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+    state['live_activity'].update(local=126)
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 126 de 243 verificadas')
+
+    page.evaluate('localStorage.clear()')
+    state['live_activity'].update(local=243, backup=28)
+    page.reload()
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 28 de 243 verificadas')
+    assert not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_cancel_queue(playwright, viewport, mobile, label):
     fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0,
                                'job': 'a' * 64, 'estimate': 180, 'io': {'read': 12, 'write': 28}})
@@ -479,7 +508,7 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel).to_have_attribute('data-featured', '')
     expect(panel.get_by_role('heading', name='Reconstrução no Telegram')).to_be_in_viewport()
     assert panel.evaluate("(panel) => panel.nextElementSibling.matches('#library-flow')")
-    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento.')
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('max', '28')
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('max', '28')
@@ -832,6 +861,7 @@ if __name__ == '__main__':
             scenario_execute(playwright)
             scenario_recover_existing(playwright)
             scenario_visible_queue(playwright)
+            scenario_reconnect_queue(playwright)
             scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_context(playwright)
