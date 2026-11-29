@@ -156,6 +156,7 @@ export function filenameReference(markdown) {
   const byCompact = new Map();
   const byFolded = new Map();
   const byHead = new Map();
+  const byFilmRelease = new Map();
   const byEpisodeHead = new Map();
   const episodeTemplates = [];
   const prefixes = new Set();
@@ -266,6 +267,11 @@ export function filenameReference(markdown) {
       if (series || film) {
         if (!byHead.has(head)) byHead.set(head, new Map());
         byHead.get(head).set(identity, entry);
+        if (film) {
+          const release = foldedKey(prefix[1] + ' ' + film);
+          if (!byFilmRelease.has(release)) byFilmRelease.set(release, new Map());
+          byFilmRelease.get(release).set(identity, entry);
+        }
         if (series && !film && endsInEpisode.test(head)) {
           const compactHead = withoutSpaces(head);
           if (!byEpisodeHead.has(compactHead)) byEpisodeHead.set(compactHead, new Map());
@@ -359,6 +365,18 @@ export function filenameReference(markdown) {
         const entry = singleEntry(archive);
         if (!entry) return { reason: 'ambiguous' };
         if (entry.film || endsInEpisode.test(transported)) return { ...entry, reason: 'exact' };
+      }
+      if (archivePart(filename).archive) {
+        // Archive labels often omit a year or V2 from the original name. Only use a complete release and
+        // film title, with one catalog row, and keep stronger filename/checksum matches above this fallback.
+        const stem = transported.replace(/(?: (?:19|20)\d{2})?(?: v\d+)?$/u, '').trim();
+        const candidates = byFilmRelease.get(foldedKey(stem));
+        if (candidates) {
+          const entry = singleEntry(candidates);
+          if (!entry) return { reason: 'ambiguous' };
+          const year = / (?:19|20)\d{2}(?= |$)/u.exec(transported)?.[0];
+          if (!year || transportKey(entry.name).includes(year)) return { ...entry, reason: 'exact' };
+        }
       }
       const truncated = truncatedEntries(filename);
       if (truncated?.length === 1) return { ...truncated[0], reason: 'exact', truncated: true };

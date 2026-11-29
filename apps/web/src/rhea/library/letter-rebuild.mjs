@@ -5,7 +5,7 @@ const key = title => titleKey(title, { foldDiacritics: false });
 // A cover written "K-ON!!" belongs to the files of "K-On!": letters and digits decide.
 const compact = title => titleKey(title).replace(/[^\p{L}\p{N}]+/gu, '');
 const joinedTitle = title => compact(titleKey(title).replace(/(\p{L})[\s-]+\1/giu, '$1'));
-const titles = group => [group.title, group.referenceTitle, ...(!group.edition ? [group.referenceSeries] : [])];
+const titles = group => [group.title, group.referenceTitle, ...(!group.edition ? [group.referenceSeries] : []), ...(group.coverTitles ?? [])];
 const datedTitle = /\s*\(((?:19|20)\d{2})\)$/u;
 function sameWork(group, title) {
   const aliases = titles(group).filter(Boolean);
@@ -41,8 +41,11 @@ export function intakeLetterBatches(groups) {
 
 const season = group => group.season ?? 1;
 // Alphabetical by title, then by season: a later season of a work already in the letter goes right after it.
-const compareWork = (a, b) => compareTitleOrder(a.title, b.title) || season(a) - season(b);
-const releaseHeading = /^([^\r\n\[\]]{1,80}?)\s*\[\s*\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|bytes)\s*\]$/iu;
+const workTitle = group => group.referenceSeries ?? group.title;
+const compareWork = (a, b) => compareTitleOrder(workTitle(a), workTitle(b)) ||
+  Number(Boolean(a.edition)) - Number(Boolean(b.edition)) || season(a) - season(b) || compareTitleOrder(a.title, b.title);
+const releaseHeading = /^(?:Fansub\s*:\s*)?(.{1,95}?)\s*\[\s*\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|bytes)\s*\]$/iu;
+const releaseLabelKey = value => compact(titleKey(value).replace(/fan[ ._-]*subs?/gu, ' ').replace(/\b(?:e|and)\b/gu, ' '));
 
 function findCoverWork(groups, section, end) {
   const eligible = groups.filter(group => !group.header && sameWork(group, section.title));
@@ -52,7 +55,11 @@ function findCoverWork(groups, section, end) {
   const candidates = regular.length && eligible.some(group => group.edition && !group.film) ?
     regular : literal.length ? literal : eligible;
   if (candidates.length === 1 && (section.trusted || literal.length === 1)) return candidates[0];
-  return candidates.find(group => group.posts[0]?.id >= section.id && group.posts[0].id < end);
+  const nearby = candidates.find(group => group.posts[0]?.id >= section.id && group.posts[0].id < end);
+  if (nearby) return nearby;
+  if (candidates.length > 1 && candidates.every(group => group.film && group.release && group.title === candidates[0].title)) {
+    return candidates.toSorted((a, b) => startId(a) - startId(b))[0];
+  }
 }
 
 function matchesDeclaredSize(bytes, size) {
@@ -100,8 +107,9 @@ function anchorLabels(groups, remaining, sections) {
   const anchored = new Set();
   for (const post of remaining.filter(isLabel)) {
     const label = releaseHeading.exec(post.caption.trim())?.[1];
-    const releases = label ? groups.filter(group => group.origin === 'current' &&
-      group.release && compact(group.release) === compact(label)) : [];
+    const labelKey = label && releaseLabelKey(label);
+    const releases = labelKey ? groups.filter(group => group.origin === 'current' &&
+      group.release && releaseLabelKey(group.release) === labelKey) : [];
     const context = sections.findLast(section => section.id < post.id);
     const scoped = context ? releases.filter(group => sameWork(group, context.title)) : [];
     const release = scoped.length === 1 ? scoped[0] : releases.length === 1 ? releases[0] : undefined;
@@ -152,26 +160,34 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     const group = findCoverWork(groupsNeedingCovers, section, intakeSections[index + 1]?.id ?? Infinity);
     if (group) group.header = { ...section, origin: 'intake' };
   }
-  const groups = [...current, ...incoming].sort((a, b) =>
+  const allGroups = [...current, ...incoming].sort((a, b) =>
     Number(letterFor(a.title) !== letter) - Number(letterFor(b.title) !== letter) ||
-    compareWork(a, b) || startId(a) - startId(b));
-  for (const group of groups) {
+    compareWork(a, b) || Number(Boolean(b.header)) - Number(Boolean(a.header)) || startId(a) - startId(b));
+  for (const group of allGroups) {
     // Keep documents without a reliable episode number in their original block order.
     // Pieces of one compressed film follow their part numbers.
     const parts = group.posts.length > 1 && group.posts.every(post => post.episode === undefined && Number.isFinite(post.part));
     group.posts = parts ? [...group.posts].sort((a, b) => a.part - b.part || a.id - b.id) :
       group.missingEpisode || group.duplicate ? [...group.posts].sort((a, b) => a.id - b.id) : sortAnimeEpisodes(group.posts);
   }
-  const placed = new Set(groups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]));
+  const placed = new Set(allGroups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]));
   const remaining = currentPosts.filter(post => !placed.has(post.id)).sort((a, b) => a.id - b.id);
-  const anchored = anchorLabels(groups, remaining, existing.sections);
-  const grouped = groups.flatMap(group => [...(group.header ? [group.header.id] : []),
-    ...(group.lead ?? []), ...group.posts.map(post => post.id), ...(group.trail ?? [])]);
+  const anchored = anchorLabels(allGroups, remaining, existing.sections);
+  const block = group => [...(group.header ? [group.header.id] : []),
+    ...(group.lead ?? []), ...group.posts.map(post => post.id), ...(group.trail ?? [])];
+  const isForeign = group => {
+    const initial = letterFor(workTitle(group));
+    return group.origin === 'current' && initial !== letter && initial !== '#' && (group.referenceSeries || group.header?.trusted);
+  };
+  const excluded = allGroups.filter(isForeign);
+  const groups = allGroups.filter(group => !isForeign(group));
+  const blocks = groups.map(block).filter(ids => ids.length);
   const loose = remaining.filter(post => !anchored.has(post.id));
-  const order = [...grouped, ...loose.map(post => post.id)];
+  const order = [...blocks.flat(), ...loose.map(post => post.id)];
   const ids = groups.flatMap(group => [...(group.header?.origin === 'intake' ? [group.header.id] : []),
     ...(group.origin === 'intake' ? group.posts.map(post => post.id) : [])]);
-  return { groups, order, ids, checks: {
+  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds: excluded.flatMap(block),
+    excluded: excluded.map(group => ({ title: group.title, letter: letterFor(workTitle(group)) })), checks: {
     incomplete: !complete,
     outOfLetter: groups.filter(group => letterFor(group.title) !== letter).length,
     unclassified: loose.length,

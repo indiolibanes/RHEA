@@ -193,3 +193,35 @@ test('copies a matched Tsuki ga Kirei cover from Requests ahead of the files, in
   const missing = planLetterRebuild({ letter: 'T', currentPosts, intakeWorks: [], complete: true });
   assert.equal(missing.groups[0].header, undefined);
 });
+
+test('Kokoro Connect keeps its four specials under their own cover', () => {
+  const currentPosts = [
+    { id: 20, kind: 'cover', heading: 'Kokoro Connect' },
+    { id: 21, kind: 'document', filename: '[Team] Kokoro Connect - 13.mkv', albumId: '77' },
+    { id: 22, kind: 'document', filename: '[Team] Kokoro Connect - 14.mkv', albumId: '77' },
+    { id: 23, kind: 'document', filename: '[Team] Kokoro Connect - 15.mkv', albumId: '77' },
+    { id: 24, kind: 'document', filename: '[Team] Kokoro Connect Michi Random - 03.mkv' },
+    { id: 25, kind: 'document', filename: '[Team] Kokoro Connect Michi Random - 04.mkv' },
+    { id: 26, kind: 'cover', heading: 'Kokoro Connect: Michi Random' },
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts, intakeWorks: [], complete: true });
+  assert.deepEqual(plan.groups.map(group => group.title), ['Kokoro Connect', 'Kokoro Connect: Michi Random']);
+  assert.deepEqual(plan.groups[1].posts.map(post => post.episode), [1, 2, 3, 4]);
+  assert.deepEqual(plan.order, [20, 21, 26, 22, 23, 24, 25]);
+  assert.deepEqual(plan.blockIds, [20, 26]);
+});
+
+test('an established N film stays in the origin when reconstructing K, with its cover', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const reference = filenameReference('## Movies\n### Standalone\n- `[Studio] Nausicaä of the Valley of the Wind (1984) [BD] [F1C41D20]`');
+  const currentPosts = [
+    { id: 20, kind: 'cover', heading: 'Nausicaä of the Valley of the Wind (1984)' },
+    { id: 21, kind: 'document', filename: 'Studio_Nausicaa_of_the_Valley_of_the_Wind.part1.rar' },
+    { id: 22, kind: 'document', filename: 'Studio_Nausicaa_of_the_Valley_of_the_Wind.part2.rar' },
+    { id: 30, kind: 'document', filename: '[Team] Kokoro Connect - 01.mkv' },
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts, intakeWorks: [], reference, complete: true });
+  assert.deepEqual(plan.order, [30]);
+  assert.deepEqual(plan.excludeIds, [20, 21, 22]);
+  assert.deepEqual(plan.excluded, [{ title: 'Nausicaä of the Valley of the Wind', letter: 'N' }]);
+});

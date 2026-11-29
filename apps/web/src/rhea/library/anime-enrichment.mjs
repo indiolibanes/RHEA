@@ -14,6 +14,10 @@ const seasonValue = value => Number.isInteger(value) ? 'T' + String(value).padSt
 const episodeValue = value => Number.isFinite(value) ? 'E' + String(value).padStart(2, '0') : '';
 const slotKey = ({ season, episode, part }) => [season, episode, part ?? 0].join('/');
 const videoExtension = /\.(?:mkv|mp4|avi|webm)$/iu;
+const kokoroConnect = 'Kokoro Connect';
+const michiRandom = 'Kokoro Connect: Michi Random';
+const kokoroSpecial = /^(?:kokoro[ ._-]*connect[ :._-]*(?:michi[ ._-]*random|ova|specials?|especiais)|michi[ ._-]*random)$/iu;
+const kokoroDiscEpisode = /(?:^|[^\p{L}\p{N}])kokoro[ ._-]*connect(?:[ :._-]+(michi[ ._-]*random|ova|specials?|especiais))?[ ._-]+(?:ep?)?(\d{1,2})(?=$|[^\p{L}\p{N}]|v\d)/iu;
 
 export const sortAnimeEpisodes = posts => [...posts].sort(order);
 
@@ -152,15 +156,29 @@ export function groupTopicDocuments(posts, reference) {
     const detected = numbered?.title || (metadata.episode !== undefined && titleFromFilename(label)) ||
       (metadata.episode === undefined && !section && yearTitle(label));
     const explicit = exact && matchedTitle(exact, detected, label);
-    const title = (explicit || captionTitle || detected || section?.title || '').trim();
+    const disc = !exact?.film && kokoroDiscEpisode.exec(label);
+    const discEpisode = disc ? Number(disc[2]) : undefined;
+    const knownTitle = (explicit || (disc && !disc[1] && kokoroConnect) || captionTitle || detected || section?.title || '').trim();
+    // This disc release can continue the TV numbering (14–17) or number Michi Random separately (01–04).
+    const episode = discEpisode ?? metadata.episode;
+    if (metadata.episode === undefined && episode > 0) metadata.episode = episode;
+    const numberedSpecial = [14, 15, 16, 17].includes(episode);
+    const michi = !exact?.film && (disc?.[1] || kokoroSpecial.test(knownTitle) ||
+      (numberedSpecial && titleKey(exact?.series ?? knownTitle) === 'kokoro connect'));
+    if (michi) {
+      delete metadata.season;
+      if (episode !== undefined) metadata.episode = numberedSpecial ? episode - 13 : episode;
+    }
+    const title = michi ? michiRandom : knownTitle;
     if (metadata.episode === undefined && section && titleKey(title) === titleKey(section.title)) {
       const number = episodeOnly.exec(parsedName.normalize('NFKC'))?.[1];
       if (number !== undefined) metadata.episode = Number(number);
     }
-    const edition = exact?.edition;
+    const edition = michi ? 'OVA' : exact?.edition;
+    const series = michi ? kokoroConnect : exact?.series;
     // Every file of one Markdown edition (an "OVA 2" section, a "Movie") is one work, whatever its filename says.
     // Files the Markdown places under one work stay one work whatever their filenames say.
-    const groupKey = title && JSON.stringify([titleKey(exact ? exact.series : title, { foldDiacritics: false }),
+    const groupKey = title && JSON.stringify([titleKey(series ?? title, { foldDiacritics: false }),
       metadata.season ?? null, ...(edition ? [edition] : [])]);
     if (post.albumId) {
       if (!albumGroups.has(post.albumId)) albumGroups.set(post.albumId, new Set());
@@ -168,7 +186,9 @@ export function groupTopicDocuments(posts, reference) {
     }
     if (!groupKey) { unassigned++; continue; }
     if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
-      referenceSeries: exact?.series, ...(exact?.title && { referenceTitle: exact.title }), ...(exact?.film && { film: true }), posts: [] });
+      referenceSeries: series, ...((michi || exact?.title) && { referenceTitle: michi ? michiRandom : exact.title }),
+      ...(michi && { coverTitles: ['Michi Random', 'Kokoro Connect OVA', 'Kokoro Connect Especiais', 'Kokoro Connect Specials'] }),
+      ...(exact?.film && { film: true }), posts: [] });
     const group = groups.get(groupKey);
     // Why a file has no Markdown name, so the plan can say it instead of leaving the file as Telegram shows it.
     const referenceReason = reference && !exact && match ? (match.truncated ? 'truncated' : match.reason) : undefined;
