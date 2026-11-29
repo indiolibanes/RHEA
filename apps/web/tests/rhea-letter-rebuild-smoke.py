@@ -472,6 +472,8 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('max', '28')
     expect(panel.locator('#enrich-activity-read')).to_have_attribute('value', '12')
     expect(panel.locator('#enrich-activity-write')).to_have_attribute('value', '28')
+    assert panel.locator('.library-activity-read').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#4fc3ff'
+    assert panel.locator('.library-activity-write').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#e4efff'
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 0 de 243 verificadas')
     no_overflow(page, label + ' activity')

@@ -158,21 +158,11 @@ footer { border-top: var(--rule); padding: .65rem clamp(1.1rem, 4vw, 4rem); colo
   .file-row { grid-template-columns: minmax(0, 1fr) auto; gap: .34rem .5rem; }
 }
 
-:is(.side-nav, .section-nav) a:is([href='/rhea/library'], [href='#telegram'])[aria-current] {
-  --selected-tab: rgb(14 77 145 / 89%);
-  --selected-tab-line: #d4edff;
-}
-
-:is(.side-nav, .section-nav) a[href='/rhea/mega'][aria-current] {
-  --selected-tab: rgb(154 24 50 / 89%);
-  --selected-tab-line: #ffe0e5;
-}
-
-:is(.side-nav, .section-nav) a:is([href='/rhea/library'], [href='#telegram'], [href='/rhea/mega'])[aria-current] {
+:root[data-rhea-page='telegram'] :is(.side-nav, .section-nav) a[aria-current='page'] {
   padding-inline: .55rem;
-  border-color: var(--selected-tab-line);
+  border-color: #d4edff;
   border-radius: var(--radius-action);
-  background: var(--selected-tab);
+  background: var(--telegram-fill);
   color: #fff;
   font-weight: 700;
 }
