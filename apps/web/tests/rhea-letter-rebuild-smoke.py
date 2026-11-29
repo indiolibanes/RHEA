@@ -313,7 +313,7 @@ def advance_until(page, condition, limit=240):
 
 def import_done(page):
     button = page.locator('#enrich-write-authorize')
-    advance_until(page, button.is_enabled)
+    advance_until(page, lambda: button.is_visible() and button.is_enabled())
     expect(button).to_be_enabled()
 
 
@@ -391,8 +391,6 @@ def scenario_letter_k(playwright, viewport, mobile, label):
     report['letter_k_reads'] = letter_reads
 
     expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
-    approve = page.get_by_role('button', name='Autorizar escrita')
-    expect(approve).to_be_visible()
     import_done(page)
     expect(page.locator('#enrich-publish-status')).to_contain_text('272 publicações por destino')
     expect(page.locator('#enrich-publish-dialog')).to_be_hidden()
@@ -410,7 +408,6 @@ def scenario_execute(playwright):
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
     approve = page.get_by_role('button', name='Autorizar escrita')
-    expect(approve).to_be_visible()
     assert copies() == [], calls
     import_done(page)
     approve.click()
@@ -557,7 +554,7 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel).to_have_attribute('data-phase', 'idle')
     expect(panel.locator('#enrich-activity-io')).to_be_hidden()
     expect(panel.locator('#enrich-activity-feedback')).to_contain_text('Você já pode iniciar outra reconstrução')
-    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
+    import_done(page)
     assert len(telegram(operation='rebuildcancel')) == 1 and not copies(), calls
     assert not errors, errors
     browser.close()
@@ -633,7 +630,7 @@ def scenario_backup_closed(playwright):
     assert copies() == [] and not telegram(operation='rebuildpreview'), calls
     state['backup_closed'] = False
     page.get_by_role('button', name='Organizar letra K').click()
-    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
+    import_done(page)
     assert copies() == [], calls
     no_overflow(page, 'backup')
     assert not errors, errors
@@ -668,12 +665,8 @@ def scenario_markdown_and_metadata(playwright):
         page.clock.pause_at((now + 1_000) / 1000)
         page.get_by_role('button', name='Organizar letra K').click()
         approve = page.get_by_role('button', name='Autorizar escrita')
-        expect(approve).to_be_visible()
         metadata = page.locator('#enrich-rebuild-metadata')
-        for _ in range(120):
-            page.clock.run_for(500)
-            if 'obras com ficha' in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
-                break
+        advance_until(page, lambda: metadata.inner_text() == 'MyAnimeList: 29/29 obras com ficha.')
         # Complete entries with a known fansub: InfoAnime is not asked at all.
         expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha.')
         assert infoanime.count('search') == 0, infoanime
@@ -804,7 +797,7 @@ def scenario_preflight_unavailable(playwright):
     page.get_by_role('button', name='Organizar letra K').click()
     hint = page.locator('#enrich-write-hint')
     redo = page.get_by_role('button', name='Refazer escrita')
-    advance_until(page, redo.is_enabled)
+    advance_until(page, lambda: hint.is_visible() and 'Sua sessão precisa ser renovada' in hint.inner_text())
     expect(hint).to_contain_text('Sua sessão precisa ser renovada')
     expect(redo).to_be_enabled()
     page.clock.run_for(5_000)
