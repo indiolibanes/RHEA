@@ -28,6 +28,13 @@ test('exposes the backup configuration and scan budget issues without leaking de
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'other' }), { side: 'source', code: 'history_limit' });
 });
 
+test('keeps the caption issue and post number without exposing the original caption', () => {
+  for (const detail of ['text_length', 'text_bounds', 'text_mention', 'text_entity']) {
+    const issue = { side: 'source', code: 'unsupported_post', postId: 1772, detail };
+    assert.deepEqual(mirrorIssue({ ...issue, caption: 'Private fixture' }), issue);
+  }
+});
+
 test('accepts a bounded full order and rejects duplicates, missing intake IDs and mixed insertion modes', () => {
   const order = Array.from({ length: rebuildLimit }, (_, i) => 2_147_483_647 - i);
   const body = { ...plan, ids: [...order], order, backupTopicId: 18,
