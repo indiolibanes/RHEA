@@ -57,7 +57,7 @@ export async function editCatalogCaptions(chat, peer, input, invoke) {
       if (message.message === caption) row.outcome = 'current';
       continue;
     }
-    if (message.message !== post.caption) continue;
+    if ((message.message ?? '') !== post.caption) continue;
     if (caption.length > 1024 || message.noforwards || message.ttlPeriod || message.media?.ttlSeconds ||
         message.fwdFrom || message.viaBotId || message.replyMarkup) {
       row.outcome = 'ineligible';

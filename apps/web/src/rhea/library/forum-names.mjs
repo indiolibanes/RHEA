@@ -21,6 +21,8 @@ const keyFor = value => archivePart(value.normalize('NFC')).base.replace(extensi
 const tags = value => [...new Set([...value.matchAll(/\[([a-f0-9]{8})\]|\(([a-f0-9]{8})\)/giu)]
   .map(match => (match[1] ?? match[2]).toUpperCase()))];
 const tokenCrc = /(?:^|[^\p{L}\p{N}])([a-f0-9]{8})(?=$|[^\p{L}\p{N}])/giu;
+const episodeToken = /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?(?= |$)/giu;
+const endsInEpisode = /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu;
 const technicalTag = /[\[(](?:\d{3,4}(?:p|x\d{3,4})|bd(?:rip)?|blu-?ray|web(?:-?dl|rip)?|dvd(?:rip)?|h\.?26[45]|x26[45]|hevc|avc|hi10p|flac|aac|opus|softsub|[a-f0-9]{8})(?=[^\p{L}\p{N}]|$)/iu;
 function releaseHead(name) {
   const start = /^\[[^\[\]]+\]/u.exec(name)?.[0].length ?? 0;
@@ -75,6 +77,7 @@ const compactKey = value => transportKey(value.replace(/['’`´]/gu, '')).repla
 // Some clients also drop accents ("FênixFansub" → "FenixFansub", "Pâncreas" → "Pancreas"): the last fallback compares
 // the compact key without combining marks.
 const foldedKey = value => compactKey(value).normalize('NFD').replace(/\p{M}+/gu, '');
+const withoutSpaces = value => value.replace(/ /gu, '');
 // A name cut short by the client ("…Osananajimi_Datta_Ken_-_0") keeps its beginning: it is read as the start of one
 // reference name only when a good part of the name is there and a real piece is missing, so "… 01" never becomes "… 01v2".
 const truncationMinimum = 40;
@@ -153,6 +156,7 @@ export function filenameReference(markdown) {
   const byCompact = new Map();
   const byFolded = new Map();
   const byHead = new Map();
+  const byEpisodeHead = new Map();
   const episodeTemplates = [];
   const prefixes = new Set();
   let parent = '';
@@ -236,7 +240,7 @@ export function filenameReference(markdown) {
     if (series && [...key.matchAll(episodePlaceholder)].length === 1) {
       const [start, end] = key.split(episodePlaceholder);
       if (transportKey(start) && transportKey(end)) {
-        episodeTemplates.push({ entry, start: transportKey(start) + ' ', end: ' ' + transportKey(end) });
+        episodeTemplates.push({ entry, start: transportKey(start) + ' ', end: compactKey(end) });
       }
     }
     const identity = JSON.stringify([name, series, section]);
@@ -262,6 +266,11 @@ export function filenameReference(markdown) {
       if (series || film) {
         if (!byHead.has(head)) byHead.set(head, new Map());
         byHead.get(head).set(identity, entry);
+        if (series && !film && endsInEpisode.test(head)) {
+          const compactHead = withoutSpaces(head);
+          if (!byEpisodeHead.has(compactHead)) byEpisodeHead.set(compactHead, new Map());
+          byEpisodeHead.get(compactHead).set(identity, entry);
+        }
       }
     }
     for (const tag of tags(name)) {
@@ -299,15 +308,34 @@ export function filenameReference(markdown) {
       }
       const templates = new Map();
       for (const { entry, start, end } of episodeTemplates) {
-        if (!transported.startsWith(start) || !transported.endsWith(end)) continue;
-        const number = transported.slice(start.length, -end.length);
-        if (!/^\d{1,3}$/u.test(number) || Number(number) < 1) continue;
+        if (!transported.startsWith(start)) continue;
+        const parsed = /^(\d{1,3})(?: (.+))?$/u.exec(transported.slice(start.length));
+        if (!parsed || Number(parsed[1]) < 1) continue;
+        const [, number, tail = ''] = parsed;
+        const technical = withoutSpaces(tail);
+        const hasChecksum = technical.startsWith(end) && /^[a-f0-9]{8}$/u.test(technical.slice(end.length));
+        if (technical && !hasChecksum && (technical.length < 3 || !end.startsWith(technical))) continue;
         const name = entry.name.replace(episodePlaceholder, '[' + number.padStart(2, '0') + ']');
         templates.set(JSON.stringify([entry.series, entry.section, name]), { ...entry, name, episode: Number(number) });
       }
       if (templates.size) {
         const entry = singleEntry(templates);
         return entry ? { ...entry, reason: 'exact' } : { reason: 'ambiguous' };
+      }
+      // Preserve the complete fansub, title and episode boundary. A missing or clipped technical suffix can be
+      // recovered when it agrees with one reference row. A visible conflicting codec, episode or CRC is evidence too.
+      for (const match of transported.matchAll(episodeToken)) {
+        const boundary = match.index + match[0].length;
+        const head = withoutSpaces(transported.slice(0, boundary));
+        if (head.length < 35) continue;
+        const candidates = byEpisodeHead.get(head);
+        if (!candidates) continue;
+        const tail = withoutSpaces(transported.slice(boundary));
+        const compatible = [...candidates].filter(([, entry]) => !tail ||
+          (tail.length >= 3 && compactKey(entry.name).startsWith(head + tail)) ||
+          tags(entry.name).includes(tail.toUpperCase()));
+        if (compatible.length === 1) return { ...compatible[0][1], reason: 'exact' };
+        if (compatible.length > 1) return { reason: 'ambiguous' };
       }
       const shortened = shortenedMatch(transported, [...byTransport.keys()]);
       if (shortened === null) return { reason: 'ambiguous' };
@@ -320,7 +348,7 @@ export function filenameReference(markdown) {
         const entry = singleEntry(byTag.get(markers[0]));
         if (!entry) return { reason: 'ambiguous' };
         const head = releaseHead(entry.name);
-        const confirmed = entry.series && (entry.film || /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(head)) &&
+        const confirmed = entry.series && (entry.film || endsInEpisode.test(head)) &&
           transported.startsWith(head + ' ');
         return { ...entry, reason: confirmed ? 'exact' : 'tag' };
       }
@@ -330,7 +358,7 @@ export function filenameReference(markdown) {
       if (archive) {
         const entry = singleEntry(archive);
         if (!entry) return { reason: 'ambiguous' };
-        if (entry.film || /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(transported)) return { ...entry, reason: 'exact' };
+        if (entry.film || endsInEpisode.test(transported)) return { ...entry, reason: 'exact' };
       }
       const truncated = truncatedEntries(filename);
       if (truncated?.length === 1) return { ...truncated[0], reason: 'exact', truncated: true };

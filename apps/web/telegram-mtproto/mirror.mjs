@@ -71,7 +71,7 @@ export async function archiveCancelledRebuild(config, job) {
 
 
 export function rebuildMirror(config, input, selection) {
-  const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order } = input;
+  const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order, coverIds } = input;
   return {
     source: { ...config.forum, topicId: currentTopicId },
     intake: { ...config.forum, topicId: sourceTopicId },
@@ -79,7 +79,7 @@ export function rebuildMirror(config, input, selection) {
       local: { ...config.forum, topicId: replacementTopicId },
       destination: { ...config.backupForum, topicId: backupTopicId },
     }),
-    rebuild: { letter, ids, beforeId, insertions, order, selection },
+    rebuild: { letter, ids, beforeId, insertions, order, coverIds, selection },
   };
 }
 
@@ -89,7 +89,8 @@ function planScope(config, { source, destination, local, rebuild, intake, organi
   const ordered = organization ?? rebuild;
   return digest([config.actor, config.ownerId, source.channelId, source.topicId, targetScope(destination), ...(local ? [local.topicId] : []),
     ...(ordered ? [ordered.letter, ordered.ids] : []), ...(rebuild ? [intake.topicId, rebuild.beforeId] : []),
-    ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : [])]);
+    ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : []),
+    ...(rebuild?.coverIds ? [rebuild.coverIds] : [])]);
 }
 
 async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, recoverTail = false }) {

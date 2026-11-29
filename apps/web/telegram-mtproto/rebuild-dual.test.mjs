@@ -81,7 +81,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const updates = [];
       for (const item of items) {
         if (fault.holdSend) await fault.holdSend;
-        const original = everything.find(post => post.media.document.id.toString() === (item.media.id.id).toString());
+        const original = everything.find(post => (post.media.document ?? post.media.photo).id.toString() === item.media.id.id.toString());
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
         store[topic].push({ ...original, id, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
@@ -236,6 +236,27 @@ test('an album at a unit boundary stays whole in both destinations', async t => 
   assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
   const bad = await w.call('preview', { ...w.plan, beforeId: 1101 });
   assert.deepEqual(bad.issue, { side: 'source', code: 'insertion_splits_album', postId: 1101 });
+});
+
+test('copies an intake cover before an existing file and rejects a reply that would invert that order', async t => {
+  const w = await world(t, { current: 1, selected: 1, requests: 1 });
+  const coverId = 2001;
+  w.store[1].push({ ...doc(coverId, 'unused', 1), message: 'Kestrel [1 GB]',
+    media: { className: 'MessageMediaPhoto', photo: { className: 'Photo', id: 42n, accessHash: 34n, fileReference: Buffer.from([1]) } } });
+  const plan = { ...w.plan, ids: [coverId], order: [coverId, 1000], coverIds: [coverId] };
+  const post = await w.call('preview', plan);
+  assert.equal(post.state, 'mirror_preview', JSON.stringify(post.issue));
+  assert.equal((await w.call('approve', { ...plan, approval: post.mirror.approval, confirm: true })).state, 'mirror_progress');
+  let completed;
+  for (let attempt = 0; attempt < 8 && completed?.state !== 'mirror_done'; attempt++) completed = await w.call('next', plan);
+  assert.equal(completed.state, 'mirror_done', JSON.stringify(completed.issue));
+  assert.deepEqual(w.sends, { 9: [coverId, 1000], 18: [coverId, 1000] });
+
+  const blocked = await world(t, { current: 2, selected: 1, requests: 1 });
+  Object.assign(blocked.store[8][1], { replyTo: { replyToTopId: 8, replyToMsgId: 1000 } });
+  const result = await blocked.call('preview', { ...blocked.plan, ids: [], order: [1001, 1000], coverIds: [1001] });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001 });
+  assert.deepEqual(blocked.sends, { 9: [], 18: [] });
 });
 
 

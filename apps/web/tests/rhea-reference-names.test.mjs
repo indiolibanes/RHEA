@@ -67,4 +67,16 @@ test('an explicit episode placeholder restores the name only when all surroundin
   assert.equal(groups[0].posts[0].episode, 7);
   assert.equal(groups[0].posts[0].referenceName, '[Group] Winter Edition [07] [WEBRip 1080p x264].mkv');
   assert.equal(lookup.match(filename.replace('1080p', '720p')).reason, 'unmatched');
+  assert.match(lookup.match(filename.replace('x264_', 'x264ABC12345_')).name, /\[07\]/u);
+  assert.match(lookup.match(filename.replace('1080p_x264_', '1080p_')).name, /\[07\]/u);
+});
+
+test('a complete long title and episode match with clipped technical tags, but conflicts remain unresolved', () => {
+  const title = 'Tenkou-saki no Seiso Karen na Bishoujo ga, Mukashi Danshi to Omotte Issho ni Asonda Osananajimi Datta Ken';
+  const first = '[CFSB] ' + title + ' - 01 [1080p][WEB-DL][AVC][AAC][EA0B5943]';
+  const reference = filenameReference('## Animes\n### ' + title + '\n- `' + first + '`');
+  const prefix = 'CFSB_' + title.replace('Tenkou-saki', 'Tenkousaki').replace(/[ ,]+/g, '_') + '_01';
+  assert.deepEqual([reference.match(prefix + '_1080pWEB-D.mkv').reason, reference.match(prefix + '.mkv').name], ['exact', first]);
+  assert.equal(reference.match(prefix + '_720p.mkv').reason, 'unmatched');
+  assert.equal(reference.match(prefix.replace(/01$/, '02') + '_1080p.mkv').reason, 'unmatched');
 });
