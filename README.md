@@ -6,43 +6,76 @@
   <a href="https://indiolibanes.dev/rhea/">Project page</a> ·
   <a href="docs/google-drive-oauth.md">Drive setup</a> ·
   <a href="docs/mcp-gateway.md">MCP gateway</a> ·
-  <a href="docs/library/07-mtproto-sandbox.md">Telegram</a> ·
+  <a href="docs/library/13-topic-mirror-pilot.md">Telegram Library</a> ·
+  <a href="apps/web/MIRROR.md">UI mirroring</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
 
 # RHEA
 
-**A self-hosted workspace for digital libraries, Google Drive and AI assistants.**
+**A self-hosted workspace for digital libraries, cloud storage and AI assistants.**
 
-RHEA connects an Access-protected web workspace to a dedicated folder in your Google Drive and exposes selected capabilities to MCP-compatible assistants through revocable OAuth grants. It also includes an isolated Telegram Library prototype for cataloging and planning the order of posts in a private channel.
+RHEA brings Google Drive, MEGA and Telegram into one Access-protected workspace. It combines file organization, a metadata-aware anime library, controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for authorized assistants.
 
-RHEA is software you deploy in your own infrastructure—not a hosted service that takes custody of your files. You supply the Google OAuth application, Cloudflare resources and, if you choose to test Telegram, a separate MTProto runtime.
+RHEA is software you deploy in your own infrastructure—not a hosted service that takes custody of your files. The web workspace, remote MCP Worker and isolated Telegram reader have distinct trust boundaries. This repository is the canonical source of the interface; other hosts consume verified mirrors.
 
-> **Project status: active development.** Drive and MCP integrations are implemented in the repository. Telegram history access and the limited copy pilot require an explicitly configured, isolated test environment. Do not treat them as production-ready bulk channel management.
+> **Status: active development.** Drive, MEGA browsing, the MCP gateway, metadata providers and Telegram reconstruction are implemented in the codebase. Telegram publication remains a bounded, opt-in pilot that requires an authorized account, protected infrastructure and explicit approval. Repository implementation does not establish live deployment health or production readiness.
 
 ## Capabilities at a glance
 
-| Area | Available in this repository | Important boundary |
+| Area | Implemented capabilities | Boundary |
 | --- | --- | --- |
-| **Google Drive workspace** | Browse, search, preview, download, upload and organize files in the app's dedicated Drive tree. | Only files authorized under the app folder; requires your own Google OAuth and Cloudflare deployment. |
-| **MEGA workspace** | Open a shared folder link, browse subfolders and search within the current folder. Files open in the official MEGA client. | Read-only in RHEA. The link and decrypted names are held in the browser while the page is open. |
-| **Remote MCP gateway** | OAuth discovery, Streamable HTTP tools, per-assistant read/propose/organize permissions and revocation. | Assistants receive scoped tool access, not Google credentials. Write tools depend on the approved grant and the client's configured capabilities. |
-| **Telegram Library** | A–Z series catalog, episode grouping, duplicate indicators, local corrections and reordering previews, using demo fixtures or an authorized MTProto snapshot. | Live history is restricted to a configured private test channel; current reads are capped at 500 posts and may be partial. Catalog corrections are session-local. |
-| **Telegram staging copy pilot** | Preview and explicitly approve a copy of exactly three eligible test posts to a separate empty private channel; verify the resulting messages. | Requires additional staging configuration. No automatic production reflow, in-place cleanup or source deletion. |
-| **Bot API connection check** | Independently verify a minimally privileged test bot and channel. | This diagnostic does **not** enumerate channel history. |
-| **Android prototype** | Local file intake and browsing with sample content and an optional hosted-workspace link. | Prototype, not a production Android Telegram client. |
-| **Local MCP server** | Read allowlisted project documentation over stdio. | Separate from the remote Drive and Telegram integrations. |
+| **Google Drive** | Browse, search, preview, download, upload and organize files. | Restricted to the authorized app tree; requires Google OAuth and Cloudflare. |
+| **MEGA** | Browse and search a shared folder, navigate subfolders and open files in the official client. | Read-only; share link and decrypted names are handled in the browser. |
+| **Telegram Library** | Private forum inventory, A–Z catalog, episode grouping, duplicates, local corrections and Markdown reference imports. | Authorized reader only; incomplete inventories must be identified and resolved before publication. |
+| **Anime metadata** | MyAnimeList (default), AniList, conditional InfoAnime cross-checks, per-work and batch lookup, manual review. | Public metadata only; provider availability and matches are not guaranteed. |
+| **Telegram reconstruction** | Alphabetical plans from Requests, preview, metadata/caption preparation, explicit approval, ordered copying to a replacement topic and optionally a backup topic, verification and recovery. | Bounded pilot; empty destinations, supported publications and valid receipts required. Originals remain intact. |
+| **Execution monitoring** | Per-destination verified progress, active stage, estimated remaining time when available, read/write request counts, wait countdown and cancellation controls. | Counts are operations, not media throughput; cancellation does not undo published messages. |
+| **Remote MCP gateway** | Streamable HTTP, OAuth discovery, revocable read/propose/organize grants and scoped Drive tools. | No Telegram sessions or Google credentials exposed to assistants. |
+| **Local MCP server** | Allowlisted project documentation over stdio. | Separate from remote integrations. |
+| **Android prototype** | Local file intake and browsing with sample content and an optional hosted-workspace link. | Experimental; not a production Android Telegram client. |
 
-### What RHEA does not currently do
+## Telegram Library
 
-- It does **not** automatically reorder an entire Telegram channel or rewrite its existing message chronology.
-- It does **not** rename Telegram's underlying media files, bypass forwarding restrictions or make protected content copyable.
-- It does **not** automatically delete, replace or clean up original Telegram posts.
-- It does **not** expose Telegram sessions, login codes, private inventory or account credentials to AI assistants.
+Telegram's virtual catalog and physical publication remain deliberately separate. Catalog edits do not rename the underlying media or change the original message chronology. Reconstruction creates new Telegram messages in explicitly approved destinations.
 
-For Telegram, **virtual organization** (catalog and proposed order) and **physical publication** (new posts and message IDs) are deliberately separate operations.
+### Workflow
 
-The opt-in [forum mirror pilot](docs/library/13-topic-mirror-pilot.md) adds a protected copy-and-verify flow for one disposable topic in two private supergroups, plus a public AniList title lookup in the Library. A live disposable-forum acceptance test is required before any larger rollout.
+The Library is organized into four progressive stages (Portuguese interface labels):
+
+1. **Histórico** — connect the isolated reader, verify history and check MyAnimeList availability.
+2. **Tópicos** — read the authorized forum topics, select Requests or another supported source, and load the current Markdown naming reference.
+3. **Letra** — review detected works and seasons, choose the alphabetical letter, inspect insertion/order and build the preview. Review ambiguous filenames, releases, duplicates and incomplete history.
+4. **Escrita** — review the destinations, import metadata and prepare captions, then explicitly authorize the write. Use **Refazer escrita** to retry preparation when necessary. A failed or empty MAL import must not silently become a plain copy.
+
+For a two-destination reconstruction, the typical topology is:
+
+| Role | Example |
+| --- | --- |
+| Incoming publications | Requests |
+| Existing alphabetical source | Letter K |
+| Organized destination (same forum) | Letter K [NEW] |
+| Backup destination (separate private forum) | Letter K |
+
+Both selected destinations must be empty at the relevant preflight and approval checks. The reader preserves the existing supported publications and inserts the selected incoming works at reviewed positions, verifies the organized copy before continuing to the backup, and retains evidence per destination. A completed letter can be reconstructed again only after the applicable destinations are empty and a fresh plan is approved.
+
+The activity dashboard reports the active letter, destination, verification counts, progress, estimated remaining time when available and Telegram-request read/write counts. Telegram-imposed waits have a countdown. A known approved operation can be reopened using its saved state; an uncertain send receipt requires manual inspection rather than blind resending. Cancellation is a stop/recovery control, not rollback or deletion.
+
+### Metadata and naming
+
+- **Markdown reference:** imports the operator's naming corrections and helps associate release filenames with the correct work/season. Exact matches are stronger than CRC-only or ambiguous suggestions. The reference stays in the browser.
+- **MyAnimeList (MAL):** default provider. Configure the protected Pages binding `RHEA_MAL_CLIENT_ID`, or use the temporary in-tab configuration where available. The persistent Client ID belongs to the web environment, not the Telegram reader.
+- **AniList:** alternate public provider, including direct entry lookup from an official anime URL.
+- **InfoAnime:** conditional second opinion when MAL leaves missing metadata or a release/fansub association needs review; conflicting matches remain visible rather than silently replacing a selected entry.
+- **Publication preparation:** review names and metadata sheets before authorizing the write. Supported native Telegram caption entities are preserved by the reader; invalid ranges, unsupported entities and protected content can block preflight.
+
+### Limits and safety
+
+The earlier three-post staging and disposable forum mirror pilots remain available as separate qualification paths. Letter reconstruction is governed by its own limits: up to **480 combined publications** per plan, with a legacy insertion limit of 60 selected Requests files and a scan budget of 1,200 recent Requests messages. See the current [organization contract](apps/web/src/rhea/library/organization-contract.mjs) and [forum mirror and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) for operation-specific bounds.
+
+Eligible media can be republished through existing MTProto references without downloading or recompressing it. The documented dual pilot supports files up to 4 GiB; Telegram restrictions and the selected operation's validation still apply. New messages have new IDs and dates. A Telegram backup topic is not an independent off-platform backup.
+
+RHEA does not bypass forwarding restrictions, rename Telegram media files, automatically delete source posts, perform unrestricted channel-wide reordering or expose account credentials to assistants. Use only material you own or are authorized to republish.
 
 ## Architecture
 
@@ -51,8 +84,10 @@ The opt-in [forum mirror pilot](docs/library/13-topic-mirror-pilot.md) adds a pr
 | [Web workspace](apps/web) | Astro interface, Cloudflare Access boundary, Drive explorer, connection settings and Telegram Library views. |
 | [Remote MCP implementation](apps/web/src/rhea/mcp) | OAuth, scoped Drive tools, grant enforcement and the remote gateway runtime. |
 | [D1 migrations](apps/web/mcp-gateway) | Gateway credentials, approvals, Drive links and Library schema, applied in numerical order. |
-| [Telegram Library UI and planner](apps/web/src/rhea/library) | Cataloging, A–Z previews, local correction and an embeddable Astro component. |
-| [Isolated MTProto adapter](apps/web/telegram-mtproto) | Test-account enrollment, bounded historical reads and the approved three-post staging pilot. |
+| [Telegram Library UI and planner](apps/web/src/rhea/library) | Catalog, metadata enrichment, Markdown imports, letter planning, caption preparation and execution monitoring. |
+| [Isolated MTProto adapter](apps/web/telegram-mtproto) | Enrollment, private channel/forum inventory, approved copy pilots, reconstruction, persistent journals and verification. |
+| [Metadata API](apps/web/functions/api/rhea/anime-metadata.js) | Protected MyAnimeList and AniList lookups; [InfoAnime cross-check](apps/web/functions/api/rhea/infoanime.js) is separate. |
+| [Interface mirror tooling](apps/web/MIRROR.md) | Canonical UI manifest, host-owned configuration and SHA-256 verification. |
 | [Bot API sandbox Worker](apps/web/telegram-worker) | Independent read-only bot/channel connection diagnostics. |
 | [Local MCP server](apps/mcp) | Stdio documentation access. |
 | [Android prototype](apps/android) | Experimental mobile interface. |
@@ -62,6 +97,20 @@ The main workspace is served at `/rhea`, with the standalone Library at `/rhea/l
 The **MEGA** tab at `/rhea/mega` accepts a complete, unprotected folder share link, including its decryption key. Anyone with that link can access the shared folder. The browser sends the folder handle directly to MEGA's API and uses the key locally. No MEGA account credentials, server setup or MCP grant are needed. For a smoke test, share a folder with disposable files in MEGA, paste its link, navigate a subfolder, open a file and disconnect.
 
 **Each self-hosted installation has its own URLs and credentials.** In the protected workspace, use the displayed MCP URL when connecting an assistant. Do not assume that the public project-page URL is an MCP endpoint. Existing connections may retain the former **Horologiarius Relay** name; tool availability depends on the current gateway deployment, client allowlist and granted permissions.
+
+## Canonical interface and host mirroring
+
+Edit the web interface in RHEA first. The Private workspace currently consumes a mirror; a dedicated portfolio subdomain is a future host, not a prerequisite for using RHEA.
+
+The [mirror manifest](apps/web/ui-mirror.json) defines shared files. Host-specific API prefixes, request headers, browser storage prefixes, page labels and build routing are configured through [host.mjs](apps/web/src/rhea/host.mjs) and [host-site.ts](apps/web/src/rhea/host-site.ts). Authentication, bindings, Drive roots and server-side integrations remain host-owned.
+
+From a clean RHEA checkout, run the mirror script from `apps/web` against the intended host workspace:
+
+~~~sh
+node scripts/mirror-ui.mjs /path/to/host
+~~~
+
+The script records the source commit and per-file SHA-256 hashes in `rhea-mirror.json`. The host runs `node scripts/verify-rhea-mirror.mjs` in CI to detect local divergence. See the [mirror runbook](apps/web/MIRROR.md) before creating a host PR. A UI mirror does not deploy or upgrade the remote reader or other server components.
 
 ## Getting started
 
@@ -102,7 +151,9 @@ Telegram uses a **separate** authentication, hosting and security boundary. It i
 2. Provision a dedicated private test channel with original sample posts and a restricted test account.
 3. Deploy the isolated Node adapter using the [Docker/Tunnel setup](docs/library/09-mtproto-host-setup.md) or the [Railway alternative](docs/library/10-railway-deploy.md). Railway is a private runtime for the reader; it does **not** replace Pages, Access or the MCP gateway.
 4. Protect the adapter behind its dedicated service-authenticated connection. Configure the matching bridge on the protected Pages environment and verify login, account/channel identity, bounded history and disconnect.
-5. Only if you intend to test publication, use a **different, empty private destination channel** and follow the [three-post staging runbook](docs/library/11-staging-copy-pilot.md). The copy requires a fresh preview and explicit owner approval.
+5. For the original staging test, use a **different, empty private destination channel** and follow the [three-post staging runbook](docs/library/11-staging-copy-pilot.md). A fresh preview and explicit owner approval are required.
+6. For private forums, configure the authorized source and optional backup forum using the [forum inventory](docs/library/12-private-forum-inventory.md) and [organization/reconstruction runbook](docs/library/13-topic-mirror-pilot.md). Publication uses the opt-in `RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot` setting on the reader. Qualify with disposable topics and authorized synthetic media first.
+7. For metadata-assisted reconstruction, configure `RHEA_MAL_CLIENT_ID` in the protected Pages environment, check the provider status and import the latest Markdown reference in the Telegram tab. Preview first, verify every selected destination, then authorize explicitly.
 
 To run the adapter's isolated tests without provisioning a Telegram account:
 
@@ -127,9 +178,10 @@ The UI can also be [embedded in an existing Access-protected Telegram tab](docs/
 **Telegram**
 
 - The MTProto participant session remains in the isolated Node service, encrypted at rest and bound to the authorized account/channel identity.
-- Test history reads are bounded; incomplete inventories and unverified copy rights block physical plans.
-- A staging copy requires exact source/destination evidence and a one-time approval; it checks the resulting order and media availability, and retains recovery evidence for interruptions.
-- The pilot never deletes the source. Generalized channel reconstruction, large-scale pagination, persistent snapshots and cleanup require additional qualification.
+- History reads and reconstruction plans are bounded; incomplete inventories and unverified copy rights block physical publication.
+- Preview, explicit approval and execution are separate. The reader revalidates source/destination evidence and verifies the resulting order, captions and media metadata.
+- Persistent private journals record receipts and recovery state. Preserve the reader's session volume; unknown receipts require manual verification.
+- The pilot never deletes the source. Cancellation preserves already verified progress; unrestricted channel reconstruction and automated cleanup are outside the qualified scope.
 - Use material you own or have permission to republish. A private channel or administrator role does not itself grant redistribution rights.
 
 See the [MCP gateway security contract](docs/mcp-gateway.md), [Library MCP proposals](docs/library/04-mcp-contracts.md) and [Telegram feasibility matrix](docs/library/01-telegram-feasibility.md) for the exact boundaries.
@@ -147,6 +199,9 @@ See the [MCP gateway security contract](docs/mcp-gateway.md), [Library MCP propo
 | Telegram test connection and history | [Bot sandbox](docs/library/06-telegram-sandbox.md), [MTProto reader](docs/library/07-mtproto-sandbox.md) |
 | Telegram private hosting | [Docker/Tunnel](docs/library/09-mtproto-host-setup.md), [Railway](docs/library/10-railway-deploy.md) |
 | Telegram three-post publication pilot | [Staging copy](docs/library/11-staging-copy-pilot.md) |
+| Private forum inventory | [Forum inventory](docs/library/12-private-forum-inventory.md) |
+| Forum mirroring, metadata and letter reconstruction | [Organization and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) |
+| Canonical UI and host integration | [Interface mirroring](apps/web/MIRROR.md) |
 | Embedded tab and mobile review | [Embedded Library](docs/library/08-embed-telegram-library.md), [mobile review](docs/library/05-mobile-and-handoff.md) |
 
 ## Visual identity
@@ -164,7 +219,7 @@ The assets are in [`docs/brand`](docs/brand):
 | [rhea-wordmark.svg](docs/brand/rhea-wordmark.svg) | Name and face on dark surfaces. |
 | [rhea-banner.svg](docs/brand/rhea-banner.svg) | Repository and social banner. |
 
-The workspace provides **Floresta** (deep green), **Terra** (earth brown) and **Marfim** (ivory). Gold and yellow are shared accent colors.
+The workspace provides **Floresta** (deep green), **Terra** (earth brown) and **Marfim** (ivory). Gold and yellow are shared brand accents. Telegram uses a blue-and-white treatment with the shared translucent surfaces; MEGA follows the common workspace palette. The interface includes restrained entrance and step-transition motion, with reduced-motion and contrast preferences respected.
 
 | Color | Hex |
 | --- | --- |
@@ -177,6 +232,12 @@ The workspace provides **Floresta** (deep green), **Terra** (earth brown) and **
 | Yellow | `#E9C75B` |
 
 Text in the SVG files is converted to outlines from Source Serif 4, EB Garamond and IBM Plex Mono, licensed under the SIL Open Font License.
+
+## Verification and contributing
+
+From `apps/web`, run `npm ci`, `npm test` and `npm run build`. The [web tests](apps/web/tests) include Drive boundaries, metadata imports, naming, reconstruction contracts, waits, UI mirroring and browser smoke scenarios. The isolated [MTProto tests](apps/web/telegram-mtproto) cover copy validation, native caption entities, receipts and reconstruction bounds. Follow the linked runbooks for live acceptance; synthetic tests do not prove an individual Telegram or cloud deployment is healthy.
+
+Keep changes scoped, protect all credentials and private forum identifiers, and make interface fixes in the canonical repository before mirroring them into hosts.
 
 ## License
 
