@@ -153,7 +153,8 @@ def respond(route):
             # A provider entry titled exactly like the query: one per work, as a well-curated database would.
             title = data.get('title')
             route.fulfill(json={'state': 'candidates', 'candidates': [{'id': 9000 + len(lookups), 'provider': provider,
-                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26, 'studios': [], 'genres': []}]})
+                'titles': [title], 'format': 'TV', 'year': 2020, 'episodes': 26,
+                **({'studios': [], 'genres': []} if state.get('lookup_sparse') else {'studios': ['Fixture Studio'], 'genres': ['Drama']})}]})
             return
         answer = state['lookup'].get(key) or state['lookup'].get(provider)
         status, payload = answer if answer else (200, {'state': 'candidates', 'candidates': []})
@@ -586,11 +587,11 @@ def scenario_markdown_and_metadata(playwright):
         metadata = page.locator('#enrich-rebuild-metadata')
         for _ in range(120):
             page.clock.run_for(500)
-            if 'obras com ficha' in metadata.inner_text() and 'InfoAnime:' not in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
+            if 'obras com ficha' in metadata.inner_text() and 'Conferindo' not in metadata.inner_text():
                 break
-        # MyAnimeList first; then InfoAnime is asked about every work (no page found in this fixture).
-        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha · 0 conferidas no InfoAnime.')
-        assert infoanime.count('search') >= 29, infoanime
+        # Complete entries with a known fansub: InfoAnime is not asked at all.
+        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha.')
+        assert infoanime.count('search') == 0, infoanime
         assert len([item for item in lookups if item.get('provider') == 'mal']) == 29, lookups
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('37 legendas recebem o nome do Markdown')

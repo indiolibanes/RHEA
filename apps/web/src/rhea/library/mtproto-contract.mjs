@@ -151,6 +151,11 @@ export function mtprotoResult(state, extra = {}, operation) {
     body.mirror = mirrorResponse(state, extra.mirror, isRebuildOperation(operation) ? rebuildLimit : undefined);
     if (!body.mirror) return mtprotoResult('unavailable');
   }
+  // A finished letter reopened: the destinations that still hold posts (empty both to run it again).
+  if (state === 'mirror_done' && Array.isArray(extra.occupied)) {
+    const occupied = extra.occupied.filter(side => ['local', 'destination'].includes(side));
+    if (occupied.length === extra.occupied.length && occupied.length <= 2 && new Set(occupied).size === occupied.length) body.occupied = occupied;
+  }
   if (state === 'stage_preview') {
     body.stage = stagingPreview(extra.stage);
     if (!body.stage) return mtprotoResult('unavailable');

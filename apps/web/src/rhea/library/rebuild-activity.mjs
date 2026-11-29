@@ -15,9 +15,11 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const dialog = get('activity-confirm');
   const confirm = get('activity-submit');
   const targets = [
-    { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text') },
-    { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text') },
+    { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text'), percent: get('activity-local-percent') },
+    { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text'), percent: get('activity-backup-percent') },
   ];
+  const ring = get('activity-ring');
+  const share = (part, whole) => whole ? Math.min(100, Math.floor(part / whole * 100)) : 0;
   let enabled = false;
   let request;
   let poll;
@@ -52,6 +54,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (status.textContent !== text) status.textContent = text;
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
+    // The dark control card stays after the copy ends, so the result is read where the progress was followed.
+    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'done', 'stopped'].includes(value.phase));
     stage.hidden = !active;
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active;
@@ -68,6 +72,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
         const meter = get('activity-' + kind);
         meter.max = max;
         meter.value = value.io[kind];
+        meter.nextElementSibling.style.setProperty('--level', String(value.io[kind] / max));
         get('activity-' + kind + '-text').textContent = formatCalls.format(value.io[kind]);
       }
     }
@@ -79,10 +84,17 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
     }
     counts.hidden = !value.total;
-    targets.forEach(({ name, bar, label }, index) => {
+    const sides = [value.local, value.backup].filter(count => count !== undefined);
+    const overall = share(sides.reduce((sum, count) => sum + count, 0), (value.total ?? 0) * sides.length);
+    ring.style.setProperty('--pct', String(overall));
+    ring.firstElementChild.textContent = overall + '%';
+    targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
       bar.closest('li').hidden = count === undefined;
       if (count === undefined) return;
+      const done = share(count, value.total);
+      bar.nextElementSibling.style.setProperty('--pct', String(done));
+      percent.textContent = done + '%';
       const target = 'Letter ' + value.letter + (index ? '' : ' [NEW]');
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
