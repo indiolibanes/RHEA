@@ -48,3 +48,31 @@ test('leaves stale captions and posts from another topic untouched', async () =>
   assert.equal(inputFor('catalogcaptions', { ...input, confirm: false }), null);
   assert.equal(mtprotoResult('catalog_captions', { results: [{ id: 10, outcome: 'updated' }] }, 'forumpage').status, 503);
 });
+
+test('appends the MyAnimeList sheet below a cover caption once, keeping its entities and photo', async () => {
+  const { coverDetails } = await import('../src/rhea/library/catalog-caption-contract.mjs');
+  const heading = 'Kestrel Fixture [19.26GB]';
+  const details = coverDetails({ id: 7791, provider: 'mal', titles: ['Kestrel Fixture'], format: 'TV', year: 2010, episodes: 26,
+    studios: ['Fixture Studio'], genres: ['Comedy'] }, { caption: heading, fansub: 'Fixture Subs' });
+  assert.match(details, /^Ficha técnica · Kestrel Fixture\nSérie de TV · 2010 · 26 episódios\nEstúdio: Fixture Studio\nGêneros: Comedy\nFansub: Fixture Subs\nhttps:\/\/myanimelist\.net\/anime\/7791$/u);
+  const cover = { id: 11, className: 'Message', peerId: peer, replyTo: { replyToTopId: 5 }, media: { photo: { id: 77n } },
+    message: heading, entities: [new Api.MessageEntityBold({ offset: 0, length: 15 })] };
+  const request = inputFor('catalogcaptions', { channelId: '100', topicId: 5, confirm: true,
+    posts: [{ id: 11, kind: 'cover', details, caption: heading }] });
+  assert.ok(request);
+  let writes = 0;
+  const transport = async query => {
+    if (query instanceof Api.channels.GetMessages) return { messages: [cover] };
+    assert.ok(query instanceof Api.messages.EditMessage);
+    assert.equal(query.message, heading + '\n\n' + details);
+    assert.equal(query.entities[0].offset, 0);
+    cover.message = query.message;
+    writes++;
+  };
+  assert.deepEqual((await editCatalogCaptions(chat, peer, request, transport)).results, [{ id: 11, outcome: 'updated' }]);
+  assert.deepEqual((await editCatalogCaptions(chat, peer, request, transport)).results, [{ id: 11, outcome: 'current' }]);
+  assert.equal(writes, 1);
+  // A sheet without the entry link, or one that would pass 1024 characters, is refused before Telegram.
+  assert.equal(inputFor('catalogcaptions', { ...request, posts: [{ id: 11, kind: 'cover', details: 'Ficha', caption: heading }] }), null);
+  assert.equal(inputFor('catalogcaptions', { ...request, posts: [{ id: 11, kind: 'cover', details, caption: 'x'.repeat(1000) }] }), null);
+});
