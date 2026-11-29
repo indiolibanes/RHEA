@@ -12,6 +12,7 @@ const enrollmentTtl = 5 * 60_000;
 // means fewer destination verifications per published post.
 const backgroundDeadline = 120_000;
 const backgroundBatchSize = 24;
+const confirmationRetryMs = [1000, 3000, 9000];
 const startCooldown = 60_000;
 const errorCode = error => error?.errorMessage;
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED', 'CHANNEL_INVALID']);
@@ -40,6 +41,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let queuedPlan;
   let queueTimer;
   let failures = 0;
+  let confirmationAttempts = 0;
+  let confirmationStep;
 
   function scheduleRebuild(delay) {
     clearTimeout(queueTimer);
@@ -67,19 +70,26 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       busy = false;
     }
     // Phase, outcome and duration only: no topic, group, file or credential.
-    console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started });
+    console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started,
+      ...(result.issue && { code: result.issue.code, side: result.issue.side }) });
+    if (result.confirmationStep !== undefined && confirmationStep !== result.confirmationStep) {
+      confirmationStep = result.confirmationStep;
+      confirmationAttempts = 0;
+    }
     if (result.state === 'rate_limited') {
       holdUntil(scopeOf(result), result.retryAt ?? now() + result.retryAfter * 1000);
       scheduleRebuild(Math.max(1, waitFor('read', 'write') - now()));
     } else if (result.state === 'mirror_progress' || result.state === 'busy') {
-      failures = 0;
+      failures = confirmationAttempts = 0;
       scheduleRebuild(1000);
+    } else if (result.confirmationStep !== undefined && confirmationAttempts < confirmationRetryMs.length) {
+      scheduleRebuild(confirmationRetryMs[confirmationAttempts++]);
     } else if (result.state === 'unavailable') {
       failures = Math.min(5, failures + 1);
       scheduleRebuild(1000 * 2 ** failures);
     } else {
-      queuedPlan = undefined;
-      failures = 0;
+      queuedPlan = confirmationStep = undefined;
+      failures = confirmationAttempts = 0;
     }
   }
 
@@ -235,16 +245,21 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       const action = organizationOperations[operation];
       const controller = organization.controller;
-      const result = action === 'mirrorstatus' ? await controller.handle(action, input) :
+      const tracked = selection && queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(selection);
+      const readStatus = action === 'mirrorstatus' || (action === 'mirrorpreview' && tracked);
+      const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
           background ? { batchSize: backgroundBatchSize } : undefined), background ? { deadline: backgroundDeadline } : undefined);
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
+        confirmationStep = undefined;
+        confirmationAttempts = 0;
         scheduleRebuild(1000);
         return { ...result, queued: true };
       }
-      if (action === 'mirrorstatus' && result.mirror && ['mirror_progress', 'mirror_recovery'].includes(result.state) &&
-          queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(input)) return { ...result, state: 'mirror_progress', queued: true };
+      if (readStatus && tracked && result.mirror && ['mirror_progress', 'mirror_recovery'].includes(result.state)) {
+        return { ...result, state: 'mirror_progress', queued: true };
+      }
       return result;
     }
     if (operation === 'stagepreview' || operation === 'stagecopy') {

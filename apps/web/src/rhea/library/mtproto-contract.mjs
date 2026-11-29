@@ -88,7 +88,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
-  if (['rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
+  if (['rebuildpreview', 'rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
   // The approved reconstruction kept by the reader, so a clean browser session can follow it without local data.
   if (state === 'rebuild_queue') {
     const selection = operation === 'rebuildqueue' ? organizationInput('rebuildstatus', extra.selection) : null;
@@ -104,7 +104,7 @@ export function mtprotoResult(state, extra = {}, operation) {
     body.forum = forumResponse(state, extra.forum);
     if (!body.forum) return mtprotoResult('unavailable');
   }
-  if (state === 'mirror_ineligible' || state === 'mirror_changed') {
+  if (['mirror_ineligible', 'mirror_changed', 'mirror_recovery'].includes(state)) {
     const issue = mirrorIssue(extra.issue);
     if (issue) body.issue = issue;
   }

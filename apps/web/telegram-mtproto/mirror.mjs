@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
-import { organizationInput, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { organizationInput, rebuildJournalLimit, rebuildLimit, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 import { MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
@@ -29,7 +29,8 @@ export async function approvedRebuild(file) {
   let handle;
   try {
     handle = await open(rebuildJournalPath(file), 'r');
-    const buffer = Buffer.alloc(16384);
+    // The header can contain both a maximum-size plan and its list of execution units.
+    const buffer = Buffer.alloc(rebuildRequestLimit + rebuildLimit * 16 + 1024);
     const { bytesRead } = await handle.read(buffer);
     const line = buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
     const header = JSON.parse(line);
@@ -167,17 +168,27 @@ export function mirrorControl(config, now = Date.now) {
     if (!rebuild || current === false || current?.scope === scope) return current;
     const saved = await readJournalFile(archive(scope), scope);
     if (saved !== null) return saved;
-    if (current && status(current).state !== 'mirror_done') return false;
+    if (current && status(current).state !== 'mirror_done') return 'other_plan';
     return null;
   }
 
   function status(log) {
     if (log === null) return { state: 'mirror_idle' };
-    if (!log) return { state: 'mirror_recovery' };
+    if (log === 'other_plan') return { state: 'mirror_recovery', issue: { side: 'journal', code: 'rebuild_pending' } };
+    if (!log) return rebuild ? { state: 'mirror_recovery', issue: { side: 'journal', code: 'checkpoint_invalid' } } :
+      { state: 'mirror_recovery' };
     if (log.blocked) return log.blocked;
+    if (rebuild && log.intent && !log.receipt && !log.retryAt) return unconfirmed(log);
     const state = log.copies.length === log.total && (!log.batch || log.step === log.validated) ? 'mirror_done' :
       log.intent && !log.receipt && !log.retryAt ? 'mirror_recovery' : 'mirror_progress';
     return progress(state, log);
+  }
+
+  function unconfirmed(log, retryConfirmation = false) {
+    const onLocal = local && log.step < log.units.length;
+    const unit = log.units[local && !onLocal ? log.step - log.units.length : log.step];
+    return { ...progress('mirror_recovery', log), ...(retryConfirmation && { confirmationStep: log.step }),
+      issue: { side: onLocal ? 'local' : 'destination', code: 'receipt_unconfirmed', postId: unit?.[0] } };
   }
 
   function progress(state, log) {
@@ -211,7 +222,8 @@ export function mirrorControl(config, now = Date.now) {
       if (rebuild) {
         const previous = await readJournalFile(journal);
         if (previous !== null) {
-          if (!previous || previous.scope === scope || status(previous).state !== 'mirror_done') return { state: 'mirror_recovery' };
+          if (!previous) return status(previous);
+          if (previous.scope === scope || status(previous).state !== 'mirror_done') return status('other_plan');
           await rename(journal, archive(previous.scope));
         }
       }
@@ -222,7 +234,8 @@ export function mirrorControl(config, now = Date.now) {
       try { await directory.sync(); } finally { await directory.close(); }
       return progress('mirror_progress', { total: plan.posts.length, copies: [], localCopies: [] });
     } catch {
-      return { state: 'mirror_recovery' };
+      return rebuild ? { state: 'mirror_recovery', issue: { side: 'journal', code: 'checkpoint_write_failed' } } :
+        { state: 'mirror_recovery' };
     } finally {
       await file?.close();
     }
@@ -270,6 +283,7 @@ export function mirrorControl(config, now = Date.now) {
         const mappings = onLocal ? log.localCopies : log.copies;
         const history = await (onLocal ? transport.local.read() : transport.readDestination());
         const suffix = history?.slice(mappings.length);
+        if (suffix?.length === 0 && verifyDestination(posts, history, mappings)) return unconfirmed(log, true);
         if (suffix?.length !== unit.length || !suffix.every(post => post.message?.out === true) ||
             !verifyDestination(posts, history, [...mappings, ...suffix.map((post, index) =>
               ({ sourceId: unit[index].id, destinationId: post.id }))])) return status(log);
@@ -301,7 +315,7 @@ export function mirrorControl(config, now = Date.now) {
       for (; log.step < end; log.step++) {
         const unit = units[local && !onLocal ? log.step - units.length : log.step];
         const sent = await send(file, log.step, unit, mappings, target.copy, log.intent);
-        if (!sent.receipt) return sent.state === 'mirror_recovery' ? progress(sent.state, log) : sent;
+        if (!sent.receipt) return sent.state === 'mirror_recovery' ? unconfirmed(log, true) : sent;
         await append(file, { type: 'sent', step: log.step });
         mappings.push(...sent.receipt.map((id, index) => ({ sourceId: unit[index].id, destinationId: id })));
         log.intent = undefined;

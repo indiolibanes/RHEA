@@ -6,7 +6,7 @@ const operations = new Set(['mirrorstatus', 'mirrorpreview', 'mirrorapprove', 'm
 const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_not_forum',
   'group_not_owned', 'group_protected', 'topic_missing', 'topic_name', 'dual_topic_name', 'topic_closed',
   'history_unverified', 'history_limit', 'unsupported_post', 'album_or_reply', 'insertion_splits_album',
-  'source_empty', 'destination_not_empty', 'selection_changed', 'backup_unconfigured']);
+  'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty', 'destination_not_empty', 'selection_changed', 'backup_unconfigured']);
 
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
   'text_format', 'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
@@ -14,6 +14,13 @@ const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary',
 export function mirrorIssue(issue) {
   if (!issueCodes.has(issue?.code)) return undefined;
   if (issue.code === 'account_unverified') return issue.side === 'account' ? { side: 'account', code: issue.code } : undefined;
+  if (['checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending'].includes(issue.code)) {
+    return issue.side === 'journal' ? { side: 'journal', code: issue.code } : undefined;
+  }
+  if (issue.code === 'receipt_unconfirmed') {
+    if (!['local', 'destination'].includes(issue.side)) return undefined;
+    return { side: issue.side, code: issue.code, ...(forumId(issue.postId) && { postId: issue.postId }) };
+  }
   if (!['source', 'destination', 'local'].includes(issue.side) ||
       (issue.code === 'source_empty' && issue.side !== 'source') ||
       (issue.code === 'destination_not_empty' && issue.side === 'source') ||
