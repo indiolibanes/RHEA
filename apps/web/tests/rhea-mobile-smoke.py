@@ -60,6 +60,10 @@ def mock(route):
     action = request.url.split('/api/rhea/', 1)[1].split('?', 1)[0]
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
+        if operation == 'rebuildqueue':
+            assert request.method == 'GET'
+            route.fulfill(status=409, json={'state': 'mirror_disabled'})
+            return
         mtproto_calls.append(operation)
         if operation.startswith('organize'):
             organization_steps.append(operation)
