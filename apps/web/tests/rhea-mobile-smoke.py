@@ -368,8 +368,9 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name='Catálogo · Requests')).to_be_visible()
     expect(page.locator('#catalog-items')).to_contain_text('Tari Tari')
     page.locator('#forum-organize').click()
-    expect(page.locator('#enrich-title')).to_be_focused()
+    expect(page.locator('#enrich-letter-title')).to_be_focused()
     expect(page.locator('#enrich-title')).to_have_value('Tari Tari')
+    page.locator('#enrich-provider').select_option('anilist')
     page.locator('#enrich-search').click()
     expect(page.locator('#enrich-status')).to_contain_text('O AniList recusou a consulta')
     expect(page.locator('#enrich-provider-search')).to_be_visible()
@@ -393,7 +394,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#enrich-publish-run')).to_be_visible()
     assert organization_steps == ['organizepreview', 'organizeapprove']
     page.locator('#enrich-publish-run').click()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída.')
+    expect(page.locator('#enrich-publish-status')).to_contain_text('Cópia concluída e conferida')
     assert organization_steps == ['organizepreview', 'organizeapprove', 'organizenext']
     page.locator('#anime-metadata summary').click()
     page.locator('#anime-example').click()
