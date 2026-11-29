@@ -1,8 +1,8 @@
 import { json, request } from './tools.mjs';
 
 // The Private keeps `relay:*` grants and `relay_*` actions; RHEA uses `rhea:*`. Match the name after the prefix.
-const hasScope = (item, scope) => item.scope.split(' ').some(value => value.endsWith(':' + scope));
-const actionName = action => String(action).replace(/^[a-z]+_/, '');
+const hasScope = (item, scope) => item.scope.split(' ').some(value => value === 'rhea:' + scope || value === 'relay:' + scope);
+const actionName = action => String(action).replace(/^(?:rhea|relay)_/, '');
 
 const idPattern = /^[A-Za-z0-9_-]{43}$/;
 const byId = id => document.getElementById(id);
@@ -55,7 +55,9 @@ export function mountMcpPanel() {
     byId('mcp-security-details').hidden = false;
     byId('mcp-identities').textContent = ['Sua identidade Access: ' + result.subject,
       result.identities.length ? 'Identidades na configuração: ' + result.identities.join(', ') : ''].filter(Boolean).join(' · ');
-    byId('mcp-events').replaceChildren(...result.events.map(event => item(
+    byId('mcp-events').replaceChildren(
+      ...(result.recentConnections ?? []).map(time => item(date(time) + ' · Nova conexão MCP na instância')),
+      ...result.events.map(event => item(
       [date(event.created), event.client, events[event.action] ?? event.action, outcomes[event.result]].filter(Boolean).join(' · '))));
     byId('mcp-revoke-all').hidden = !result.grants.length && !result.clients.length;
     byId('mcp-revoke-global').hidden = !result.owner;
@@ -232,9 +234,12 @@ export function mountMcpPanel() {
       grants = result.grants;
       updateProvider();
       void loadPlans();
-      if (typeof result.endpoint === 'string' && result.endpoint !== byId('mcp-endpoint').value) {
-        byId('mcp-endpoint').value = result.endpoint;
-        byId('mcp-endpoint').dispatchEvent(new Event('change'));
+      const endpoint = byId('mcp-endpoint');
+      const namespace = ['rhea', 'relay'].includes(result.namespace) ? result.namespace : '';
+      if (typeof result.endpoint === 'string' && (result.endpoint !== endpoint.value || endpoint.dataset.namespace !== namespace)) {
+        endpoint.value = result.endpoint;
+        endpoint.dataset.namespace = namespace;
+        endpoint.dispatchEvent(new Event('change'));
       }
       notice.textContent = feedback || (result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.');
       renderSecurity(result);
@@ -275,10 +280,11 @@ export function mountMcpPanel() {
           displayedRequest = id;
           approval.scrollIntoView({ block: 'nearest' });
         }
-        byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + pending.redirectOrigin + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
+        byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + (pending.redirectOrigin ?? '') + (pending.redirectPath ?? '') + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
           (pending.canPropose ? ' e propor alterações para sua aprovação' : '') +
           (pending.account ? ' na conta ' + pending.account + '.' : '. Conecte sua conta na seção Google Drive.') +
-          (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '');
+          (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '') +
+          ' Autorize somente se você acabou de iniciar esta conexão na conta desejada. A RHEA exibe o rótulo que você informou e não verifica a conta do assistente.';
       } catch (error) {
         if (current !== revision) return;
         if (error.status === 404) clearRequest();

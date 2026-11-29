@@ -8,16 +8,16 @@ Legenda das matrizes: **documentado** = afirmado na documentação oficial consu
 
 | Item | ChatGPT pessoal | ChatGPT Business | Claude |
 | --- | --- | --- | --- |
-| Disponibilidade de conector MCP remoto com OAuth | Desconhecido por plano. A documentação do Apps SDK descreve o cliente como "ChatGPT" sem distinguir planos nas páginas consultadas. | Desconhecido. Planos de workspace costumam ter controles de administrador, mas isso não foi confirmado aqui. | Documentado: conectores remotos customizados com OAuth. Disponibilidade por plano a conferir na conta. |
-| Registro do cliente OAuth | Documentado: CIMD, DCR ou cliente OAuth predefinido. ChatGPT prefere CIMD quando o servidor o anuncia. O `client_id` CIMD é uma URL específica do servidor MCP. | Igual ao pessoal, se o conector estiver disponível. Não testado. | Documentado: CIMD só quando o servidor anuncia suporte a CIMD e `none` em `token_endpoint_auth_methods_supported`; caso contrário DCR; ou cliente pré-registrado (ID e segredo) nas configurações avançadas. |
+| Disponibilidade de conector MCP remoto com OAuth | O guia de Plugins demonstra um plugin pessoal sem OAuth no ChatGPT Work web. A elegibilidade e o OAuth na conta pessoal escolhida precisam de teste. | A OpenAI documenta MCP customizado no ChatGPT web para Business. Somente proprietários e administradores podem criar e publicar no workspace. | A Anthropic documenta conectores remotos no Claude, Cowork e Desktop nos planos Free, Pro, Max, Ultra, Team e Enterprise. Free tem limite de um conector customizado; nos planos organizacionais, confirme as permissões administrativas. |
+| Registro do cliente OAuth | Documentado: CIMD, DCR ou cliente OAuth predefinido. ChatGPT prefere CIMD quando o servidor o anuncia. O Client ID CIMD é um documento HTTPS da OpenAI, com URL estável ou específica do callback. No portal de submissão, um cliente pré-registrado usa `provided` no `mcp.json`. Confirme separadamente as opções na tela de instalação real. | Igual ao pessoal, se o conector estiver disponível. Não testado. | Documentado: CIMD só quando o servidor anuncia suporte a CIMD e `none` em `token_endpoint_auth_methods_supported`; caso contrário DCR; ou cliente pré-registrado (ID e segredo) nas configurações avançadas. |
 | Gateway RHEA | Cliente pré-registrado em `RHEA_MCP_CLIENTS`. Não há DCR nem busca de CIMD. Testado com cliente sintético. | Idem. | Idem, via cliente pré-registrado. Testado com cliente sintético `claude-client`. |
-| Callback | Documentado: URI estável `https://chatgpt.com/connector_platform_oauth_redirect` quando o servidor anuncia `authorization_response_iss_parameter_supported` e devolve `iss`; senão `https://chatgpt.com/connector/oauth/{callback_id}`. Relatos de comunidade mostram falha `invalid_request` quando o CIMD/cliente lista um callback e o ChatGPT usa o outro. **Qual deles chega ao gateway é desconhecido e precisa de homologação.** | Idem. | Documentado: `https://claude.ai/api/mcp/auth_callback` nas superfícies hospedadas; Claude Code usa loopback próprio. Um callback `claude.com` aparece em relatos de terceiros e não foi confirmado em fonte oficial. |
-| PKCE S256 | Documentado. Testado no gateway (S256 obrigatório, `plain` recusado). | Idem. | Documentado em relatos e exemplos. Testado no gateway. |
+| Callback | Documentado: URI estável `https://chatgpt.com/connector_platform_oauth_redirect` quando o servidor anuncia `authorization_response_iss_parameter_supported` e devolve `iss`; senão `https://chatgpt.com/connector/oauth/{callback_id}`. A documentação orienta cadastrar o callback exato exibido na página de gerenciamento do conector. O callback escolhido para a instalação real ainda precisa ser confirmado. | Idem. | Documentado: `https://claude.ai/api/mcp/auth_callback` nas superfícies hospedadas; Claude Code usa loopback próprio. Um callback `claude.com` aparece em relatos de terceiros e não foi confirmado em fonte oficial. |
+| PKCE S256 | Documentado. Testado no gateway (S256 obrigatório, `plain` recusado). | Idem. | A Anthropic documenta S256 em todas as solicitações de autorização, independentemente do registro. Testado no gateway com fixture. |
 | `iss` (RFC 9207) | Documentado: hosts OpenAI validam `iss`. Gateway devolve `iss` (testado). | Idem. | Desconhecido se Claude valida `iss`. O gateway o devolve de qualquer forma. |
-| `resource` (RFC 8707) | Documentado: o parâmetro deve ser ecoado ao longo do fluxo. Gateway persiste `resource` no pedido, no grant e no token (testado). Um relato de comunidade diz que há clientes que não o enviam. O gateway aceita a omissão e grava o recurso canônico, e recusa qualquer valor diferente ou repetido. | Idem. | Relato de terceiros diz que Claude envia `resource`. Não confirmado em fonte oficial. |
+| `resource` (RFC 8707) | Documentado: o parâmetro deve ser ecoado ao longo do fluxo. O recurso está no pedido e no grant, e o token opaco resolve esse grant no servidor. O gateway aceita a omissão e grava o recurso canônico, e recusa qualquer valor diferente ou repetido. | Idem. | A Anthropic exige que `resource` nos metadados corresponda exatamente à URL do MCP. A presença do parâmetro em todas as trocas e renovações ainda precisa ser confirmada. |
 | Identidade interna verificável do assistente | Nenhuma documentada. `client_id` identifica o software, não a conta da pessoa. | Nenhuma documentada. | Nenhuma documentada. |
 | Refresh | Documentado como suportado. Gateway: rotação, janela de retry de 15 s, replay revoga a família (testado). Comportamento real do cliente, incluindo retry, desconhecido. | Idem. | Documentado: renovação e expiração de token são suportadas. Real desconhecido. |
-| Revogação | Não há endpoint de revogação do assistente para o gateway. A revogação é feita na RHEA (testado). O que o ChatGPT faz ao receber 401 após revogação é desconhecido. | Idem. | Idem. |
+| Revogação | A RHEA oferece revogação na interface e publica `/revoke` para o cliente OAuth. O disparo remoto no desligamento pelo provedor precisa de teste. O que o ChatGPT faz ao receber 401 após revogação é desconhecido. | Idem. | Idem. |
 
 Consequência de projeto: como nenhum dos dois provedores documenta um identificador interno verificável da conta do assistente, o rótulo da conexão é **apenas informado pelo usuário**. Ele serve para a pessoa distinguir grants. Nenhuma decisão de acesso depende dele, e nenhum parâmetro enviado pelo cliente escolhe credenciais de outra identidade (testado: B recusa IDs conhecidos de A; grants do mesmo cliente são independentes).
 
@@ -49,14 +49,14 @@ Validado por `apps/web/tests/rhea-mcp-round2.test.mjs` (A proprietário, B autor
 
 | ID | Risco | Gravidade | Situação |
 | --- | --- | --- | --- |
-| R2-1 | Contrato divergente entre o gateway endurecido (`rhea:*`, ferramentas `rhea_*`) e o Private em produção (`relay:*`, `relay_*`). Ao espelhar, os grants `relay:*` já emitidos deixariam de funcionar e a UI espelhada deixaria de reconhecer os escopos. | Alta (disponibilidade e integridade do contrato de escopos) | **Corrigido.** `RHEA_MCP_NAMESPACE` (`rhea` padrão ou `relay`) define escopos publicados e armazenados e nomes de ferramenta. Internamente tudo é `rhea_*`, com tradução na borda. Um namespace desconhecido desativa o gateway (503). A UI usa o sufixo do escopo. Teste: grant legado `relay:read relay:organize` continua operando, descoberta anuncia `relay:*`, `rhea_*` é recusado. |
-| R2-2 | Nomes de arquivo e prévias vindos do Drive chegam ao modelo com caracteres de controle e de direção bidirecional, sem aviso de dados não confiáveis (injeção indireta de prompt). | Alta (a saída de leitura é a principal superfície de injeção; ferramentas de organização existem no mesmo grant) | **Mitigado.** `shield()` remove controles (preservando `\n` e `\t`), marcas bidi e separadores de linha Unicode, e acrescenta `untrustedData` em toda saída de leitura e de organização. A decisão de seguir ou não o conteúdo continua sendo do modelo, por isso a homologação por cliente permanece necessária. Teste de mutação: com `shield` desativado o teste falha. |
-| R2-3 | Resposta a escopo insuficiente sem desafio RFC 6750, o que impede o cliente de fazer step-up. | Média | **Corrigido.** 403 com `WWW-Authenticate: Bearer error="insufficient_scope"` e `scope`. Teste dedicado. |
-| R2-4 | Consentimento forçado (residual). Um membro autorizado pode ser induzido, por engenharia social, a aprovar uma conexão iniciada por outra pessoa em seu navegador. A preparação e a revisão no mesmo navegador, a intenção única de 10 min e a revisão explícita limitam, mas o gateway não recebe identidade verificável do assistente. | Média | **Residual, não codificado.** Opções para decisão do proprietário: D1 exigir sessão Access recente (reautenticação) na aprovação; D2 limitar intenções por sujeito por hora e alertar o proprietário quando houver nova conexão; D3 aceitar o residual com a janela atual. Recomendação desta rodada: D2 antes de abrir a mais de um usuário. |
+| R2-1 | Contrato divergente entre o gateway endurecido (`rhea:*`, ferramentas `rhea_*`) e o Private em produção (`relay:*`, `relay_*`). Ao espelhar, os grants `relay:*` já emitidos deixariam de funcionar e a UI espelhada deixaria de reconhecer os escopos. | Alta (disponibilidade e integridade do contrato de escopos) | **Corrigido no gateway RHEA.** `RHEA_MCP_NAMESPACE` (`rhea` padrão ou `relay`) define escopos publicados e armazenados e nomes de ferramenta. Internamente tudo é `rhea_*`, com tradução na borda. Um namespace desconhecido desativa o gateway (503). A UI usa o sufixo do escopo. Teste: grant legado `relay:read relay:organize` continua operando, descoberta anuncia `relay:*`, `rhea_*` é recusado. |
+| R2-2 | Nomes de arquivo e prévias vindos do Drive chegam ao modelo com caracteres de controle e de direção bidirecional, sem aviso de dados não confiáveis (injeção indireta de prompt). | Alta (a saída de leitura é a principal superfície de injeção; ferramentas de organização existem no mesmo grant) | **Mitigado.** `shield()` remove controles (preservando `\n` e `\t`), marcas bidi e separadores de linha Unicode, e acrescenta `untrustedData` em toda saída de leitura e de organização. A sanitização percorre os valores textuais e inclui marcas direcionais como U+061C e U+200E–U+200F. A decisão de seguir ou não o conteúdo continua sendo do modelo, por isso a homologação por cliente permanece necessária. Teste de mutação: com `shield` desativado o teste falha. |
+| R2-3 | Chamada com bearer válido a ferramenta habilitada para o cliente, mas fora do escopo do grant. | Média | **Corrigido.** 403 com `WWW-Authenticate` e o escopo exato exigido pela ferramenta. Teste dedicado usa grant válido de leitura e verifica que a chamada é recusada antes do Drive. Grants inconsistentes retornam 401. |
+| R2-4 | Consentimento forçado (residual). Um membro autorizado pode ser induzido, por engenharia social, a aprovar uma conexão iniciada por outra pessoa em seu navegador. A preparação e a revisão no mesmo navegador, a intenção única de 10 min e a revisão explícita limitam, mas o gateway não recebe identidade verificável do assistente. | Média | **Mitigado com D2.** Há até 12 preparações por sujeito Access a cada hora UTC e um aviso na Central para o proprietário, com o horário da emissão de um novo grant. Nenhuma identidade de terceiros é exibida pelo aviso. A tela de consentimento mostra destino e orienta a confirmar que a conexão acabou de ser iniciada na conta desejada. D1 seria exigir Access recente; D3 seria aceitar a janela original. A mitigação não vincula a conta do assistente ao pedido OAuth. |
 | R2-5 | Bearer roubado opera no escopo do grant por até 300 s. | Média | Residual. Não há sender-constraint (seção 2). |
 | R2-6 | Sem DCR e sem busca de CIMD, o cadastro exige `client_id` pré-registrado em cada provedor. | Baixa (operacional) | Limitação conhecida. Ver bloqueios. |
 
-Notas menores: `build` não pôde ser executado por falta de `node_modules` e de rede para instalar pacotes; nenhum smoke de navegador foi executado (sem Chromium).
+A revisão posterior do PR #79 também verificou o build e o smoke móvel em Chromium com fixtures.
 
 ## 5. Compatibilidade RHEA ↔ Private
 
@@ -64,43 +64,47 @@ O Private chama a RHEA por Service Binding (`WorkerEntrypoint.invoke(origin, act
 
 | Item | Estado nesta rodada |
 | --- | --- |
-| Escopos e ferramentas | Compatíveis via `RHEA_MCP_NAMESPACE=relay`. `host.mjs` declara `tools: 'rhea'` e a UI é agnóstica de namespace. |
+| Escopos e ferramentas | O Worker e a API devem usar o mesmo `RHEA_MCP_NAMESPACE=relay`. A UI usa o namespace informado pela API para ferramentas e escopos. Configure também o fallback do host para `relay` no Private. Grants e tokens de outro namespace são recusados, inclusive em refresh. |
 | Callbacks do Private | Não alterados. Nenhuma mudança em Access nem em callbacks ativos. |
 | Operações do Service Binding a propagar antes de espelhar a UI | `mcp-start` (intenção e nonce, retorna o cookie), estado do painel (substitui a listagem simples de grants), `mcp-review` e `mcp-approve` com o nonce da intenção, `mcp-revoke-all`, `mcp-invite`, além das já existentes (`mcp-unlink`, planos). |
 | Rotas a alterar no Private | Allowlist de rotas por inquilino (`RHEA_MCP_TENANT_ONLY`), cookie `__Host-rhea-mcp-intent` com `HttpOnly; Secure; SameSite=Lax`, variáveis de política (`RHEA_MCP_ACCESS_POLICY`, `RHEA_MCP_APPROVAL_ORIGIN`), validação de origem nas mutações. |
 | Proteções preservadas | Leitura como padrão, consentimento separado para organizar, confirmação na UI para operações de alto impacto, política de proprietário. |
 | Fora do MCP | Telegram e MEGA continuam fora do MCP. |
 
-Não foi modificado nenhum arquivo do repositório do Private. O contrato acima é a lista de mudanças a aplicar nele em outro PR.
+### Migração do armazenamento do Private
+
+A troca de namespace cobre escopos, ferramentas e o contexto criptográfico do vínculo Drive. O Private também possui tabelas legadas com prefixo `relay_`. O gateway RHEA consulta as tabelas `rhea_*`; configurar `relay` não migra o banco. Prepare em PR próprio uma migração que adapte o runtime ao esquema legado ou transfira os registros para o esquema esperado. Teste primeiro em uma cópia controlada.
+
+- Preserve o recurso e a origem do gateway, hashes dos tokens, IDs de grants e vínculos, regras de revogação e estados de propostas. Pedidos OAuth em andamento devem recomeçar no novo runtime.
+- Preserve o contexto criptográfico legado `<conta>:relay-drive-link` com AAD de sujeito, conta e ID de vínculo. O teste usa credencial sintética selada no formato legado, valida leitura e refresh em `relay` e mantém a verificação do ID do vínculo.
+- Qualifique o esquema e as operações do Service Binding antes do espelhamento. Teste o rollback de Worker, Pages e dados em conjunto. O rollback de versão do Worker não reverte D1. [Versões e implantações do Cloudflare](https://developers.cloudflare.com/workers/versions-and-deployments/)
 
 ## 6. Resultados de teste
 
 Simulados (sintéticos, SQLite em memória no lugar do D1, Drive e Google por fixtures):
 
-- `node --test apps/web/tests/*.test.mjs`: 214 testes, 214 aprovados (208 anteriores e 6 novos desta rodada).
+- `npm --prefix apps/web test`: 217 testes aprovados, incluindo a cobertura adicional da revisão do PR #79.
 - `node --test apps/mcp/tests/rhea-mcp.test.mjs`: 1 teste, aprovado.
 - Teste de mutação: com `shield` neutralizado, o teste de higiene de saída falha.
 
 Reais (provedor real): **nenhum**. Nenhum fluxo foi executado com ChatGPT, Claude, Google ou Cloudflare reais.
 
-Não executados: `build` (sem dependências instaladas e sem rede) e smokes de navegador (sem Chromium).
+Também concluídos com sucesso na revisão: build Astro, smoke móvel em Chromium com fixtures e teste de concorrência de troca/refresh e revogação em Miniflare/D1 local.
 
 ## 7. Homologação por provedor, bloqueios e procedimento com contas descartáveis
 
 | Provedor | Teste real necessário | Resultado |
 | --- | --- | --- |
 | ChatGPT pessoal | Conectar, escolher o `client_id` pré-registrado, observar qual callback chega, completar consentimento, ler arquivo, revogar, observar 401, repetir com refresh. | Pendente |
-| ChatGPT Business | Mesmo roteiro, em workspace descartável, com e sem aprovação de administrador. | Pendente, disponibilidade por plano desconhecida |
+| ChatGPT Business | Mesmo roteiro, em workspace descartável, com e sem aprovação de administrador. | Pendente na conta real. Disponível no Business web segundo a documentação oficial |
 | Claude | Cliente pré-registrado nas configurações avançadas, callback `claude.ai`, leitura, revogação, refresh. | Pendente |
 
 Bloqueios específicos:
 
-1. `client_id` exato e forma de entrada do cliente pré-registrado no ChatGPT são desconhecidos. Sem isso, o redirect permitido não pode ser fixado sem tentativa real.
-2. Qual redirect o ChatGPT envia (estável ou por `callback_id`) com os metadados atuais. A allowlist não foi alterada.
-3. Disponibilidade do conector em ChatGPT pessoal e Business, e se Business exige aprovação de administrador.
-4. Se Claude e ChatGPT validam `iss`, enviam `resource` e suportam DPoP.
-5. Comportamento do ChatGPT com mais de uma conta ou perfil no mesmo cliente, e o que exibe quando o callback chega com sessão diferente da que iniciou.
-6. Build e smokes dependem de ambiente com dependências instaladas.
+1. Conferir o método de registro, o `client_id` e o callback exatos exibidos para cada instalação. A documentação descreve o callback estável com RFC 9207 e o callback por ID nos casos elegíveis. A allowlist ativa permaneceu inalterada.
+2. O ChatGPT documenta validação de `iss` e envio de `resource`. A validação de `iss` e o envio de `resource` em cada etapa pelo Claude, assim como DPoP nos dois provedores, ainda precisam de confirmação.
+3. Confirmar como cada assistente reage a 403 com desafio de escopo, 401 após revogação e rotação de refresh. Validar se o ChatGPT mantém as conexões esperadas nos perfis pessoal e Business. A documentação de múltiplas contas descreve perfis do serviço conectado dentro de um plugin; ela não comprova este cenário entre contas distintas de ChatGPT.
+4. Confirmar a migração do schema do Private e o Service Binding com dados descartáveis, antes de combinar novas Functions com o Worker.
 
 Procedimento reprodutível com contas descartáveis (sem arquivos reais do proprietário):
 
@@ -117,7 +121,9 @@ Não incluir segredos, tokens, códigos de autorização nem IDs reais em logs, 
 
 ## Fontes consultadas
 
+- OpenAI, [publicação no Business](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), [Quickstart pessoal](https://developers.openai.com/plugins/quickstart) e [cliente pré-registrado no portal](https://developers.openai.com/plugins/deploy/submission).
 - OpenAI, Apps SDK, autenticação: https://developers.openai.com/apps-sdk/build/auth e https://developers.openai.com/plugins/build/auth
+- Claude, [disponibilidade por plano e registro](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
 - Claude, autenticação de conectores: https://www.claude.com/docs/connectors/building/authentication
 - Claude, construção de conectores: https://claude.com/docs/connectors/building.md
 - Relatos de comunidade e issues (não normativos): fóruns OpenAI e `anthropics/claude-ai-mcp`.

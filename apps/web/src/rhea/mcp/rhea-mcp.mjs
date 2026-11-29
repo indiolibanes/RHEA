@@ -1,3 +1,4 @@
+import { admission } from './admission.mjs';
 import { DriveError } from '../drive-files.mjs';
 import { driveLinks, durableId } from './drive-link.mjs';
 import { organizationTools, organizeTool } from './organize.mjs';
@@ -87,8 +88,9 @@ async function credentials(request, cfg, db, action) {
     return new Response(null, { status: 200, headers: safeHeaders });
   }
   const resource = one(p, 'resource');
-  if (p.getAll('resource').length > 1 || (resource !== null && resource !== cfg.resource) ||
-      p.getAll('scope').length > 1 || (p.has('scope') && !normalizeScope(one(p, 'scope'), client, cfg))) return oauthError('invalid_target');
+  const requestedScope = p.has('scope') ? normalizeScope(one(p, 'scope'), client, cfg) : null;
+  if (p.getAll('resource').length > 1 || (resource !== null && resource !== cfg.resource)) return oauthError('invalid_target');
+  if (p.getAll('scope').length > 1 || (p.has('scope') && !requestedScope)) return oauthError('invalid_scope');
   const flow = one(p, 'grant_type');
   let token;
   if (flow === 'authorization_code') {
@@ -96,7 +98,7 @@ async function credentials(request, cfg, db, action) {
     if (!acceptsRedirect(client, callback) || !codeVerifier.test(verifier ?? '')) return oauthError('invalid_grant');
     token = await db.authorizationCode(one(p, 'code'), clientId, callback, await digest(verifier));
   } else if (flow === 'refresh_token') {
-    token = await db.renew(one(p, 'refresh_token'), clientId, p.has('scope') ? normalizeScope(one(p, 'scope'), client, cfg) : null);
+    token = await db.renew(one(p, 'refresh_token'), clientId, requestedScope);
   } else {
     return oauthError('unsupported_grant_type');
   }
@@ -108,8 +110,11 @@ async function mcp(request, cfg, db, fetcher) {
   if (origin && !allowedOrigins.has(origin) && origin !== cfg.origin) return new Response(null, { status: 403, headers: safeHeaders });
   const auth = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get('Authorization') ?? '');
   const grant = await db.access(auth?.[1]);
-  const authHeader = 'Bearer resource_metadata="' + cfg.origin + '/.well-known/oauth-protected-resource/mcp", scope="' + cfg.names.scope.read + '"';
-  if (!grant) return json({ error: 'invalid_token' }, 401, { 'WWW-Authenticate': authHeader });
+  const challenge = (scope, error) => 'Bearer ' + (error ? 'error="' + error + '", ' : '') +
+    'resource_metadata="' + cfg.origin + '/.well-known/oauth-protected-resource/mcp", scope="' + scope + '"';
+  if (!grant) return json({ error: 'invalid_token' }, 401, {
+    'WWW-Authenticate': challenge(cfg.names.scope.read, request.headers.has('Authorization') ? 'invalid_token' : null),
+  });
   if (!await db.rate('mcp:' + grant.actor, 45)) {
     return json({ error: 'rate_limit' }, 429, { 'Retry-After': '60' });
   }
@@ -135,18 +140,23 @@ async function mcp(request, cfg, db, fetcher) {
       serverInfo: { name: 'rhea', title: 'RHEA', version: '0.9.2' } });
   }
   if (call.method === 'ping') return rpc(call.id, {});
-  if (!hasScope(grant, cfg.names.scope.read)) {
-    return json({ error: 'insufficient_scope' }, 403, { 'WWW-Authenticate': authHeader.replace('Bearer ', 'Bearer error="insufficient_scope", ') });
-  }
-  const canPropose = cfg.clients.get(grant.client)?.propose && hasScope(grant, cfg.names.scope.propose);
+  const client = cfg.clients.get(grant.client);
+  const canPropose = client.propose && hasScope(grant, cfg.names.scope.propose);
   const linkId = durableId(grant.google);
-  const canOrganize = Boolean(linkId && cfg.google && cfg.clients.get(grant.client)?.organize && hasScope(grant, cfg.names.scope.organize));
+  const mayOrganize = Boolean(linkId && cfg.google && client.organize);
+  const canOrganize = mayOrganize && hasScope(grant, cfg.names.scope.organize);
   const tools = canOrganize ? [...readTools, ...organizationTools] : canPropose ? [...readTools, ...writeTools] : readTools;
   if (call.method === 'tools/list') return rpc(call.id, { tools: tools.map(item => ({ ...item, name: cfg.names.publicTool(item.name) })) });
   if (call.method !== 'tools/call') return rpcError(call.id, -32601, 'Method not found');
   const internalName = cfg.names.internalTool(call.params?.name);
   const tool = tools.find(tool => tool.name === internalName);
   const args = call.params?.arguments ?? {};
+  if (!tool && admission(cfg).listed(grant.actor)) {
+    const requiresOrganize = mayOrganize && organizationTools.some(item => item.name === internalName);
+    const requiresPropose = client.propose && writeTools.some(item => item.name === internalName);
+    const needed = requiresOrganize ? cfg.names.readOrganize : requiresPropose ? cfg.names.readPropose : null;
+    if (needed) return json({ error: 'insufficient_scope' }, 403, { 'WWW-Authenticate': challenge(needed, 'insufficient_scope') });
+  }
   if (!tool || !validate(tool, args)) return rpcError(call.id, -32602, 'Unknown tool or invalid arguments');
   const audit = { actor: await digest(cfg.secret + ':audit:' + grant.actor), client: grant.client, action: tool.name };
   await Promise.all([db.audit({ ...audit, result: 'started' }), db.activity(grant.id, timestamp())]);

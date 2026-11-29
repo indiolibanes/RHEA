@@ -2,7 +2,6 @@ import { host } from './host.mjs';
 import { mountMcpPanel } from './mcp-panel.mjs';
 
 const byId = id => document.getElementById(id);
-const tool = name => (host.tools ?? 'rhea') + '_' + name;
 const instructions = {
   gpt: {
     name: 'ChatGPT', guide: 'https://developers.openai.com/plugins/deploy/connect-chatgpt', url: 'https://chatgpt.com/', link: 'Abrir ChatGPT ↗',
@@ -36,6 +35,8 @@ export function mountAssistantConnect() {
   function render() {
     const provider = instructions[selector.value];
     const url = endpoint.value;
+    const namespace = endpoint.dataset.namespace || host.tools || 'rhea';
+    const tool = name => namespace + '_' + name;
     byId('mcp-setup-guide').href = provider.guide;
     byId('mcp-setup-guide').textContent = 'Guia oficial · ' + provider.name;
     byId('assistant-external').href = provider.url;
@@ -52,7 +53,7 @@ export function mountAssistantConnect() {
       'Se o conector estiver ausente ou a autorização tiver expirado, diga qual etapa falta. Para uma organização solicitada pelo usuário, use ' + tool('organize_files') + ' se a sessão permitir e a ferramenta estiver disponível. Se a permissão estiver ativa e a ferramenta estiver ausente, peça para atualizar a lista de ferramentas do conector.';
     byId('mcp-cli').hidden = !url || selector.value !== 'gemini';
     cli.value = url ? JSON.stringify({ mcpServers: { rheaDrive: { httpUrl: url,
-      oauth: { enabled: true, clientId: 'rhea-gemini-cli', scopes: ['rhea:read'] } } } }, null, 2) : '';
+      oauth: { enabled: true, clientId: 'rhea-gemini-cli', scopes: [namespace + ':read'] } } } }, null, 2) : '';
     status.textContent = '';
   }
 
