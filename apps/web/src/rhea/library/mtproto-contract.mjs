@@ -1,3 +1,4 @@
+import { catalogCaptionInput, catalogCaptionResponse } from './catalog-caption-contract.mjs';
 import { forumInput, forumResponse, isForumOperation } from './forum-contract.mjs';
 import { isMirrorOperation, mirrorInput, mirrorIssue, mirrorResponse } from './mirror-contract.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, rebuildLimit } from './organization-contract.mjs';
@@ -6,7 +7,7 @@ export const overviewLimit = 2 * 1024 * 1024;
 export const inventoryLimit = 500;
 const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', cancel: 'POST',
   inventory: 'POST', disconnect: 'POST', stagepreview: 'POST', stagecopy: 'POST',
-  forumtopics: 'POST', forumpage: 'POST',
+  forumtopics: 'POST', forumpage: 'POST', catalogcaptions: 'POST',
   mirrorstatus: 'POST', mirrorpreview: 'POST', mirrorapprove: 'POST', mirrornext: 'POST',
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST', rebuildqueue: 'GET', rebuildcancel: 'POST' };
@@ -16,6 +17,7 @@ const statusCodes = {
   expired: 409, channel_unavailable: 409, account_mismatch: 409, unsupported_delivery: 409,
   revoke_in_telegram: 409, stale_inventory: 409, busy: 409, rate_limited: 429, unavailable: 503,
   stage_preview: 200, stage_done: 200, stage_disabled: 409, stage_ineligible: 409, stage_changed: 409, stage_recovery: 409,
+  catalog_captions: 200,
   forum_topics: 200, forum_page: 200, forum_disabled: 409, forum_unavailable: 409,
   forum_changed: 409, forum_cursor_invalid: 400, forum_general: 409,
   mirror_disabled: 409, mirror_ineligible: 409, mirror_changed: 409, mirror_recovery: 409,
@@ -29,7 +31,7 @@ export function operationAllowed(operation, method) {
 
 export function acceptsInput(operation) {
   return isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel'].includes(operation);
+    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'catalogcaptions'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -37,6 +39,7 @@ const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$
 const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 export function inputFor(operation, value) {
+  if (operation === 'catalogcaptions') return catalogCaptionInput(value);
   if (operation === 'rebuildcancel') {
     return value?.confirm === true && jobToken(value.job) && Object.keys(value).length === 2 ?
       { job: value.job, confirm: true } : null;
@@ -124,6 +127,11 @@ export function mtprotoResult(state, extra = {}, operation) {
     if (state === 'rebuild_queue' && !activity && !selection?.order) return mtprotoResult('unavailable');
     if (activity) body.activity = activity;
     if (selection?.order) body.selection = selection;
+  }
+  if (state === 'catalog_captions') {
+    if (operation !== 'catalogcaptions') return mtprotoResult('unavailable');
+    body.results = catalogCaptionResponse(extra.results);
+    if (!body.results) return mtprotoResult('unavailable');
   }
   if (state === 'inventory') {
     const safe = overview(extra.inventory);

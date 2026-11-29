@@ -1,6 +1,6 @@
 import { compareTitleOrder, letterFor, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
 import { forumId } from './forum-contract.mjs';
-import { stripFansubPrefix } from './forum-names.mjs';
+import { canonicalReleaseName, stripFansubPrefix } from './forum-names.mjs';
 
 const filenameTitle = /^(?:\[[^\[\]]+\]\s*)*([^\[\]]+?)[ ._-]+[ST]\d{1,3}[ ._-]*E\d{1,4}(?=$|[^\p{L}\p{N}]|V\d)/iu;
 const numberedFansubTitle = /^(?:\[[^\[\]]+\][ ._-]*)+([^\[\]]+?)[ _-]+(?:(?:E|EP)[ ._-]*)?(\d{1,3})(?:v[1-9]\d?)?(?:[ ._-]+Final)?(?:[ ._-]*\[[^\[\]]+\])*[ ._-]*\.(?:mkv|mp4|avi|webm)$/iu;
@@ -88,7 +88,7 @@ export function groupTopicDocuments(posts, reference) {
     const filename = post.filename ?? '';
     const match = reference?.match(filename);
     const exact = match?.reason === 'exact' && match.series ? match : undefined;
-    const canonical = exact && !videoExtension.test(exact.name) ? exact.name + (filename.match(videoExtension)?.[0] ?? '') : exact?.name;
+    const canonical = canonicalReleaseName(filename, exact);
     const label = stripFansubPrefix(canonical ?? filename, reference);
     const metadata = parseEpisodeLabel(label);
     const numbered = metadata.episode === undefined ? numberedFansubEpisode(label) : null;
@@ -102,13 +102,15 @@ export function groupTopicDocuments(posts, reference) {
       const number = episodeOnly.exec(filename.normalize('NFKC'))?.[1];
       if (number !== undefined) metadata.episode = Number(number);
     }
-    const groupKey = title && JSON.stringify([titleKey(title, { foldDiacritics: false }), metadata.season ?? null]);
+    const edition = exact?.edition;
+    const groupKey = title && JSON.stringify([titleKey(title, { foldDiacritics: false }), metadata.season ?? null,
+      ...(edition ? [edition] : [])]);
     if (post.albumId) {
       if (!albumGroups.has(post.albumId)) albumGroups.set(post.albumId, new Set());
       albumGroups.get(post.albumId).add(groupKey);
     }
     if (!groupKey) { unassigned++; continue; }
-    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, posts: [] });
+    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition, referenceSeries: exact?.series, posts: [] });
     const group = groups.get(groupKey);
     group.posts.push({ id: post.id, filename, ...(canonical && canonical !== filename && { referenceName: canonical }),
       albumId: post.albumId, sizeBytes: post.sizeBytes,

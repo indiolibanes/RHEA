@@ -1,12 +1,22 @@
 const extension = /\.(?:mkv|mp4|webm|avi|ass|srt|m4v|mov|ts)$/i;
 const keyFor = value => value.normalize('NFC').replace(extension, '');
 const tags = value => [...new Set([...value.matchAll(/\[([a-f0-9]{8})\]/gi)].map(match => match[1].toUpperCase()))];
+const tokenCrc = /(?:^|[^\p{L}\p{N}])([a-f0-9]{8})(?=$|[^\p{L}\p{N}])/giu;
+const releaseHead = name => transportKey(name.replace(/^(\[[^\[\]]+\])?([^\[]+).*$/u, '$1$2'));
 const bracketedPrefix = /^\[([^\[\]]+)\][ ._-]*/u;
 const knownFansub = /^(Infinite[ ._]+Fansub)[ ._-]+(?=\S)/iu;
 const fileLine = /^(?:\[[^\[\]]+\]|#[^_\s]+_).*\[[^\[\]]+\]$/u;
 const prefixKey = value => value.toLowerCase().replace(/[ ._]+/gu, ' ');
 const seasonHeading = /^(?:(\d{1,3})(?:st|nd|rd|th|[ªº])?\s+(?:Season|Temporada)|(?:Season|Temporada)\s+(\d{1,3}))\b/iu;
 const collectionHeading = /^(?:animes?|(?:(?:letter|letra)\s+)?[a-z])$/iu;
+
+// Telegram filenames can contain percent escapes and flatten release brackets into underscores.
+function transportKey(value) {
+  try { value = decodeURIComponent(value); } catch { /* Keep a literal percent sign. */ }
+  return keyFor(value.normalize('NFKC')).replace(/^#(?=[^_\s]+[_\s])/u, '').toLowerCase()
+    .replace(/[\s_\-–—.\[\]]+/gu, ' ').trim();
+}
+
 
 // Only prefixes present in the reference or known release names are stripped from unbracketed text.
 export function stripFansubPrefix(filename, reference) {
@@ -17,6 +27,7 @@ export function filenameReference(markdown) {
   const byName = new Map();
   const byRelease = new Map();
   const byTag = new Map();
+  const byTransport = new Map();
   const prefixes = new Set();
   let parent = '';
   let series = '';
@@ -56,6 +67,9 @@ export function filenameReference(markdown) {
     const identity = JSON.stringify([name, series, section]);
     if (!byName.has(key)) byName.set(key, new Map());
     byName.get(key).set(identity, entry);
+    const transported = transportKey(name);
+    if (!byTransport.has(transported)) byTransport.set(transported, new Map());
+    byTransport.get(transported).set(identity, entry);
     const prefix = bracketedPrefix.exec(key);
     if (prefix && /\p{L}/u.test(prefix[1]) && prefix[1].length <= 64) {
       const tag = prefixKey(prefix[1]);
@@ -82,13 +96,27 @@ export function filenameReference(markdown) {
       const exact = byName.get(key) ?? (prefix && byRelease.get(prefixKey(prefix[1]) + '\0' + key.slice(prefix[0].length)));
       if (exact?.size === 1) return { ...exact.values().next().value, reason: 'exact' };
       if (exact?.size > 1) return { reason: 'ambiguous' };
-      const markers = tags(filename);
+      const transported = byTransport.get(transportKey(filename));
+      if (transported?.size === 1) return { ...transported.values().next().value, reason: 'exact' };
+      if (transported?.size > 1) return { reason: 'ambiguous' };
+      const markers = [...new Set([...transportKey(filename).matchAll(tokenCrc)].map(match => match[1].toUpperCase()))];
       if (markers.length !== 1) return { reason: 'unmatched' };
       const candidates = byTag.get(markers[0]);
-      if (candidates?.size === 1) return { ...candidates.values().next().value, reason: 'tag' };
+      if (candidates?.size === 1) {
+        const entry = candidates.values().next().value;
+        const head = releaseHead(entry.name);
+        const confirmed = entry.series && head && /(?:^| )(?:e|ep)?\d{1,4}(?:v\d+)?$/iu.test(head) &&
+          transportKey(filename).startsWith(head + ' ');
+        return { ...entry, reason: confirmed ? 'exact' : 'tag' };
+      }
       return { reason: candidates?.size ? 'ambiguous' : 'unmatched' };
     },
   };
+}
+
+export function canonicalReleaseName(filename, referenceMatch) {
+  if (referenceMatch?.reason !== 'exact' || !referenceMatch.series) return undefined;
+  return referenceMatch.name + (extension.test(referenceMatch.name) ? '' : filename.match(extension)?.[0] ?? '');
 }
 
 export function forumDocumentTotals(posts) {

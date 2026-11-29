@@ -336,13 +336,15 @@ test('queue progress stays readable during a Telegram write and distinguishes ol
   let release;
   w.fault.holdSend = new Promise(resolve => { release = resolve; });
   t.after(release);
+  // Busy also covers the source reads before the send. Snapshot the counter only once the write is held.
   for (let i = 0; i < 100; i++) {
-    if ((await w.call('status', plan)).state === 'busy') break;
+    if ((await w.queue()).activity?.io?.write === 1) break;
     await delay(30);
   }
   assert.equal((await w.call('status', plan)).state, 'busy');
   const reads = w.reads.count;
   const { job, io, ...running } = (await w.queue()).activity;
+  assert.equal(io.write, 1);
   assert.deepEqual(running, { phase: 'running', letter: 'K', total: 4, local: 0, backup: 0 });
   assert.match(job, /^[a-f0-9]{64}$/);
   assert.ok(io.read > 0);

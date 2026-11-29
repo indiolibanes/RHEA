@@ -1,3 +1,4 @@
+import { catalogCaptionRequestLimit } from '../../../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../../../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../../../src/rhea/library/mirror-contract.mjs';
 import { isOrganizationOperation, isRebuildOperation, rebuildRequestLimit } from '../../../src/rhea/library/organization-contract.mjs';
@@ -30,12 +31,13 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const organize = isOrganizationOperation(operation);
   const queue = operation === 'rebuildqueue';
   const cancel = operation === 'rebuildcancel';
-  if (staging || forum || mirror || organize || queue || cancel) {
+  const captions = operation === 'catalogcaptions';
+  if (staging || forum || mirror || organize || queue || cancel || captions) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
     if (!sameOrigin) return mtprotoResult('not_allowed');
-    if ((operation === 'stagecopy' || forum || organize || cancel || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    if ((operation === 'stagecopy' || forum || organize || cancel || captions || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
       return mtprotoResult('invalid_request');
     }
   }
@@ -47,7 +49,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   try {
     let value;
     if (acceptsBody) {
-      value = await boundedTelegramJson(request, isRebuildOperation(operation) ? rebuildRequestLimit : 1536);
+      value = await boundedTelegramJson(request, isRebuildOperation(operation) ? rebuildRequestLimit : captions ? catalogCaptionRequestLimit : 1536);
     } else if (request.body) {
       // Workers can expose a zero-byte POST as an empty stream.
       const reader = request.body.getReader();
@@ -84,6 +86,10 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
     if (payload?.state === 'inventory' && operation !== 'inventory') return mtprotoResult('unavailable');
     if ((payload?.state === 'rebuild_queue') !== (queue && payload?.state === 'rebuild_queue')) return mtprotoResult('unavailable');
     if (['rebuild_cancel_requested', 'rebuild_cancel_conflict'].includes(payload?.state) && !cancel) return mtprotoResult('unavailable');
+    if (payload?.state === 'catalog_captions' && (!captions || !Array.isArray(payload.results) ||
+        payload.results.length !== input.posts.length || payload.results.some((row, index) => row?.id !== input.posts[index].id))) {
+      return mtprotoResult('unavailable');
+    }
     const safe = mtprotoResult(payload?.state, payload ?? {}, operation);
     return safe.status === result.status ? safe : mtprotoResult('unavailable');
   } catch {

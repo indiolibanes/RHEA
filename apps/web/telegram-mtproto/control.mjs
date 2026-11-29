@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
 import { stagingControl } from './staging.mjs';
+import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
 import { archiveCancelledRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
@@ -250,13 +251,19 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       return { state: 'disconnected' };
     }
     // Status and approval bookkeeping never touch Telegram; a batch needs reads and writes; everything else reads.
-    const batch = operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
+    const batch = operation === 'catalogcaptions' || operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
     const held = operation === 'rebuildstatus' || operation === 'organizestatus' || operation === 'mirrorstatus' ? 0 :
       batch ? waitFor('read', 'write') : waitFor('read');
     if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
     if (operation === 'inventory') {
       if (!saved) return { state: 'disconnected' };
       return withClient(saved, client => client.inventory());
+    }
+    if (operation === 'catalogcaptions') {
+      if (!saved) return { state: 'disconnected' };
+      if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId) return { state: 'not_allowed' };
+      if (queuedPlan || cancellation || queueLoading) return { state: 'busy' };
+      return withClient(saved, client => client.catalogCaptions(input));
     }
     if (isForumOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
@@ -407,7 +414,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (busy || cancellationRequest) return mtprotoResult('busy');
     busy = true;
     try {
-      const limit = isRebuildOperation(operation) ? rebuildRequestLimit : 1536;
+      const limit = isRebuildOperation(operation) ? rebuildRequestLimit :
+        operation === 'catalogcaptions' ? catalogCaptionRequestLimit : 1536;
       const value = request.body ? await boundedTelegramJson(request, limit).catch(() => null) : undefined;
       const input = inputFor(operation, value);
       if (!input) return mtprotoResult('invalid_request');
