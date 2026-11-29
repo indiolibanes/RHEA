@@ -75,6 +75,25 @@ state = {'backup': 'ok', 'lookup': [], 'local_closed': True, 'replacement': Fals
 def respond(route):
     request = route.request
     url = request.url
+    if '/telegram-reference' in url:
+        assert request.method == 'GET'
+        if 'reference' in state:
+            route.fulfill(body=state['reference'], content_type='text/plain; charset=utf-8')
+        else:
+            route.fulfill(status=404, json={'code': 'reference_missing'})
+        return
+    if '/infoanime' in url:
+        query = dict(re.findall(r'[?&]([a-z]+)=([^&]*)', url))
+        if query.get('op') == 'fansubs':
+            route.fulfill(json={'state': 'fansubs', 'fansubs': ['Fixture']})
+        elif query.get('op') == 'search':
+            route.fulfill(json={'state': 'works', 'works': []})
+        else:
+            route.fulfill(status=404, json={'state': 'invalid_request'})
+        return
+    if '/anime-metadata' in url and request.method == 'GET':
+        route.fulfill(json={'malConfigured': bool(state.get('mal_binding'))})
+        return
     if '/anime-metadata' in url:
         lookups.append(request.post_data_json)
         status, payload = state['lookup'].pop(0)
@@ -135,6 +154,8 @@ def respond(route):
         route.fulfill(json={'state': 'forum_page', 'forum': {'next': None, 'topicId': 1, 'channelId': state['forum_id'], 'posts': [
             *extra, {'id': 37, 'kind': 'document', 'filename': '[Fixture]_Tsuki_ga_Kirei_01_[1280x720].mkv', 'sizeBytes': GIB},
             {'id': 30, 'kind': 'document', 'filename': '[Fixture]_Tsuki_ga_Kirei_10_[1280x720][synthetic_release_tag_that_is_long_enough_to_force_wrapping_on_a_phone].mkv', 'sizeBytes': GIB}]}})
+    elif operation == 'rebuildqueue':
+        route.fulfill(json={'state': 'mirror_idle'})
     elif operation.startswith('rebuild'):
         # The backup group's Letter topic (id 8) is the second destination whenever the plan includes it.
         dual = data.get('backupTopicId') == 8
@@ -303,6 +324,9 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
 
     if name == 'mobile-light':
         # A separate provider request uses only the edited title and provider name.
+        # Without a server binding the tab offers the session-only Client ID.
+        page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+        expect(page.locator('#mal-settings')).to_be_visible()
         page.locator('#mal-settings > summary').click()
         page.locator('#mal-client-id').fill('a' * 32)
         page.get_by_role('button', name='Usar nesta sessão').click()

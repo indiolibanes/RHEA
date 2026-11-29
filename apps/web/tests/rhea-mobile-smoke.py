@@ -64,6 +64,9 @@ def mock(route):
             assert request.method == 'GET'
             route.fulfill(status=409, json={'state': 'mirror_disabled'})
             return
+        if operation == 'forumtopics':
+            route.fulfill(status=409, json={'state': 'disconnected'})
+            return
         mtproto_calls.append(operation)
         if operation.startswith('organize'):
             organization_steps.append(operation)
@@ -146,6 +149,14 @@ def mock(route):
     if action == 'telegram':
         assert request.method in ('GET', 'POST') and request.post_data is None
         response = {'state': 'ready' if request.method == 'GET' else 'verified'}
+    elif action == 'telegram-reference':
+        assert request.method == 'GET'
+        status = 404
+        response = {'code': 'reference_missing'}
+    elif action == 'infoanime':
+        response = {'state': 'fansubs', 'fansubs': []}
+    elif action == 'anime-metadata' and request.method == 'GET':
+        response = {'malConfigured': False, 'mal': 'missing'}
     elif action == 'anime-metadata':
         if request.post_data_json == {'title': 'Tari Tari'}:
             if anime_available:

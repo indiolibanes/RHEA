@@ -4,6 +4,7 @@ import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
 import { previewType } from '../../../src/rhea/preview-types.mjs';
+import { readTelegramReference } from '../../../src/rhea/telegram-reference.mjs';
 import { driveStatusMessage } from '../../../src/rhea/oauth-status.mjs';
 import { tokenFailureCode, tokenTransportFailure } from '../../../src/rhea/oauth-token-errors.mjs';
 
@@ -347,7 +348,7 @@ async function download(url, service) {
 }
 
 const methods = { status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
-  files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', bootstrap: 'POST', reserve: 'POST',
+  files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', 'telegram-reference': 'GET', bootstrap: 'POST', reserve: 'POST',
   start: 'POST', chunk: 'PUT', 'mcp-grants': 'GET', 'mcp-review': 'GET', 'mcp-approve': 'POST', 'mcp-unlink': 'POST', 'mcp-plans': 'GET', 'mcp-plan-review': 'POST', 'mcp-plan-execute': 'POST', folder: 'POST', rename: 'POST', move: 'POST', trash: 'POST' };
 
 export async function onRequest({ request, env, data, params }) {
@@ -415,6 +416,16 @@ export async function onRequest({ request, env, data, params }) {
       throw new RheaError(403, 'A conta Google mudou. Atualize a conexão e confira o destino.');
     }
     const service = driveFiles(session.token);
+    if (action === 'telegram-reference') {
+      let version = {};
+      const bytes = await readTelegramReference(service, file => { version = file; });
+      return new Response(bytes, { headers: {
+        ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment',
+        ...(version.modifiedTime && { 'X-Rhea-Reference-Modified': version.modifiedTime }),
+        ...(version.md5 && { 'X-Rhea-Reference-Version': version.md5.slice(0, 8) }),
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      } });
+    }
     if (action === 'files') return json(await service.listing(folderParams(url)));
     if (action === 'preview') return await renderPreview(url, service);
     if (action === 'download') return await download(url, service);
