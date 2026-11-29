@@ -395,13 +395,13 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         assert sum(call.startswith('organize') for call in calls) == organization_calls
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('5 publicações')
         expect(page.locator('#enrich-publish-status')).to_contain_text('a leitura ficou incompleta')
-        expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+        expect(page.locator('#enrich-write-authorize')).to_be_disabled()
         state['rebuild_blocked'] = False
         page.locator('#enrich-check-destinations').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('5 publicações por destino')
         assert 'rebuildnext' not in calls
         state['rebuild_waits'] = [2]
-        page.get_by_role('button', name='Autorizar e executar').click()
+        page.get_by_role('button', name='Autorizar escrita').click()
         expect(page.locator('#enrich-publish-wait')).to_be_visible()
         expect(page.locator('#enrich-publish-run')).to_be_hidden()
         expect(page.locator('#enrich-publish-status')).to_contain_text('Backup 5/5', timeout=10000)
@@ -421,7 +421,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
                            (200, {'state': 'candidates', 'candidates': [candidate]})]
         page.get_by_role('button', name='Organizar letra T').click()
         expect(page.locator('#enrich-publish-status')).to_contain_text('7 publicações por destino')
-        expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+        expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
         assert len(lookups) == previous_count
         state['extra_intake'] = False
         state['replacement'] = False
@@ -550,7 +550,7 @@ def scenario_backup(playwright):
     state['backup'] = 'ok'
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-publish-status')).to_contain_text('Fixture backup / Letter T')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
     state['backup'] = 'unconfigured'
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ser autorizado no Railway')

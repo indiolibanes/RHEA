@@ -206,6 +206,10 @@ def respond(route):
         current = data['currentTopicId']
         order = data['order']
         assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        if state.get('occupied'):
+            route.fulfill(status=409, json={'state': 'mirror_ineligible', 'occupied': state['occupied'],
+                'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty'}})
+            return
         if state.get('recover_existing'):
             state['saved_plan'] = {**data, 'order': list(reversed(order))}
             route.fulfill(status=409, json={'state': 'mirror_recovery',
@@ -346,7 +350,7 @@ def scenario_letter_k(playwright, viewport, mobile, label):
     report['letter_k_reads'] = letter_reads
 
     expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 243 publicações')
-    approve = page.get_by_role('button', name='Autorizar e executar')
+    approve = page.get_by_role('button', name='Autorizar escrita')
     expect(approve).to_be_visible()
     expect(page.locator('#enrich-publish-status')).to_contain_text('243 publicações por destino')
     expect(page.locator('#enrich-publish-dialog')).to_be_hidden()
@@ -363,11 +367,12 @@ def scenario_execute(playwright):
     browser, page, errors = launch(playwright)
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
-    approve = page.get_by_role('button', name='Autorizar e executar')
+    approve = page.get_by_role('button', name='Autorizar escrita')
     expect(approve).to_be_visible()
     assert copies() == [], calls
     approve.click()
-    expect(approve).to_be_hidden()
+    expect(approve).to_be_disabled()
+    expect(page.get_by_role('button', name='Refazer escrita')).to_be_disabled()
     expect(page.locator('#enrich-publish-status')).to_contain_text('[NEW] 0/243')
     page.clock.run_for(2_100)
     expect(page.locator('#enrich-publish-wait')).to_contain_text('00:07')
@@ -394,7 +399,7 @@ def scenario_recover_existing(playwright):
     page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-publish-status')).to_contain_text('no tópico [NEW]')
     expect(page.locator('#enrich-progress-local-text')).to_contain_text('8 de 243 verificadas')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     assert not copies(), calls
     assert not errors, errors
     browser.close()
@@ -412,7 +417,7 @@ def scenario_visible_queue(playwright):
     page.get_by_role('button', name='Organizar letra T').click()
     expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
     expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     state['live_activity'].update(local=243, backup=17)
     page.clock.run_for(4100)
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 17 de 243 verificadas')
@@ -477,7 +482,7 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel).to_have_attribute('data-phase', 'idle')
     expect(panel.locator('#enrich-activity-io')).to_be_hidden()
     expect(panel.locator('#enrich-activity-feedback')).to_contain_text('Você já pode iniciar outra reconstrução')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
     assert len(telegram(operation='rebuildcancel')) == 1 and not copies(), calls
     assert not errors, errors
     browser.close()
@@ -549,11 +554,11 @@ def scenario_backup_closed(playwright):
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-backup-status')).to_contain_text('está fechado')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     assert copies() == [] and not telegram(operation='rebuildpreview'), calls
     state['backup_closed'] = False
     page.get_by_role('button', name='Organizar letra K').click()
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_visible()
+    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
     assert copies() == [], calls
     no_overflow(page, 'backup')
     assert not errors, errors
@@ -588,7 +593,7 @@ def scenario_markdown_and_metadata(playwright):
         now = page.evaluate('Date.now()')
         page.clock.pause_at((now + 1_000) / 1000)
         page.get_by_role('button', name='Organizar letra K').click()
-        approve = page.get_by_role('button', name='Autorizar e executar')
+        approve = page.get_by_role('button', name='Autorizar escrita')
         expect(approve).to_be_visible()
         metadata = page.locator('#enrich-rebuild-metadata')
         for _ in range(120):
@@ -651,8 +656,33 @@ def scenario_reference_missing(playwright):
     page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-rebuild-status')).to_contain_text('só é copiada com os nomes do Markdown')
     expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum Markdown de referência')
-    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     assert copies() == [] and not telegram(operation='rebuildpreview'), calls
+    assert not errors, errors
+    browser.close()
+
+
+def scenario_occupied_topics(playwright):
+    # The write always starts from empty topics: both occupied topics are named, then emptied and checked again.
+    fresh_state(occupied=['destination', 'local'])
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    alert = page.locator('#enrich-write-alert')
+    expect(alert).to_contain_text('Os tópicos Letter K [NEW] e Letter K do grupo de backup já têm arquivos.')
+    expect(alert).to_contain_text('apague esses arquivos no Telegram e toque em Tentar novamente')
+    expect(page.locator('#enrich-write-authorize')).to_be_disabled()
+    snap_element(page, '#enrich-rebuild', 'mobile-10-occupied')
+    state['occupied'] = ['local']
+    page.get_by_role('button', name='Tentar novamente').click()
+    expect(alert).to_contain_text('O tópico Letter K [NEW] já tem arquivos.')
+    state.pop('occupied')
+    page.get_by_role('button', name='Tentar novamente').click()
+    expect(page.get_by_role('button', name='Autorizar escrita')).to_be_enabled()
+    expect(page.get_by_role('button', name='Refazer escrita')).to_be_enabled()
+    expect(alert).to_be_hidden()
+    snap_element(page, '#enrich-rebuild', 'mobile-11-ready')
+    assert copies() == [], calls
     assert not errors, errors
     browser.close()
 
@@ -690,5 +720,6 @@ with sync_playwright() as playwright:
         scenario_backup_closed(playwright)
         scenario_markdown_and_metadata(playwright)
         scenario_reference_missing(playwright)
+        scenario_occupied_topics(playwright)
 print(json.dumps(report))
 print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

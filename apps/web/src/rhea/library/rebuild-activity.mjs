@@ -47,7 +47,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
         'Cópia interrompida. O leitor não conseguiu confirmar uma publicação ' +
           (value.issue.side === 'local' || value.backup === undefined ? 'no [NEW].' : 'no backup.') :
         'Cópia interrompida. O progresso verificado foi preservado.',
-      done: 'Reconstrução concluída.',
+      done: 'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
       cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
     };
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
@@ -55,7 +55,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
     // The dark control card stays after the copy ends, so the result is read where the progress was followed.
-    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'done', 'stopped'].includes(value.phase));
+    // A finished run is only reported: the next write always starts from empty topics, never from 100%.
+    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped'].includes(value.phase));
     stage.hidden = !active;
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active;
@@ -83,7 +84,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       cancelJob = undefined;
       feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
     }
-    counts.hidden = !value.total;
+    counts.hidden = !value.total || value.phase === 'done';
     const sides = [value.local, value.backup].filter(count => count !== undefined);
     const overall = share(sides.reduce((sum, count) => sum + count, 0), (value.total ?? 0) * sides.length);
     ring.style.setProperty('--pct', String(overall));
