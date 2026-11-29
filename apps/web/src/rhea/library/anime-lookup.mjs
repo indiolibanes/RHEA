@@ -19,6 +19,7 @@ export function aniListIdFromLink(value) {
     return undefined;
   }
 }
+export const hasSessionMalClientId = () => Boolean(sessionMalClientId);
 export function setSessionMalClientId(value) {
   sessionMalClientId = validMalClientId(value) ? value : undefined;
 }

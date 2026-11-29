@@ -199,7 +199,13 @@ export function organizationPublication(get, endpoint) {
     container.hidden = false;
   }
 
-  function prepare(value, rebuildIds) {
+  // Optional work covered by the same authorization and done before the copy (e.g. applying the Markdown release
+  // names to the source captions). It returns true when it changed Telegram, so the plan is checked again.
+  let beforeApprove;
+  let approveAfterPreview = false;
+
+  function prepare(value, rebuildIds, options = {}) {
+    if (!approved) beforeApprove = options.beforeApprove;
     // A read-only refresh can render the same plan while its review or copy is in progress.
     if (isAutomaticRebuild() && approved) return;
     if (JSON.stringify(value) === JSON.stringify(selection) &&
@@ -436,13 +442,18 @@ export function organizationPublication(get, endpoint) {
             status.textContent = 'Conferência concluída. ' + ids.length +
               (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
               [preview.localDestination, preview.destination].filter(Boolean).join(' · ');
-            review.hidden = false;
-            return;
+            if (approveAfterPreview) {
+              // The operator already authorized; the plan was only checked again after the caption step.
+              approveAfterPreview = false;
+              approved = true;
+              nextAction = 'approve';
+            } else review.hidden = false;
+          } else {
+            get('publish-files').replaceChildren(...preview.posts.map(post =>
+              Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));
+            status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
+            dialog.showModal();
           }
-          get('publish-files').replaceChildren(...preview.posts.map(post =>
-            Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));
-          status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
-          dialog.showModal();
         } else {
           if (isAutomaticRebuild() && result.queued === true) queued = true;
           display(result);
@@ -495,8 +506,30 @@ export function organizationPublication(get, endpoint) {
       status.focus();
       retryUntil = 0;
       resumeAfterWait = true;
-      saveCopy();
-      void handle('approve', true);
+      const step = beforeApprove;
+      beforeApprove = undefined;
+      if (!step) {
+        saveCopy();
+        void handle('approve', true);
+        return;
+      }
+      const controller = new AbortController();
+      active = controller;
+      void step(controller.signal, text => { status.textContent = text; }).then(changed => {
+        if (active === controller) active = undefined;
+        if (controller.signal.aborted) return;
+        saveCopy();
+        if (changed) {
+          approveAfterPreview = true;
+          void handle('preview', true);
+        } else void handle('approve', true);
+      }, () => {
+        if (active === controller) active = undefined;
+        if (controller.signal.aborted) return;
+        approved = false;
+        review.hidden = false;
+        status.textContent = 'Os nomes do Markdown não foram aplicados e nada foi copiado. Toque em Autorizar e executar para tentar de novo.';
+      });
     } else void handle('preview');
   });
   get('publish-approve').addEventListener('click', () => {
