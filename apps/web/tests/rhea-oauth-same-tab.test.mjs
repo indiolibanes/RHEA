@@ -9,6 +9,8 @@ const api = readFileSync(new URL('../functions/api/rhea/[action].js', import.met
 
 test('Google Drive connect keeps OAuth on the same browser tab', () => {
   assert.match(page, /id="drive-connect" href=\{apiPath\('connect'\)\}/);
+  // Usable before (or without) JavaScript; tools.mjs hides it only when Drive is not configured.
+  assert.doesNotMatch(page.match(/<a[^>]*id="drive-connect"[^>]*>/)[0], /\shidden(?:\s|>|=)/);
   const link = page.match(/<a[^>]*id="drive-connect"[^>]*>/)?.[0];
   assert.ok(link, 'Drive OAuth link must exist');
   assert.doesNotMatch(link, /target=/, 'No target=_blank or new browser context');
