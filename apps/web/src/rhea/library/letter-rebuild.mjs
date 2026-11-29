@@ -2,6 +2,10 @@ import { alphabeticDestination, groupTopicDocuments, sortAnimeEpisodes } from '.
 import { compareTitleOrder, letterFor, titleKey } from './catalog.mjs';
 
 const key = title => titleKey(title, { foldDiacritics: false });
+// A cover written "K-ON!!" belongs to the files of "K-On!": letters and digits decide.
+const compact = title => titleKey(title).replace(/[^\p{L}\p{N}]+/gu, '');
+const sameWork = (group, title) => [group.title, group.referenceSeries].some(name => name &&
+  (key(name) === key(title) || compact(name) === compact(title)));
 const startId = group => group.header?.id ?? Math.min(...group.posts.map(post => post.id));
 
 export function letterRebuildTopics(letter, topics, intakeTopicId) {
@@ -34,16 +38,24 @@ export function planLetterRebuild({ letter, currentPosts, intakeGroup, intakeTit
   const current = existing.groups.map(group => ({ ...group, origin: 'current' }));
   for (const [index, section] of existing.sections.entries()) {
     const end = existing.sections[index + 1]?.id ?? Infinity;
-    const match = current.find(group => !group.header && key(group.title) === key(section.title) &&
+    const match = current.find(group => !group.header && sameWork(group, section.title) &&
       group.posts[0]?.id >= section.id && group.posts[0].id < end);
     if (match) match.header = { ...section, trusted: true };
-    else if (!current.some(group => key(group.title) === key(section.title))) {
-      current.push({ title: section.title, header: section, posts: [], origin: 'current' });
+    else if (!current.some(group => sameWork(group, section.title))) {
+      current.push({ title: section.title, key: JSON.stringify(['cover', section.id]), header: section, posts: [], origin: 'current' });
     }
   }
   const incoming = (intakeWorks ?? [{ ...intakeGroup, title: intakeTitle, detectedTitle: intakeGroup.title }])
     .filter(group => letterFor(group.title) === letter)
     .map(group => ({ ...group, origin: 'intake' }));
+  // A cover in the letter whose files arrive from Requests leads those files instead of standing alone.
+  for (const cover of current.filter(group => group.header && !group.posts.length)) {
+    const work = incoming.filter(group => !group.header && sameWork(group, cover.title))
+      .sort((a, b) => season(a) - season(b) || startId(a) - startId(b))[0];
+    if (!work) continue;
+    work.header = cover.header;
+    current.splice(current.indexOf(cover), 1);
+  }
   const groups = [...current, ...incoming].sort((a, b) =>
     Number(letterFor(a.title) !== letter) - Number(letterFor(b.title) !== letter) ||
     compareWork(a, b) || startId(a) - startId(b));

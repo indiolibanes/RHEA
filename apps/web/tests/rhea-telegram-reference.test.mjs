@@ -59,3 +59,26 @@ test('rejects a partial or size-inconsistent Drive response', async () => {
     await assert.rejects(readTelegramReference(fixture({ media: reply })), { code: 'reference_incomplete' });
   }
 });
+
+test('finds the Markdown kept in the authorized root under another name', async () => {
+  const other = { ...file, id: 'other-file', name: 'File_Names_Restructured.md' };
+  const notes = { ...file, id: 'notes-file', name: 'Notas.md' };
+  const withFiles = files => fixture({
+    matches: async () => [],
+    listing: async options => {
+      assert.deepEqual([options.id, options.kind], [root.id, 'file']);
+      return { files };
+    },
+    authorize: async id => ({ file: [other, notes].find(item => item.id === id) }),
+    media: async id => {
+      assert.equal(id, 'other-file');
+      return new Response(bytes);
+    },
+  });
+  let seen;
+  assert.deepEqual(await readTelegramReference(withFiles([other]), version => { seen = version; }), bytes);
+  assert.equal(seen.name, 'File_Names_Restructured.md');
+  assert.deepEqual(await readTelegramReference(withFiles([notes, other])), bytes, 'the name that lists names wins');
+  await assert.rejects(readTelegramReference(withFiles([])), { code: 'reference_missing' });
+  await assert.rejects(readTelegramReference(withFiles([{ ...notes, name: 'Notas.txt', mimeType: 'text/plain' }])), { code: 'reference_missing' });
+});

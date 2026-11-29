@@ -534,7 +534,7 @@ export function organizationPublication(get, endpoint) {
         if (controller.signal.aborted) return;
         approved = false;
         review.hidden = false;
-        status.textContent = 'Os nomes do Markdown não foram aplicados e nada foi copiado. Toque em Autorizar e executar para tentar de novo.';
+        status.textContent = 'Os nomes do Markdown e as fichas não foram aplicados e nada foi copiado. Toque em Autorizar e executar para tentar de novo.';
       });
     } else void handle('preview');
   });

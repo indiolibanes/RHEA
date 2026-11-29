@@ -42,6 +42,11 @@ let visible = 80;
 
 function current() { return inventories.get(Number(topicSelect.value)); }
 
+// Whether the Markdown reference is in use, still loading, or why it is missing (as shown under the button).
+export function referenceStatus() {
+  return { loaded: Boolean(reference), loading: Boolean(referenceRequest), message: get('reference-status').textContent };
+}
+
 export function forumEnrichmentSnapshot() {
   const selected = current();
   if (!selected) return undefined;
@@ -364,7 +369,7 @@ async function refreshReference() {
         return;
       }
       notice(payload?.code === 'reference_missing' ?
-        'Confira se RHEA - Referência de nomes.md está na raiz autorizada da RHEA e acessível à conta conectada.' :
+        'Nenhum Markdown de referência na pasta da RHEA no Drive. Envie o arquivo .md pela aba Armazenamento (de preferência com o nome "RHEA - Referência de nomes.md") e toque em Atualizar Markdown.' :
         payload?.code === 'reference_ambiguous' ? 'Confira se há apenas uma referência com esse nome na pasta da RHEA.' :
         response.status === 413 || response.status === 415 ? 'Use um arquivo Markdown de até 2 MiB.' :
         'Não foi possível atualizar o Markdown do Drive. Tente novamente.');
@@ -377,6 +382,8 @@ async function refreshReference() {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await response.arrayBuffer());
     if (signal.aborted) return;
     const modified = Date.parse(response.headers.get('X-Rhea-Reference-Modified') ?? '');
+    let fileName = '';
+    try { fileName = decodeURIComponent(response.headers.get('X-Rhea-Reference-Name') ?? ''); } catch { /* Name is only shown. */ }
     const version = Number.isFinite(modified) ? 'versão de ' + new Intl.DateTimeFormat('pt-BR',
       { dateStyle: 'short', timeStyle: 'short' }).format(modified) : '';
     if (referenceSource !== text) {
@@ -392,13 +399,16 @@ async function refreshReference() {
       render();
     }
     feedback.textContent = 'Referência de nomes em uso: ' + reference.count +
-      (reference.count === 1 ? ' nome' : ' nomes') + (referenceVersion ? ', ' + referenceVersion : '') + ', do Google Drive.';
+      (reference.count === 1 ? ' nome' : ' nomes') + (referenceVersion ? ', ' + referenceVersion : '') + ', do Google Drive' +
+      (fileName ? ' (' + fileName + ')' : '') + '.';
   } catch {
     if (!signal.aborted) notice('Não foi possível ler o Markdown do Drive. Tente novamente.');
   } finally {
     if (referenceRequest === request) {
       referenceRequest = undefined;
       get('reference').disabled = false;
+      // The letter plan waits for the reference: tell it the load ended, whatever the outcome.
+      if (!signal.aborted) notifyInventoryChanged();
     }
   }
 }
