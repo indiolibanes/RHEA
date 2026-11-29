@@ -360,13 +360,16 @@ with sync_playwright() as playwright:
     page.locator('.section-nav a[href="/rhea/library"]').click()
     expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     telegram_tab = page.locator('.section-nav a[aria-current="page"]')
-    expect(page.locator('body')).to_have_css('background-color', 'rgb(23, 43, 64)')
+    expect(page.locator('body')).to_have_css('background-color', 'rgb(10, 44, 92)')
     expect(page.locator('#telegram h1')).to_have_css('color', 'rgb(255, 255, 255)')
     assert_header_motion(page, '#telegram', '#telegram h1')
-    expect(page.locator('.mobile-head')).to_have_css('background-color', 'rgb(32, 57, 80)')
+    # The header keeps the translucent RHEA glass over the blue page.
+    expect(page.locator('.mobile-head')).to_have_css('background-color', re.compile(r'^color\(srgb 0\.0588\d* 0\.2274\d* 0\.4549\d* / 0\.92\)$'))
     expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
-    expect(telegram_tab).to_have_css('background-color', 'rgba(14, 77, 145, 0.89)')
-    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
+    expect(telegram_tab).to_have_css('background-color', 'rgb(20, 82, 159)')
+    # Each destination keeps its hue in the navigation: MEGA is red with white text.
+    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('background-color', 'rgb(179, 33, 63)')
+    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('color', 'rgb(255, 255, 255)')
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
     page.wait_for_timeout(300)
     assert_library_calls(telegram=1)
@@ -486,9 +489,12 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
     expect(page.get_by_role('link', name='MEGA', exact=True)).to_have_attribute('aria-current', 'page')
     mega_tab = page.locator('.section-nav a[href="/rhea/mega"]')
-    assert mega_tab.evaluate(tab_style) == drive_tab_style
-    expect(page.locator('body')).to_have_css('background-color', workspace_background)
-    expect(page.locator('#mega-load')).to_have_css('background-color', drive_tab_style[0])
+    expect(mega_tab).to_have_css('color', 'rgb(255, 255, 255)')
+    expect(mega_tab).to_have_css('background-color', 'rgb(156, 26, 54)')
+    expect(page.locator('body')).to_have_css('background-color', 'rgb(94, 13, 34)')
+    # White details on the red page: the primary action is white with dark red text.
+    expect(page.locator('#mega-load')).to_have_css('background-color', 'rgb(255, 255, 255)')
+    expect(page.locator('#mega-load')).to_have_css('color', 'rgb(94, 13, 34)')
     assert_header_motion(page, '.mega-hero', '.mega-hero h1')
 
     policy = page.locator('meta[http-equiv="content-security-policy"]').get_attribute('content')
