@@ -150,6 +150,8 @@ def respond(route):
         return
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
+    elif operation == 'rebuildqueue' and state.get('live_activity'):
+        route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
     elif operation == 'forumtopics':
         if data.get('scope') == 'backup':
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '11111', 'scope': 'backup', 'topics': [
@@ -357,6 +359,35 @@ def scenario_recover_existing(playwright):
     browser.close()
 
 
+def scenario_visible_queue(playwright):
+    fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    panel = page.locator('#enrich-activity')
+    expect(panel).to_be_visible()
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
+    page.get_by_role('button', name='Organizar letra T').click()
+    expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T [NEW]')
+    expect(panel.get_by_role('status')).to_have_text('Letra K · Reconstrução em andamento.')
+    expect(page.get_by_role('button', name='Autorizar e executar')).to_be_hidden()
+    state['live_activity'].update(local=243, backup=17)
+    page.clock.run_for(4100)
+    expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Letter K · 17 de 243 verificadas')
+    assert not copies() and not telegram(operation='rebuildpreview'), calls
+    state['live_activity'].update(phase='waiting', retryAt=page.evaluate('Date.now()') + 30_000)
+    page.clock.run_for(4200)
+    expect(panel.get_by_role('status')).to_contain_text('O leitor retoma automaticamente')
+    expect(panel.get_by_role('timer')).to_contain_text('Retomada em')
+    state['live_activity'] = {'phase': 'legacy'}
+    page.clock.run_for(8200)
+    expect(panel.get_by_role('status')).to_contain_text('registro antigo sem identificação')
+    expect(panel.locator('#enrich-activity-counts')).to_be_hidden()
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_context(playwright):
     # A held K read, then the operator switches to T: the late K answer must not touch the screen.
     fresh_state(hold={('forumpage', 30, None)})
@@ -460,6 +491,7 @@ with sync_playwright() as playwright:
         scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
         scenario_execute(playwright)
         scenario_recover_existing(playwright)
+        scenario_visible_queue(playwright)
         scenario_context(playwright)
         scenario_backup_closed(playwright)
 print(json.dumps(report))

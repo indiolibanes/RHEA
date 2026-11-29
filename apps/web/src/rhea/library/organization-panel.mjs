@@ -1,5 +1,6 @@
 import { organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
 import { formatWait } from './telegram-wait.mjs';
+import { watchRebuildActivity } from './rebuild-activity.mjs';
 
 export function organizationPublication(get, endpoint) {
   const container = get('publish');
@@ -31,6 +32,26 @@ export function organizationPublication(get, endpoint) {
   let recovery;
   let queued = false;
   let pollTimer;
+  let previewDeferred = false;
+  const activity = watchRebuildActivity(get, endpoint, updateActivity);
+
+  function updateActivity() {
+    if (!rebuild) return;
+    if (activity.blocks && !approved) {
+      previewDeferred = true;
+      approval = undefined;
+      review.hidden = true;
+      if (dialog.open) dialog.close();
+      status.textContent = 'Veja o painel Reconstrução no Telegram antes de iniciar outra cópia.';
+    } else if (approved && queued && activity.current?.letter === selection.letter) {
+      clearTimeout(pollTimer);
+      clearInterval(retryTimer);
+      container.hidden = true;
+    } else if (previewDeferred && !active) {
+      previewDeferred = false;
+      void handle('preview', true);
+    }
+  }
 
   function savedCopy() {
     try {
@@ -75,13 +96,11 @@ export function organizationPublication(get, endpoint) {
   }
 
   function clear() {
-    queueRequest?.abort();
-    queueRequest = undefined;
     active?.abort();
     active = selection = approval = reconstructionIds = undefined;
     rebuild = false;
     recovery = undefined;
-    queued = false;
+    queued = previewDeferred = false;
     clearTimeout(pollTimer);
     clearInterval(retryTimer);
     wait.hidden = true;
@@ -186,47 +205,45 @@ export function organizationPublication(get, endpoint) {
     if (JSON.stringify(value) === JSON.stringify(selection) &&
         JSON.stringify(rebuildIds) === JSON.stringify(reconstructionIds)) return;
     configure(value, rebuildIds);
-    if (retryUntil > Date.now()) showCooldown('preview');
+    if (activity.blocks && rebuild) updateActivity();
+    else if (retryUntil > Date.now()) showCooldown('preview');
     else if (isAutomaticRebuild()) void handle('preview', true);
   }
 
-  // A clean browser (no saved copy) asks the reader which approved reconstruction it is running.
-  let queueRequest;
-  async function restoreFromServer(expected) {
-    if (selection !== expected || queueRequest) return;
-    const request = new AbortController();
-    queueRequest = request;
-    try {
-      const response = await fetch(endpoint + '?op=rebuildqueue', { credentials: 'same-origin', redirect: 'error',
-        cache: 'no-store', signal: request.signal });
-      const result = await response.json();
-      const plan = result.state === 'rebuild_queue' ? organizationInput('rebuildstatus', result.selection) : null;
-      if (request.signal.aborted || selection !== expected) return;
-      if (!plan?.order) {
-        if (expected) status.textContent = 'Há uma reconstrução pendente. O leitor precisa localizar o plano autorizado no servidor.';
-        return;
+  // Compatibility for readers that return the authorized plan without a queue snapshot.
+  async function restoreFromServer(expected, response) {
+    const result = await response;
+    if (selection !== expected) return;
+    if (activity.current) {
+      if (expected && activity.current.phase === 'legacy') {
+        status.textContent = 'O servidor bloqueou a autorização. Veja o registro no painel Reconstrução no Telegram.';
       }
-      if (expected && ['letter', 'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId']
-        .some(key => expected[key] !== plan[key])) {
-        status.textContent = 'Há outra reconstrução pendente no servidor, da letra ' + plan.letter +
-          '. Consulte essa letra para acompanhar ou recuperar a cópia.';
-        return;
-      }
-      configure(plan, plan.order);
-      container.closest('details').open = true;
-      queued = approved = resumeAfterWait = true;
-      review.hidden = true;
-      status.textContent = 'Letra ' + plan.letter + ' · consultando a cópia autorizada no servidor…';
-      void handle('status', true);
-    } catch { /* Without the reader the letter flow still starts normally. */ }
-    finally { if (queueRequest === request) queueRequest = undefined; }
+      return;
+    }
+    const plan = result?.state === 'rebuild_queue' ? organizationInput('rebuildstatus', result.selection) : null;
+    if (!plan?.order) {
+      if (expected) status.textContent = 'O leitor retornou um registro pendente sem identificar uma execução ativa. Verifique a versão do leitor e o registro no Railway.';
+      return;
+    }
+    if (expected && ['letter', 'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId']
+      .some(key => expected[key] !== plan[key])) {
+      status.textContent = 'Pendência na letra ' + plan.letter + '. Selecione essa letra para acompanhar a cópia.';
+      return;
+    }
+    configure(plan, plan.order);
+    container.closest('details').open = true;
+    queued = approved = resumeAfterWait = true;
+    review.hidden = true;
+    status.textContent = 'Letra ' + plan.letter + ' · consultando a cópia autorizada no servidor…';
+    void handle('status', true);
   }
 
   function restore() {
+    const queue = activity.start();
     if (selection) return;
     const saved = savedCopy();
     if (!saved) {
-      void restoreFromServer();
+      void restoreFromServer(undefined, queue);
       return;
     }
     configure(saved.selection);
@@ -344,6 +361,8 @@ export function organizationPublication(get, endpoint) {
 
   async function handle(action, automatic = false) {
     if (!selection || active || recovery || Date.now() < retryUntil) return;
+    if (rebuild && activity.blocks && ['preview', 'approve'].includes(action) && !approved) return;
+    if (action === 'status' && queued && activity.current?.letter === selection.letter) return;
     if (action === 'preview') approved = false;
     const controller = new AbortController();
     active = controller;
@@ -394,6 +413,10 @@ export function organizationPublication(get, endpoint) {
         const result = await request(action, signal, action === 'approve' ? { approval, confirm: true } : undefined);
         if (signal.aborted) return;
         if (action === 'preview' && result.state === 'mirror_preview') {
+          if (rebuild && activity.blocks) {
+            updateActivity();
+            return;
+          }
           const preview = result.mirror;
           const ids = reconstructionIds ?? selection.order ?? selection.ids;
           const planned = new Set(ids);
@@ -425,13 +448,14 @@ export function organizationPublication(get, endpoint) {
           display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
-            if (action === 'preview' && result.issue?.code === 'rebuild_pending') void restoreFromServer(selection);
+            if (action === 'preview' && result.issue?.code === 'rebuild_pending') void restoreFromServer(selection, activity.refresh());
             if (result.state === 'mirror_progress' && lastProgress) {
               approved = true;
               queued = result.queued === true;
               retryUntil = 0;
               resumeAfterWait = true;
               saveCopy();
+              if (queued && activity.current) void activity.refresh();
               nextAction = queued ? 'status' : 'next';
             } else if (['busy', 'unavailable'].includes(result.state)) {
               // Approval transport can fail after the reader commits it. Read the journal before retrying.
@@ -465,7 +489,7 @@ export function organizationPublication(get, endpoint) {
   dialog.addEventListener('close', () => { if (selection && !approved) review.focus(); });
   review.addEventListener('click', () => {
     if (isAutomaticRebuild()) {
-      if (!approval || active) return;
+      if (!approval || active || activity.blocks) return;
       approved = true;
       review.hidden = true;
       status.focus();
@@ -476,7 +500,7 @@ export function organizationPublication(get, endpoint) {
     } else void handle('preview');
   });
   get('publish-approve').addEventListener('click', () => {
-    if (!approval) return;
+    if (!approval || (rebuild && activity.blocks)) return;
     approved = true;
     dialog.close();
     void handle('approve');
@@ -500,5 +524,5 @@ export function organizationPublication(get, endpoint) {
     }
     saveCopy(true);
   });
-  return { clear, prepare, restore };
+  return { clear, prepare, restore, stopActivity: activity.stop };
 }
