@@ -6,16 +6,18 @@
 .mega-panel {
   position: relative;
   padding: clamp(1rem, 3.5vw, 2.5rem);
-  border: var(--rule);
-  border-radius: var(--ui-radius-card);
-  background-color: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: clamp(.85rem, 2vw, 1.4rem);
+  background: linear-gradient(130deg, var(--rhea-glow), transparent 72%), var(--color-surface);
+  box-shadow: inset 0 1px rgb(255 255 255 / 12%);
+  --rule: 1px solid var(--color-outline-variant);
 }
 
 .mega-panel label { display: block; font-weight: 700; }
 .mega-field { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: .4rem .6rem; }
 .mega-field input { flex: 1 1 16rem; min-inline-size: 0; }
-.mega-panel .mega-primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); font-weight: 700; }
-.mega-panel .mega-primary:is(:hover, :focus-visible):not(:disabled) { background: var(--color-accent-hover); }
+.mega-panel .mega-primary { background: var(--color-accent); border-color: transparent; color: var(--color-on-accent); font-weight: 700; }
+.mega-panel .mega-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
 .mega-panel .mega-primary:disabled { opacity: .72; }
 .mega-panel input[aria-invalid='true'] { border-color: var(--color-accent); }
 .mega-panel h2 { min-inline-size: 0; }
