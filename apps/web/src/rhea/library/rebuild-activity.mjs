@@ -113,8 +113,11 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active || !value.estimate;
     if (!estimate.hidden) {
-      estimate.textContent = 'Tempo estimado · ' + (value.estimate < 60 ? 'menos de 1 min' :
-        'cerca de ' + Math.ceil(value.estimate / 60) + ' min');
+      const label = document.createElement('span');
+      label.textContent = 'Tempo estimado';
+      const time = document.createElement('strong');
+      time.textContent = value.estimate < 60 ? 'menos de 1 min' : 'cerca de ' + Math.ceil(value.estimate / 60) + ' min';
+      estimate.replaceChildren(label, ' ', time);
     }
     io.hidden = !value.io;
     if (value.io) {
@@ -133,7 +136,17 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const sides = [value.local, value.backup].filter(count => count !== undefined);
     const verified = sides.reduce((sum, count) => sum + count, 0);
     const planned = (value.total ?? 0) * sides.length;
-    percent.textContent = share(verified, planned) + '%';
+    const overall = share(verified, planned);
+    const number = percent.querySelector('.library-earth-number');
+    const previous = number?.textContent;
+    if (number) number.textContent = overall;
+    else percent.textContent = overall + '%';
+    panel.style.setProperty('--p', overall / 100);
+    // A short swell when the verified share moves, unless the reader prefers still pages.
+    if (number && previous !== undefined && previous !== String(overall) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      percent.animate?.([{ transform: 'scale(1.07)', filter: 'brightness(1.35)' }, { transform: 'none', filter: 'none' }],
+        { duration: 520, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+    }
     setSolarProgress(planned ? verified / planned : 0, value.phase);
     targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
@@ -141,11 +154,18 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       if (count === undefined) return;
       const done = share(count, value.total);
       percent.textContent = done + '%';
+      bar.closest('li').style.setProperty('--done', done);
       const target = 'Letter ' + value.letter + (index ? '' : ' [NEW]');
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
       bar.value = count;
-      label.textContent = (index ? 'Backup · ' : '') + target + ' · ' + count + ' de ' + value.total + ' verificadas';
+      // The counts are set in bold; the words around them stay as one sentence for assistive technology.
+      const [shownCount, shownTotal] = [count, value.total].map(figure => {
+        const strong = document.createElement('b');
+        strong.textContent = figure;
+        return strong;
+      });
+      label.replaceChildren((index ? 'Backup · ' : '') + target + ' · ', shownCount, ' de ', shownTotal, ' verificadas');
     });
     wait.hidden = value.phase !== 'waiting';
     if (!wait.hidden) {
