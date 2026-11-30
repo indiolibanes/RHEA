@@ -869,6 +869,22 @@ async function runToEnd(w, plan, { restartAt } = {}) {
   return result;
 }
 
+test('copies the only surviving document of a Requests album after approval', async t => {
+  const w = await world(t, { current: 1, selected: 1, requests: 1 });
+  const [survivor] = w.store[1];
+  survivor.groupedId = 55n;
+  const order = [w.store[8][0].id, survivor.id];
+  const plan = { ...w.plan, order, blockIds: order };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  const result = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  for (const topic of [9, 18]) assert.equal(w.store[topic][1].groupedId, undefined);
+  assert.equal(survivor.groupedId, 55n);
+});
+
 test('copies a completed Requests album into both empty destinations after explicit approval', async t => {
   const w = await world(t, { current: 1, selected: 1, requests: 2 });
   for (const post of w.store[1]) post.groupedId = 55n;
