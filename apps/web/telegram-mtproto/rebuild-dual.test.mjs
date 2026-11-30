@@ -465,12 +465,14 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
 });
 
-test('resumes an existing album copy with Telegram hashtag entities in the corrected release names', async t => {
+test('resumes an existing album copy with Telegram hashtag and phone entities in the corrected release names', async t => {
   const w = await world(t, { current: 2, selected: 0, requests: 0 });
   const order = w.store[8].map(post => post.id);
   for (const post of w.store[8]) post.groupedId = 55n;
   w.store[8][0].entities = [new Api.MessageEntityBold({ offset: 0, length: 7 })];
-  const names = order.map((id, index) => ({ id, kind: 'name', text: '[#AnimeNSK]_Fixture_-_0' + (index + 1) }));
+  const number = '+1\u00a0(202)\u00a0555-0100';
+  const names = order.map((id, index) => ({ id, kind: 'name', text: '[#AnimeNSK]_Fixture_-_0' + (index + 1) + '_' + number }));
+  const phone = new Api.MessageEntityPhone({ offset: names[0].text.indexOf(number), length: number.length });
   const plan = { ...w.plan, order, publications: names };
   const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
   let changedBold = true;
@@ -479,7 +481,7 @@ test('resumes an existing album copy with Telegram hashtag entities in the corre
     if (changedBold && topic === 9 && item.entities.length) {
       received[1] = new Api.MessageEntityBold({ offset: item.entities[0].offset, length: 3 });
     }
-    return received;
+    return changedBold ? received : [...received, phone];
   };
   await w.enableQueue();
   const preview = await w.call('preview', plan);
@@ -520,6 +522,7 @@ test('resumes an existing album copy with Telegram hashtag entities in the corre
   w.restart();
   assert.deepEqual((await w.queue()).activity.issue, conflictOf({ fields: ['attachment'] }).issue);
   first.media = media;
+  first.entities.push(phone);
   changedBold = false;
   assert.equal((await resume()).state, 'rebuild_resume_requested');
   const done = await waitFor('done');

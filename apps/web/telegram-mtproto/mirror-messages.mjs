@@ -61,16 +61,6 @@ function hashtagAt(text, start, end) {
   if (hashtag.test(token) && !beforeHashtag.test(text.slice(0, start)) && !afterHashtag.test(text.slice(end))) return token;
 }
 
-// Match only a complete phone-like token and preserve the original caption verbatim.
-function wholePhoneAt(text, start, end) {
-  const token = text.slice(start, end);
-  const digits = token.replace(/\D/g, '').length;
-  return digits >= 7 && digits <= 15 &&
-    /^\+?(?:\d{1,3}[ .-]?)?(?:\(\d{2,5}\)[ .-]?)?\d+(?:[ .-]\d+)*$/u.test(token) &&
-    !/[\p{L}\p{M}\p{N}_+(]$|\d[ .-]$|\d\)[ .-]?$/u.test(text.slice(0, start)) &&
-    !/^[\p{L}\p{M}\p{N}_+]|^[ .-]\d|^[ .-]?\(\d/u.test(text.slice(end));
-}
-
 function addedPlainLink(entity, text, original, entities) {
   const { offset, length, className } = entity;
   const end = offset + length;
@@ -79,11 +69,14 @@ function addedPlainLink(entity, text, original, entities) {
     other.offset < end && other.offset + other.length > offset;
 
   if (className === 'MessageEntityPhone' || className === 'MessageEntityMention') {
-    const wholeToken = className === 'MessageEntityPhone' ? wholePhoneAt(text, offset, end) :
-      /^@[A-Za-z][A-Za-z0-9_]{4,31}$/u.test(text.slice(offset, end)) &&
+    const token = text.slice(offset, end);
+    // Telegram supplies validated UTF-16 ranges for Phone with no separate dial target.
+    // Its detector can link only part of a number or include local separators.
+    const detectable = className === 'MessageEntityPhone' ? /\p{Nd}/u.test(token) :
+      /^@[A-Za-z][A-Za-z0-9_]{4,31}$/u.test(token) &&
       (offset === 0 || /[\s([{]/u.test(text[offset - 1])) &&
       (end === text.length || /[\s)\]}]/u.test(text[end]));
-    return text === approvedText && wholeToken &&
+    return text === approvedText && detectable &&
       !(original.message?.entities ?? []).some(conflicts) && !entities.some(other => other !== entity && conflicts(other));
   }
   if (className !== 'MessageEntityHashtag') return false;
