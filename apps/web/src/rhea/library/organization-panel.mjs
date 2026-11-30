@@ -4,6 +4,18 @@ import { watchRebuildActivity } from './rebuild-activity.mjs';
 
 const previewRetryLimit = 2;
 
+// Name the post that crosses the cover and what ties it to the other side, when the reader could tell.
+function coverOrderReason({ postId, detail, movedPostId, relatedPostId } = {}) {
+  const cover = postId ? ' da capa #' + postId : ' da capa';
+  const moved = movedPostId === postId ? 'a própria capa' : 'a publicação #' + movedPostId;
+  const link = {
+    reply: 'a resposta #' + relatedPostId + ' exige antecipar ' + moved + '.',
+    album: 'manter o álbum da publicação #' + relatedPostId + ' junto exige antecipar ' + moved + '.',
+  }[detail];
+  return link ? 'o plano não consegue preservar a ordem do bloco' + cover + ' porque ' + link + ' A cópia não começou.' :
+    'um álbum ou uma resposta impede a ordem do bloco' + cover + '. A cópia não começou.';
+}
+
 export async function publicationResponse(response) {
   if (response.type === 'opaqueredirect' || response.status === 401) return { state: 'access_required' };
   if (response.status === 403) return { state: 'not_allowed' };
@@ -362,8 +374,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. A RHEA interrompeu a operação.',
       album_or_reply: layoutReason ?? 'a seleção dividiria um álbum ou uma resposta.',
       insertion_splits_album: 'o ponto de inserção divide um álbum. Escolha o começo do lote ou a publicação seguinte.',
-      cover_order: 'um álbum ou uma resposta impede a ordem do bloco da capa' +
-        (result.issue?.postId ? ' #' + result.issue.postId : '') + '. A cópia não começou.',
+      cover_order: coverOrderReason(result.issue),
       unsupported_post: postReason ? 'a publicação ' + postReason : 'uma publicação selecionada exige conferência no Telegram.',
     }[result.issue?.code];
     run.hidden = isAutomaticRebuild() || result.state !== 'mirror_progress';
@@ -412,8 +423,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (result.state === 'mirror_recovery' && details?.copies && (!hasBackup() || details.localCopies)) {
       renderProgress(details, 'recovery');
     }
-    const issuePlace = result.issue?.code === 'album_or_reply' && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
-    status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
+    const issuePlace = ['album_or_reply', 'cover_order'].includes(result.issue?.code) && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
+    const postSuffix = result.issue?.postId && result.issue.code !== 'cover_order' ? ' Post #' + result.issue.postId + '.' : '';
+    status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + postSuffix :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
     if (isAutomaticRebuild() && result.state !== 'rate_limited') notify('error', { message: status.textContent });
   }

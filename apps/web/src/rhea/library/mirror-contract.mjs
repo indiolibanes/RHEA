@@ -62,7 +62,13 @@ export function mirrorIssue(issue) {
       ...(issue.detail === 'different_ids' && forumId(issue.missingCount) && { missingCount: issue.missingCount }) };
   }
   if (issue.code === 'history_limit' && issue.side === 'source' && issue.detail === 'scan_budget') return { ...result, detail: issue.detail };
-  if (['insertion_splits_album', 'cover_order'].includes(issue.code) && issue.side === 'source' && forumId(issue.postId)) {
+  if (issue.code === 'cover_order' && issue.side === 'source' && forumId(issue.postId)) {
+    const known = ['reply', 'album'].includes(issue.detail) &&
+      forumId(issue.movedPostId) && forumId(issue.relatedPostId);
+    return { ...result, postId: issue.postId, ...(known && { detail: issue.detail, movedPostId: issue.movedPostId,
+      relatedPostId: issue.relatedPostId, ...(forumId(issue.sourceTopicId) && { sourceTopicId: issue.sourceTopicId }) }) };
+  }
+  if (issue.code === 'insertion_splits_album' && issue.side === 'source' && forumId(issue.postId)) {
     return { ...result, postId: issue.postId };
   }
   if (issue.code === 'unsupported_post' && forumId(issue.postId) && postDetails.has(issue.detail)) {

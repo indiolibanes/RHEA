@@ -307,8 +307,9 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
   };
   const visiting = new Set();
   const done = new Set();
+  const scheduledBy = new Map();
   const timeline = [];
-  function append(unit) {
+  function append(unit, requestedId, replyId) {
     if (done.has(unit)) return;
     visiting.add(unit);
     for (const post of unit) {
@@ -316,19 +317,29 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
       const target = units.get(post.parent);
       if (!target) conflict(post, 'reply_target_missing', post.parent);
       if (visiting.has(target)) conflict(post, target === unit ? 'invalid_album' : 'reply_cycle', post.parent);
-      append(target);
+      append(target, post.parent, post.id);
     }
     visiting.delete(unit);
     done.add(unit);
+    scheduledBy.set(unit, { requestedId, replyId });
     timeline.push(...unit);
   }
-  for (const id of order) append(units.get(id));
+  for (const id of order) append(units.get(id), id);
   const positions = new Map(timeline.map((post, index) => [post.id, index]));
   for (const coverId of coverIds) {
     const planned = order.indexOf(coverId);
     const actual = positions.get(coverId);
-    const movedAcrossCover = order.some((id, index) => (index < planned) !== (positions.get(id) < actual));
-    if (movedAcrossCover) throw new MirrorPreflightError('source', 'cover_order', coverId);
+    const pulledForward = order.find((id, index) => index > planned && positions.get(id) < actual);
+    const coverPulledForward = order.some((id, index) => index < planned && positions.get(id) > actual);
+    if (pulledForward === undefined && !coverPulledForward) continue;
+
+    // Report the dependency the traversal actually followed, even if that reply was itself pulled forward.
+    const moved = pulledForward ?? coverId;
+    const { requestedId, replyId } = scheduledBy.get(units.get(moved));
+    const detail = requestedId !== moved ? 'album' : replyId !== undefined ? 'reply' : undefined;
+    const relatedPostId = detail === 'album' ? requestedId : replyId;
+    throw new MirrorPreflightError('source', 'cover_order', coverId, detail,
+      detail && { relatedPostId, movedPostId: moved, sourceTopicId: intakeIds.has(moved) ? sourceTopicId : currentTopicId });
   }
   return timeline;
 }
