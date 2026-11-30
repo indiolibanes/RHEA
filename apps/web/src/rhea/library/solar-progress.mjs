@@ -20,7 +20,8 @@ export const day = 2.5;
 // orbit runs counter-clockwise seen from the north, as the Earth does.
 export function solarFrame(seconds) {
   const { eccentricity: e } = proportions;
-  const mean = seconds * turn / year - Math.PI / 3;
+  // Start with a lit face, including when the panel shows a still frame for reduced motion.
+  const mean = seconds * turn / year + Math.PI / 8;
   let anomaly = mean + e * Math.sin(mean);
   for (let i = 0; i < 8; i++) {
     anomaly -= (anomaly - e * Math.sin(anomaly) - mean) / (1 - e * Math.cos(anomaly));
@@ -121,7 +122,7 @@ export function watchSolarProgress(canvas) {
     const size = earthRadius * (1 + .15 * y / Math.sqrt(1 - e * e));
     if (near) drawSun();
     for (const { offset, nx, ny, nz, u, v } of pixels) {
-      const shade = .1 + .9 * smooth(-.04, .3, nx * lightX + ny * lightY + nz * lightZ);
+      const shade = .16 + .84 * smooth(-.04, .3, nx * lightX + ny * lightY + nz * lightZ);
       const sample = texture && ((Math.floor(v * texture.height) * texture.width) +
         Math.floor(surfaceLongitude(u, rotation) * texture.width)) * 4;
       face.data[offset] = shade * (texture ? texture.data[sample] : 52);
