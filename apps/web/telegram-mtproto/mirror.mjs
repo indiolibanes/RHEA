@@ -181,13 +181,13 @@ function readLog(lines, scope, dual, ordered, limit) {
   let validated = 0;
   let blocked;
   for (const event of events) {
+    if (header.selection && event?.type === 'blocked' && event.step === step) {
+      blocked = { state: 'mirror_changed', issue: event.issue };
+      continue;
+    }
     if (blocked) {
       if (event?.type !== 'resumed' || event.step !== step) return null;
       blocked = undefined;
-      continue;
-    }
-    if (header.selection && event?.type === 'blocked' && event.step === step) {
-      blocked = { state: 'mirror_changed', issue: event.issue };
       continue;
     }
     if (event?.type === 'cooldown' && event.step === step && Number.isSafeInteger(event.until) && event.until > retryAt) {
@@ -640,7 +640,15 @@ export function mirrorControl(config, now = Date.now) {
           return { state: 'mirror_changed', issue: { side: 'journal', code: 'rebuild_pending' } };
         }
         if (retryAt > time) return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
-        return await verifyResume(previous, client);
+        const checked = await verifyResume(previous, client);
+        // Keep status polling and restarted readers on the latest observed conflict.
+        if (checked.state === 'mirror_changed' && previous.blocked &&
+            digest(previous.blocked.issue ?? null) !== digest(checked.issue)) {
+          const file = await openJournalAppend(journal, previous);
+          try { await append(file, { type: 'blocked', step: previous.step, issue: checked.issue }); }
+          finally { await file.close(); }
+        }
+        return checked;
       }
       if (['mirror_progress', 'mirror_recovery'].includes(result.state) &&
           (operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {

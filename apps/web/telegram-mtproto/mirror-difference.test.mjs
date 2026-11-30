@@ -49,9 +49,23 @@ test('accepts only a complete phone range on an unchanged caption', () => {
     [message(200, text, { entities: [phone, code] })]).fields, ['format']);
 });
 
+test('accepts only a complete standalone plain mention in an unchanged caption', () => {
+  const text = '😀 [@fixture_user]';
+  const mention = range(text, '@fixture_user', 'MessageEntityMention');
+  const original = [message(100, text)];
+  const copy = entities => [message(200, text, { entities })];
+  assert.equal(compare(original, copy([mention])), undefined);
+  for (const entities of [[mention, mention], [range(text, '@fixture', 'MessageEntityMention')],
+    [mention, range(text, '@fixture_user', 'MessageEntityCode')]]) {
+    assert.deepEqual(compare(original, copy(entities)).fields, ['format']);
+  }
+  const email = 'mail@fixture_user';
+  assert.deepEqual(compare([message(100, email)], [message(200, email, {
+    entities: [range(email, '@fixture_user', 'MessageEntityMention')] })]).fields, ['format']);
+});
+
 test('continues to require source and destination to match for other links', () => {
   const links = [
-    ['by @fixture_user today', '@fixture_user', 'MessageEntityMention'],
     ['see https://fixture.example/a?b=1 now', 'https://fixture.example/a?b=1', 'MessageEntityUrl'],
     ['see fixture.example now', 'fixture.example', 'MessageEntityUrl'],
     ['see https://fixture.example?b=1 now', 'https://fixture.example', 'MessageEntityUrl'],
