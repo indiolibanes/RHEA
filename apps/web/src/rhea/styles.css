@@ -269,7 +269,7 @@ main > .intro { margin-block-start: clamp(.8rem, 2.5vw, 1.5rem); }
 }
 
 /* Local provider marks: no remote image requests or theme-dependent recoloring. */
-.rhea-brand-icon { display: inline-block; inline-size: 1.2em; block-size: 1.2em; object-fit: contain; flex: 0 0 auto; border-radius: .18em; vertical-align: middle; }
+.rhea-brand-icon { display: inline-block; inline-size: 1.2em; block-size: 1.2em; object-fit: contain; flex: 0 0 auto; border-radius: 0; vertical-align: middle; }
 :is(.side-nav, .section-nav) a:has(.rhea-brand-icon) { gap: .4em; }
 .rhea-brand-stack { display: inline-flex; align-items: center; gap: .15em; flex: 0 0 auto; }
 .rhea-brand-stack .rhea-brand-icon { inline-size: .85em; block-size: .85em; }
@@ -277,7 +277,10 @@ main > .intro { margin-block-start: clamp(.8rem, 2.5vw, 1.5rem); }
 .rhea-branded-heading .rhea-brand-icon { inline-size: .9em; block-size: .9em; }
 .rhea-provider-tabs:not([hidden]) { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .55rem .65rem; }
 .rhea-provider-tab { display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-block-size: 44px; }
-.rhea-provider-tab[aria-pressed='true'] { outline: 2px solid var(--color-accent); outline-offset: -2px; color: var(--color-text); }
+.rhea-provider-tab[aria-pressed='true'] { outline: 2px solid var(--color-accent); outline-offset: -2px; color: var(--color-text-primary); }
 .rhea-provider-tab:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 #assistant-provider[hidden], #assistant-provider-label[hidden], #assistant-brand-tabs[hidden] { display: none; }
 @media (max-width: 600px) { .rhea-provider-tab { flex: 1 1 auto; } }
+
+/* The ChatGPT knot is white on dark surfaces and black in the light theme. */
+:root[data-theme='light'] .rhea-brand-icon[src$='/gpt.svg'] { filter: invert(1); }
