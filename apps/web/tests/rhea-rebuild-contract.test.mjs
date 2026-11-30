@@ -1,14 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
-import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLimit, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
+import { mtprotoResult } from '../src/rhea/library/mtproto-contract.mjs';
+import { forumPageSize } from '../src/rhea/library/forum-contract.mjs';
+import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLetterPageLimit,
+  rebuildLimit, rebuildPublicationLimit, rebuildRequestLimit, rebuildResponseLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const plan = { currentTopicId: 8, sourceTopicId: 1, replacementTopicId: 9, beforeId: null, letter: 'K', ids: [31, 32] };
 
 test('derives every reconstruction bound from one set of constants', () => {
-  assert.ok(rebuildLimit >= 243, 'the K case must fit in a single plan');
-  assert.ok(rebuildIntakeLimit <= rebuildIntakeScan && rebuildIntakeScan % 60 === 0);
+  assert.equal(rebuildLimit, 1800);
+  assert.ok(rebuildLetterPageLimit * forumPageSize > rebuildLimit);
+  assert.ok(rebuildIntakeScan > rebuildLimit && rebuildIntakeLimit <= rebuildIntakeScan && rebuildIntakeScan % forumPageSize === 0);
   assert.ok(rebuildJournalLimit >= rebuildLimit * 2 * 136 * 2);
+});
+
+test('the relay and queue can carry a full reconstruction with large Unicode captions', async () => {
+  const order = Array.from({ length: rebuildLimit }, (_, i) => 10_000 + i);
+  const publications = order.flatMap(id => [{ id, kind: 'name', text: '音'.repeat(512) },
+    { id, kind: 'insert', text: 'A [1 GiB]\n' + '音'.repeat(1014), bold: 1,
+      url: 'https://cdn.myanimelist.net/images/anime/' + 'a'.repeat(450) + '.jpg' }]);
+  const selection = { ...plan, ids: order, order, backupTopicId: 18, publications };
+  const body = { ...selection, approval: 'a'.repeat(43), confirm: true };
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) <= rebuildRequestLimit);
+  assert.ok(organizationInput('rebuildapprove', body));
+  const response = mtprotoResult('rebuild_queue', { selection }, 'rebuildqueue');
+  assert.equal(response.status, 200);
+  const reply = await response.text();
+  assert.ok(Buffer.byteLength(reply) <= rebuildResponseLimit);
+  assert.equal(JSON.parse(reply).selection.publications.length, rebuildPublicationLimit);
 });
 
 test('accepts an optional backup topic and keeps the previous shape valid', () => {

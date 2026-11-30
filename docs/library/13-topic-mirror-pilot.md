@@ -160,14 +160,11 @@ point. Identification warnings in the catalogue do not remove posts from this re
 An unsupported publication, broken reply dependency, split album, protected media or incomplete
 snapshot stops approval. Preview, approval and execution are separate actions.
 
-The reconstruction supports at most 480 combined publications (the current letter plus the selected
-files) in a single plan, up to 60 selected incoming files, and reads at most the newest 1,200 messages of
-Requests to reach the oldest selected file; Requests itself can be longer than 60 messages. These bounds
-come from `organization-contract.mjs` and the journal size limit is derived from them. A file deeper than
-the scan budget is refused with an explicit message instead of producing a partial plan. The measured
-synthetic case K (206 + 23 + 14 = 243 publications, two destinations) writes about 66 KB of journal and
-needs about 12,000 topic reads for the whole run because each step re-verifies source and destinations;
-plan for that cost and for Telegram waits.
+One reconstruction supports 1,800 source posts across the current letter and selected files from
+Requests, plus up to 1,800 generated cover or sheet posts. The legacy insertion flow can still
+select up to 60 incoming files per plan. The reader scans the newest 3,600 messages in Requests to
+reach the oldest selected file. A file beyond that scan stops the preview with an explicit message.
+The shared limits in `organization-contract.mjs` also determine the request, response and journal budgets.
 
 The titular `Letter T [NEW]` and, when included, the backup `Letter T` must be empty and open at preview
 and again at approval and before writing. Each destination is validated without sending anything, and
