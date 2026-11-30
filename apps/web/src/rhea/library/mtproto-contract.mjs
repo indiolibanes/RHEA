@@ -100,7 +100,7 @@ function queueActivity(value) {
   const phase = value?.phase;
   const job = jobToken(value?.job) ? { job: value.job } : {};
   if (['idle', 'legacy', 'unreadable'].includes(phase) || (phase === 'cancelling' && value.letter === undefined)) return { phase, ...job };
-  if (!['running', 'waiting', 'verifying', 'stopped', 'done', 'cancelling'].includes(phase) ||
+  if (!['running', 'waiting', 'verifying', 'stopped', 'archived', 'done', 'cancelling'].includes(phase) ||
       typeof value.letter !== 'string' || !/^[A-Z]$/.test(value.letter) ||
       !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildPublicationLimit ||
       nonnegative(value.local) === undefined || value.local > value.total ||
@@ -111,7 +111,7 @@ function queueActivity(value) {
     { read: value.io.read, write: value.io.write } : undefined;
   const estimate = nonnegative(value.estimate) > 0 && value.estimate <= 604800 ? value.estimate : undefined;
   return { phase, ...job, letter: value.letter, total: value.total, local: value.local,
-    ...(phase === 'stopped' && value.canResume === true && { canResume: true }),
+    ...(['stopped', 'archived'].includes(phase) && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),
     ...(phase === 'waiting' && { retryAt: value.retryAt }), ...(issue && { issue }) };

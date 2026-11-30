@@ -100,6 +100,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       verifying: 'O leitor está conferindo as cópias registradas antes de continuar.',
       stopped: 'Cópia interrompida. ' + (interruptionReason(value.issue, value.backup !== undefined) ||
         'O progresso verificado foi preservado.'),
+      archived: 'Cópia arquivada. A fila está livre. Você pode conferir e retomar esta cópia.',
       done: 'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
       cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
     };
@@ -107,7 +108,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (status.textContent !== text) status.textContent = text;
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
-    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'done'].includes(value.phase));
+    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'archived', 'done'].includes(value.phase));
     stage.hidden = !active;
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active || !value.estimate;
@@ -119,10 +120,10 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (value.io) {
       for (const kind of ['read', 'write']) get('activity-' + kind + '-text').textContent = formatCalls.format(value.io[kind]);
     }
-    cancel.hidden = !value.job || ['idle', 'done', 'cancelling'].includes(value.phase);
+    cancel.hidden = !value.job || ['idle', 'archived', 'done', 'cancelling'].includes(value.phase);
     cancel.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
     cancel.textContent = value.letter ? 'Cancelar reconstrução' : 'Arquivar registro';
-    resume.hidden = value.phase !== 'stopped' || !value.job || !value.canResume;
+    resume.hidden = !['stopped', 'archived'].includes(value.phase) || !value.job || !value.canResume;
     resume.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
     if (cancelJob && value.job !== cancelJob) {
       cancelJob = undefined;
@@ -282,6 +283,6 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       panel.hidden = counts.hidden = wait.hidden = stage.hidden = estimate.hidden = io.hidden = true;
     },
     get current() { return current; },
-    get blocks() { return Boolean(current && !['idle', 'done', 'legacy'].includes(current.phase)); },
+    get blocks() { return Boolean(current && !['idle', 'archived', 'done', 'legacy'].includes(current.phase)); },
   };
 }
