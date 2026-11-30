@@ -469,7 +469,7 @@ def scenario_visible_queue(playwright):
     assert not copies() and not telegram(operation='rebuildpreview'), calls
     state['live_activity'].update(phase='waiting', retryAt=page.evaluate('Date.now()') + 30_000)
     page.clock.run_for(4200)
-    expect(panel.get_by_role('status')).to_contain_text('O leitor retoma automaticamente')
+    expect(panel.get_by_role('status')).to_contain_text('O leitor guarda o progresso')
     expect(panel.get_by_role('timer')).to_contain_text('Retomada em')
     state['live_activity'] = {'phase': 'legacy'}
     page.clock.run_for(8200)
@@ -520,12 +520,11 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     assert panel.evaluate("(panel) => panel.nextElementSibling.matches('#library-flow')")
     expect(panel.locator('#enrich-activity-status')).to_contain_text('Letra K · Reconstrução em andamento na nuvem. Pode fechar esta aba.')
     expect(panel.locator('#enrich-activity-estimate')).to_contain_text('cerca de 3 min')
-    expect(panel.locator('#enrich-activity-read')).to_have_attribute('max', '28')
-    expect(panel.locator('#enrich-activity-write')).to_have_attribute('max', '28')
-    expect(panel.locator('#enrich-activity-read')).to_have_attribute('value', '12')
-    expect(panel.locator('#enrich-activity-write')).to_have_attribute('value', '28')
-    assert panel.locator('.library-activity-read').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#4fc3ff'
-    assert panel.locator('.library-activity-write').evaluate("(bar) => getComputedStyle(bar).getPropertyValue('--series').trim()") == '#e4efff'
+    expect(panel.locator('#enrich-activity-read-text')).to_have_text('12')
+    expect(panel.locator('#enrich-activity-write-text')).to_have_text('28')
+    expect(panel.locator('#enrich-activity-percent')).to_have_text('16%')
+    expect(panel.locator('#enrich-activity-earth-period')).to_have_text('Formação da Terra')
+    expect(panel.locator('#enrich-activity-earth img')).to_have_count(4)
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 0 de 243 verificadas')
     no_overflow(page, label + ' activity')

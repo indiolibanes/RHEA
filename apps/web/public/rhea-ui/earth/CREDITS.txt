@@ -1,0 +1,10 @@
+Earth reconstruction progress art
+
+Formation, molten and cooling are original illustrations for RHEA.
+The illustration transitions represent verified copy progress, independent of the geologic timeline.
+
+Present Earth: NASA Earth Observatory, Blue Marble: Next Generation.
+Base map by Reto Stöckli, NASA Goddard Space Flight Center.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/
+Source copy: https://github.com/MaxwellLee/physics-lab/blob/main/assets/textures/SOURCES.md
+The map was reprojected and shaded for the reconstruction panel.
