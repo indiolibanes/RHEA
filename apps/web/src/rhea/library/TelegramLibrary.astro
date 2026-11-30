@@ -63,6 +63,32 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
     </div>
     <p id="enrich-activity-feedback" role="status" hidden></p>
   </section>
+  <div class="library-actions series-library-entry">
+    <button class="editorial-action" id="series-library-open" type="button">Biblioteca de séries</button>
+  </div>
+  <dialog class="series-library" id="series-library" aria-labelledby="series-library-title">
+    <header>
+      <h2 id="series-library-title">Biblioteca de séries</h2>
+      <form method="dialog"><button class="editorial-action">Fechar</button></form>
+    </header>
+    <div class="library-form">
+      <label>Buscar série ou arquivo<input id="series-library-search" type="search" maxlength="120" autofocus></label>
+      <label>Disponibilidade<select id="series-library-filter">
+        <option value="all">Todos os arquivos cadastrados</option>
+        <option value="linked">Com link no Telegram</option>
+        <option value="written">Com escrita confirmada</option>
+      </select></label>
+    </div>
+    <div class="library-actions">
+      <button class="editorial-action" id="series-library-load" type="button">Ler Markdown do Drive</button>
+      <button class="editorial-action" id="series-library-verify" type="button">Conferir última escrita</button>
+      <button class="editorial-action rhea-primary" id="series-library-export" type="button" disabled>Baixar Markdown atualizado</button>
+    </div>
+    <p id="series-library-status" role="status"></p>
+    <p id="series-library-feedback" role="status"></p>
+    <div id="series-library-items" class="library-catalog"></div>
+    <button class="editorial-action" id="series-library-more" type="button" hidden>Mostrar mais séries</button>
+  </dialog>
   <nav class="library-flow" id="library-flow" aria-label="Etapas da reconstrução" hidden>
     <ol>
       <li><button type="button" data-flow-go="1"><span class="library-flow-num" aria-hidden="true">1</span><span class="library-flow-label"><strong>Histórico</strong><small>Conectar e ler</small></span></button></li>
@@ -320,6 +346,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
   import './preview.mjs';
   import './mtproto-panel.mjs';
   import './forum-panel.mjs';
+  import './series-library-panel.mjs';
   import './mirror-panel.mjs';
   import './anime-metadata-panel.mjs';
   import './catalog-import-panel.mjs';

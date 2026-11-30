@@ -55,7 +55,7 @@ tokens = (':root{--color-surface:#fff;--color-text-primary:#111;--color-text-mut
           'body{margin:0;font:16px system-ui}.editorial-action{border:1px solid var(--color-outline);background:var(--color-surface);'
           'color:var(--color-text-primary);border-radius:.4rem;font:inherit;min-height:44px}'
           '.relay-primary,.rhea-primary{background:var(--color-accent);color:var(--color-on-accent);border-color:var(--color-accent)}')
-modules = ['preview', 'mtproto-panel', 'forum-panel', 'mirror-panel', 'anime-metadata-panel', 'anime-enrichment-panel']
+modules = ['preview', 'mtproto-panel', 'forum-panel', 'mirror-panel', 'anime-metadata-panel', 'anime-enrichment-panel', 'series-library-panel']
 scripts = ''.join(f'<script type="module" src="/{name}.mjs"></script>' for name in modules if (site / f'{name}.mjs').exists())
 (site / 'index.html').write_text(f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/library.css"><style>{tokens}</style><main class="library-main">{markup}</main>{scripts}''')
@@ -199,7 +199,13 @@ def respond(route):
         state['live_activity']['phase'] = 'running'
         route.fulfill(status=202, json={'state': 'rebuild_resume_requested'})
     elif operation == 'rebuildqueue' and state.get('live_activity'):
-        route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
+        route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity'],
+                           **({'selection': state['catalog_plan']} if state.get('catalog_plan') else {})})
+    elif operation == 'rebuildstatus' and state.get('catalog_plan'):
+        assert data == state['catalog_plan']
+        route.fulfill(json={'state': 'mirror_done', 'mirror': {'total': 1,
+            'localCopies': [{'sourceId': 3001, 'destinationId': 4100}],
+            'copies': [{'sourceId': 3001, 'destinationId': 8100}]}})
     elif operation == 'catalogcaptions':
         raise AssertionError('Reconstruction must preserve the original Telegram captions')
     elif operation == 'forumtopics':
@@ -861,6 +867,44 @@ def scenario_expired_preflight(playwright):
     browser.close()
 
 
+def scenario_series_library(playwright):
+    filename = '[Fixture] Tapestry - 01 [BD].mkv'
+    markdown = '## Tapestry\n- `' + filename + '`\n## Kumo\n- `[Fixture] Kumo - 01.mkv`\n'
+    plan = {'letter': 'T', 'sourceTopicId': 1, 'currentTopicId': 9, 'replacementTopicId': 41,
+            'backupTopicId': 81, 'ids': [], 'order': [3001], 'beforeId': None}
+    fresh_state(reference=markdown, catalog_plan=plan,
+                live_activity={'phase': 'done', 'letter': 'T', 'total': 1, 'local': 1, 'backup': 1})
+    TOPICS[41] = [doc(4100, filename), doc(4101, '[Fixture] Kumo - 01.mkv')]
+    browser, page, errors = launch(playwright)
+    try:
+        page.goto(base)
+        page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+        expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
+        page.locator('#forum-topic').select_option('9')
+        expect(page.locator('#forum-status')).to_contain_text('Letter T')
+        page.get_by_role('button', name='Biblioteca de séries').click()
+        dialog = page.get_by_role('dialog', name='Biblioteca de séries')
+        expect(dialog.get_by_text('Tapestry · 1/1 com link')).to_be_visible()
+        expect(dialog.get_by_text('Kumo · 0/1 com link')).to_be_visible()
+        dialog.get_by_role('button', name='Conferir última escrita').click()
+        expect(dialog.get_by_role('status').last).to_contain_text('1 arquivo vinculado')
+        dialog.get_by_label('Disponibilidade').select_option('written')
+        expect(dialog.get_by_text('Kumo · 0/1 com link')).to_have_count(0)
+        dialog.get_by_text('Tapestry · 1/1 com link').click()
+        expect(dialog.get_by_role('link', name='Escrita conferida · Abrir no Telegram')).to_have_attribute('href', 'https://t.me/c/22222/41/4100')
+        with page.expect_download() as download:
+            dialog.get_by_role('button', name='Baixar Markdown atualizado').click()
+        exported = Path(download.value.path()).read_text()
+        assert 'Leitura confirmada · Telegram](https://t.me/c/22222/9/3001)' in exported
+        assert 'Escrita e leitura confirmadas · Telegram](https://t.me/c/22222/41/4100)' in exported
+        assert '/4101' not in exported
+        assert exported.endswith('## Kumo\n- `[Fixture] Kumo - 01.mkv`\n')
+        assert not errors, errors
+    finally:
+        browser.close()
+        TOPICS[41] = []
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -901,5 +945,6 @@ if __name__ == '__main__':
             scenario_occupied_topics(playwright)
             scenario_preflight_unavailable(playwright)
             scenario_expired_preflight(playwright)
+            scenario_series_library(playwright)
     print(json.dumps(report))
     print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

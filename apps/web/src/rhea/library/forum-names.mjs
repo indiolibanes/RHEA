@@ -1,3 +1,5 @@
+import { readSeriesAnnotation } from './series-annotations.mjs';
+
 const extension = /\.(?:mkv|mp4|webm|avi|ass|srt|m4v|mov|ts)$/i;
 
 // Films above Telegram's 4 GB limit travel compressed and split: "….7z.001", "….part2.rar", "….zip", "….mkv.003".
@@ -148,7 +150,16 @@ export function releaseFansub(name, reference) {
   return value.slice(0, value.length - stripped.length).replace(/[ ._-]+$/u, '').replace(/_/gu, ' ').trim() || undefined;
 }
 
+// Preserve explicit extensions and numbered parts when matching a downloadable file.
+function catalogFileKey(name) {
+  const archive = archivePart(name);
+  const suffix = archive.suffix || extension.exec(name)?.[0] || '';
+  return [compactKey(name), suffix.toLowerCase()];
+}
+
 export function filenameReference(markdown) {
+  const catalog = [];
+  const catalogByName = new Map();
   const byName = new Map();
   const byRelease = new Map();
   const byTag = new Map();
@@ -172,7 +183,8 @@ export function filenameReference(markdown) {
   let folder = '';
   // The first spelling of a film names it for every later release of the same film ("Virgin Punk꞉ …").
   const filmNames = new Map();
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const [lineNumber, raw] of markdown.split(/\r?\n/).entries()) {
+    const { original: line, links } = readSeriesAnnotation(raw);
     const heading = /^(#{1,6})[ \t]+(.+?)\s*$/.exec(line);
     if (heading) {
       const level = heading[1].length;
@@ -237,6 +249,13 @@ export function filenameReference(markdown) {
       { name, series, section, ...(season !== undefined && { season }), ...(edition && { edition }),
         ...(alternate && { title: alternate }) };
     count++;
+    if (entry.series) {
+      const [stem, suffix] = catalogFileKey(name);
+      const row = { ...entry, line: lineNumber, suffix, links };
+      catalog.push(row);
+      if (!catalogByName.has(stem)) catalogByName.set(stem, []);
+      catalogByName.get(stem).push(row);
+    }
     const key = keyFor(name);
     if (series && [...key.matchAll(episodePlaceholder)].length === 1) {
       const [start, end] = key.split(episodePlaceholder);
@@ -299,7 +318,17 @@ export function filenameReference(markdown) {
     return found.size ? [...found.values()] : undefined;
   };
   return {
-    count,
+    count, catalog,
+    catalogMatch(filename) {
+      const [stem, suffix] = catalogFileKey(filename);
+      const candidates = catalogByName.get(stem) ?? [];
+      const compatible = candidates.filter(entry => !entry.suffix || entry.suffix === suffix);
+      const exact = compatible.filter(entry => entry.suffix === suffix);
+      const rows = exact.length ? exact : compatible;
+      const first = rows[0];
+      // A repeated row can be annotated in both places if it names the same file in the same work.
+      return first && rows.every(entry => entry.series === first.series && entry.name === first.name) ? rows : [];
+    },
     stripPrefix: filename => filename.replace(unbracketed, '').replace(knownFansub, ''),
     match(filename) {
       if (!filename) return { reason: 'unmatched' };
