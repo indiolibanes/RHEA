@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Api } from 'teleproto';
+import { destinationDifference } from './mirror.mjs';
+import { topicSnapshot } from './mirror-messages.mjs';
+
+// Synthetic posts only. Each side is read back through the same parser the reader uses for Telegram history.
+const topic = 9;
+const message = (id, text, { entities = [], name = 'fixture.mkv', mediaId = 1n, album, parent = topic } = {}) => ({
+  className: 'Message', id, message: text, entities, peerId: { channelId: 11111n }, replyTo: { replyToMsgId: parent, replyToTopId: topic },
+  ...(album && { groupedId: album }),
+  media: { className: 'MessageMediaDocument', document: { className: 'Document', id: mediaId, accessHash: 34n,
+    fileReference: Buffer.from([1]), mimeType: 'video/x-matroska', size: 1000n,
+    attributes: [{ className: 'DocumentAttributeFilename', fileName: name }] } } });
+const read = messages => topicSnapshot({ className: 'messages.Messages', messages: [...messages].reverse() }, '11111', topic);
+const compare = (original, copy) => destinationDifference(read(original), read(copy),
+  original.map((item, index) => ({ sourceId: item.id, destinationId: copy[index].id })));
+const range = (text, token, className = 'MessageEntityHashtag') =>
+  new Api[className]({ offset: text.indexOf(token), length: token.length });
+
+test('accepts only whole-token links that Telegram adds to plain text', () => {
+  const links = [
+    ['[#AnimeNSK]_Fixture_-_01\nCaption', '#AnimeNSK', 'MessageEntityHashtag'],
+    ['😀#Fixture_2 caption', '#Fixture_2', 'MessageEntityHashtag'],
+    ['#Ação e #Épico', '#Ação', 'MessageEntityHashtag'],
+    ['by @fixture_user today', '@fixture_user', 'MessageEntityMention'],
+    ['see https://fixture.example/a?b=1 now', 'https://fixture.example/a?b=1', 'MessageEntityUrl'],
+    ['see fixture.example now', 'fixture.example', 'MessageEntityUrl'],
+    ['write to a.b@fixture.example now', 'a.b@fixture.example', 'MessageEntityEmail'],
+    ['price $USD', '$USD', 'MessageEntityCashtag'],
+    ['/start now', '/start', 'MessageEntityBotCommand'],
+    ['call +1 202 555 0100 now', '+1 202 555 0100', 'MessageEntityPhone'],
+  ];
+  for (const [text, token, className] of links) {
+    assert.equal(compare([message(100, text)], [message(200, text, { entities: [range(text, token, className)] })]), undefined, token);
+  }
+  // The approved entities keep their order and meaning next to the added link.
+  const text = '[#AnimeNSK] Fixture';
+  const bold = new Api.MessageEntityBold({ offset: 12, length: 7 });
+  assert.equal(compare([message(100, text, { entities: [bold] })],
+    [message(200, text, { entities: [range(text, '#AnimeNSK'), bold] })]), undefined);
+});
+
+test('rejects any other entity and any range that is not a whole token', () => {
+  const text = '[#AnimeNSK] Fixture by @fixture_user';
+  const copy = entities => [message(200, text, { entities })];
+  const original = [message(100, text)];
+  const cases = {
+    'part of a hashtag': [range(text, '#Anime'), { formatExtra: 1, formatKinds: ['Hashtag'] }],
+    'a hashtag over plain words': [range(text, 'Fixture', 'MessageEntityHashtag'), { formatExtra: 1, formatKinds: ['Hashtag'] }],
+    'a mention over a word': [range(text, 'Fixture', 'MessageEntityMention'), { formatExtra: 1, formatKinds: ['Mention'] }],
+    'bold': [range(text, 'Fixture', 'MessageEntityBold'), { formatExtra: 1, formatKinds: ['Bold'] }],
+    'a link with its own address': [new Api.MessageEntityTextUrl({ offset: 12, length: 7, url: 'https://fixture.example' }),
+      { formatExtra: 1, formatKinds: ['TextUrl'] }],
+    'a spoiler': [range(text, 'Fixture', 'MessageEntitySpoiler'), { formatExtra: 1, formatKinds: ['Spoiler'] }],
+    'a quote': [range(text, 'Fixture', 'MessageEntityBlockquote'), { formatExtra: 1, formatKinds: ['Blockquote'] }],
+  };
+  for (const [name, [entity, expected]] of Object.entries(cases)) {
+    assert.deepEqual(compare(original, copy([entity])),
+      { detail: 'different_post', postId: 200, fields: ['format'], formatMissing: 0, ...expected }, name);
+  }
+  // A token glued to a word is not a link: Telegram would not have produced it.
+  const glued = 'abc#tag';
+  assert.equal(compare([message(100, glued)], [message(200, glued, { entities: [range(glued, '#tag')] })]).fields[0], 'format');
+});
+
+test('names each differing field of a copied post without exposing its content', () => {
+  const text = '[#AnimeNSK] Fixture';
+  const bold = new Api.MessageEntityBold({ offset: 12, length: 7 });
+  const original = [message(100, text, { entities: [bold] })];
+  const one = (copy, parent) => compare(original, [copy]);
+  assert.equal(one(message(200, text, { entities: [bold] })), undefined);
+  assert.deepEqual(one(message(200, text + ' x', { entities: [bold] })),
+    { detail: 'different_post', postId: 200, fields: ['text'], textAt: text.length, textDelta: 2, textFrom: 'end', textTo: 'space' });
+  assert.deepEqual(one(message(200, '[#AnimeNSK]​Fixture', { entities: [bold] })),
+    { detail: 'different_post', postId: 200, fields: ['text'], textAt: 11, textDelta: 0, textFrom: 'space', textTo: 'format' });
+  assert.deepEqual(one(message(200, text, { entities: [] })),
+    { detail: 'different_post', postId: 200, fields: ['format'], formatExtra: 0, formatMissing: 1, formatKinds: ['Bold'] });
+  assert.deepEqual(one(message(200, text, { entities: [bold], mediaId: 2n })),
+    { detail: 'different_post', postId: 200, fields: ['attachment'] });
+  assert.deepEqual(one(message(200, text, { entities: [bold], name: 'other.mkv' })),
+    { detail: 'different_post', postId: 200, fields: ['attachment'] });
+  // An album that the source never had: it needs two posts to be a valid layout on its own.
+  assert.deepEqual(compare([message(100, 'x'), message(101, 'x')], [message(200, 'x', { album: 7n }), message(201, 'x', { album: 7n })]),
+    { detail: 'different_post', postId: 200, fields: ['album'] });
+  // Several differences are all named, in a fixed order.
+  assert.deepEqual(one(message(200, text + '!', { entities: [], mediaId: 3n })).fields, ['text', 'format', 'attachment']);
+  // Normalization is a real text change: a decomposed accent does not pass as the composed one.
+  const composed = 'café';
+  assert.deepEqual(compare([message(100, composed)], [message(200, 'café')]),
+    { detail: 'different_post', postId: 200, fields: ['text'], textAt: 3, textDelta: 1, textFrom: 'letter', textTo: 'letter' });
+  // A reply that no longer points at its copied parent.
+  const parent = [message(100, 'a'), message(101, 'b', { parent: 100 })];
+  const wrong = [message(200, 'a'), message(201, 'b', { parent: topic })];
+  assert.deepEqual(compare(parent, wrong), { detail: 'different_post', postId: 201, fields: ['reply'] });
+});
+
+test('reports a regrouped album as an album difference', () => {
+  const [a, b, c] = [100, 101, 102].map(id => message(id, 'x', { album: id === 102 ? 8n : 7n }));
+  const first = [a, b, c];
+  const copy = [200, 201, 202].map(id => message(id, 'x', { album: 9n }));
+  assert.deepEqual(compare(first, copy), { detail: 'different_layout', postId: 202, fields: ['album'] });
+});

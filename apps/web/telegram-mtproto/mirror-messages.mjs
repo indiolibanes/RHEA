@@ -47,16 +47,106 @@ function entitySignature(text, entities, reject) {
   return signature;
 }
 
+// Telegram links plain-text tokens when a message is sent, even when explicit entities came with it. A link of
+// these kinds carries nothing beyond its own range: the text it covers is the whole payload. A copy may therefore
+// return one that the approved source does not hold, provided its range is a whole token of that kind. Any other
+// entity, such as bold, a link with its own address, a mention of a person or a custom emoji, is intentional
+// formatting and is never accepted here.
+const word = '[\\p{L}\\p{M}\\p{N}_]';
+const username = '[A-Za-z][A-Za-z0-9_]{2,31}';
+const autoLinks = new Map([
+  ['MessageEntityHashtag', { shape: new RegExp('^#' + word + '+(?:@' + username + ')?$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
+  ['MessageEntityCashtag', { shape: new RegExp('^\\$[A-Za-z]{1,8}(?:@' + username + ')?$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
+  ['MessageEntityMention', { shape: new RegExp('^@' + username + '$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
+  ['MessageEntityBotCommand', { shape: new RegExp('^/[A-Za-z0-9_]{1,32}(?:@' + username + ')?$', 'u'), before: /\S$/u, after: new RegExp('^' + word, 'u') }],
+  ['MessageEntityEmail', { shape: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u, before: /[A-Za-z0-9._%+@-]$/u, after: /^[A-Za-z0-9_@-]/u }],
+  ['MessageEntityUrl', { shape: new RegExp('^(?:[A-Za-z][A-Za-z0-9+.-]*://)?[^\\s/?#@]+\\.[\\p{L}\\p{N}-]{2,}(?::\\d+)?(?:[/?#]\\S*)?(?<![.,;:!?\'")\\]}])$', 'u'),
+    before: new RegExp('[\\p{L}\\p{M}\\p{N}_@/.-]$', 'u'), after: new RegExp('^[\\p{L}\\p{M}\\p{N}_@/-]', 'u') }],
+  ['MessageEntityPhone', { shape: /^\+?\d[\d\s().-]{3,}\d$/u, before: /[\d+]$/u, after: /^\d/u }],
+]);
+
+function autoLink(entity, text) {
+  const rule = autoLinks.get(entity?.className);
+  if (!rule) return false;
+  const { offset, length } = entity;
+  return rule.shape.test(text.slice(offset, offset + length)) && !rule.before.test(text.slice(0, offset)) &&
+    !rule.after.test(text.slice(offset + length));
+}
+
+// Positions of the copy's entities that count against the approved source: every one except a whole-token link
+// that Telegram added on its own.
+function comparedEntities(original, copy) {
+  const { contents } = copy;
+  const all = contents.entities.map((_, index) => index);
+  const entities = copy.message?.entities;
+  if (contents.entities.length <= original.contents.entities.length || !Array.isArray(entities) || entities.length !== contents.entities.length) return all;
+  const approved = new Map();
+  for (const signature of original.contents.entities) approved.set(signature, (approved.get(signature) ?? 0) + 1);
+  return all.filter(index => {
+    const left = approved.get(contents.entities[index]) ?? 0;
+    if (left) approved.set(contents.entities[index], left - 1);
+    return left > 0 || !autoLink(entities[index], contents.text);
+  });
+}
+
+// What a copy holds, reduced to what the approved source can be compared with.
 export function destinationContents(original, copy) {
   const contents = original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents;
-  if (!original.releaseNameLength || contents.text !== original.contents.text ||
-      contents.entities.length <= original.contents.entities.length) return contents;
-  // Telegram can auto-link hashtags in a new release name. Keep the approved source fingerprint
-  // stable and allow only the corresponding literal ranges when reading a copy back.
-  const name = contents.text.slice(0, original.releaseNameLength);
-  const autoHashtags = new Set([...name.matchAll(/#[\p{L}\p{M}\p{N}_]+/gu)].map(match =>
-    Buffer.from(new Api.MessageEntityHashtag({ offset: match.index, length: match[0].length }).getBytes()).toString('hex')));
-  return { ...contents, entities: contents.entities.filter(signature => !autoHashtags.delete(signature)) };
+  return { ...contents, entities: comparedEntities(original, copy).map(index => copy.contents.entities[index]) };
+}
+
+const characterClass = text => /^\p{Z}/u.test(text) || /^[\t\n\r]/.test(text) ? 'space' : /^\p{Cc}/u.test(text) ? 'control' :
+  /^\p{Cf}/u.test(text) ? 'format' : /^\p{L}/u.test(text) ? 'letter' : /^\p{M}/u.test(text) ? 'mark' :
+    /^\p{N}/u.test(text) ? 'number' : /^\p{P}/u.test(text) ? 'punctuation' : /^\p{S}/u.test(text) ? 'symbol' : text ? 'other' : 'end';
+
+const entityKinds = post => {
+  const entities = post.message?.entities;
+  if (!Array.isArray(entities) || entities.length !== post.contents.entities.length) return undefined;
+  return entities.map(entity => String(entity?.className ?? '').replace(/^MessageEntity/, ''));
+};
+
+// Which parts of one copied post differ from the approved source. Only categories, positions and counts are
+// reported: never caption text, file names, identifiers or credentials.
+export function postDifference(original, copy, parent) {
+  const received = destinationContents(original, copy);
+  const expected = original.contents;
+  const difference = {};
+  const fields = [];
+  if (received.text !== expected.text) {
+    fields.push('text');
+    let at = 0;
+    while (at < received.text.length && received.text[at] === expected.text[at]) at++;
+    // Never split a surrogate pair when naming the first character that differs.
+    const code = (text, index) => String.fromCodePoint(text.codePointAt(index));
+    Object.assign(difference, { textAt: at, textDelta: received.text.length - expected.text.length,
+      textFrom: characterClass(at < expected.text.length ? code(expected.text, at) : ''),
+      textTo: characterClass(at < received.text.length ? code(received.text, at) : '') });
+  }
+  if (JSON.stringify(received.entities) !== JSON.stringify(expected.entities)) {
+    fields.push('format');
+    const approved = new Map();
+    for (const signature of expected.entities) approved.set(signature, (approved.get(signature) ?? 0) + 1);
+    const approvedKinds = entityKinds(original);
+    const receivedKinds = entityKinds(copy);
+    const kinds = new Set();
+    let extra = 0;
+    for (const index of comparedEntities(original, copy)) {
+      const left = approved.get(copy.contents.entities[index]) ?? 0;
+      if (left) { approved.set(copy.contents.entities[index], left - 1); continue; }
+      extra++;
+      if (receivedKinds?.[index]) kinds.add(receivedKinds[index]);
+    }
+    const missing = [...approved.values()].reduce((sum, count) => sum + count, 0);
+    for (const [index, signature] of original.contents.entities.entries()) {
+      if (approved.get(signature) > 0 && approvedKinds?.[index]) kinds.add(approvedKinds[index]);
+    }
+    Object.assign(difference, { formatExtra: extra, formatMissing: missing, ...(kinds.size && { formatKinds: [...kinds].sort() }) });
+  }
+  // Everything besides the text and its entities describes the attached file or photo, whatever keys it gains.
+  if (Object.keys({ ...received, ...expected }).some(key => !['text', 'entities'].includes(key) && received[key] !== expected[key])) fields.push('attachment');
+  if (copy.parent !== parent) fields.push('reply');
+  if ((original.album === null) !== (copy.album === null)) fields.push('album');
+  return fields.length ? { fields, ...difference } : undefined;
 }
 
 function describeDocument(media, reject, byteLimit) {
@@ -268,7 +358,7 @@ function enrichTimeline(timeline, { order, excludeIds, publications }) {
       const offset = text.length - post.contents.text.length;
       const entities = (post.message.entities ?? []).map(entity =>
         Object.assign(Object.create(Object.getPrototypeOf(entity)), entity, { offset: entity.offset + offset }));
-      result.push(withCaption({ ...post, releaseNameLength: name.text.length }, text, entities));
+      result.push(withCaption(post, text, entities));
     } else result.push(post);
     return result;
   });

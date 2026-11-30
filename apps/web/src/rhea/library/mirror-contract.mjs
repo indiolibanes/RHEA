@@ -13,6 +13,25 @@ const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary',
   'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
   'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
 const destinationDetails = new Set(['unreadable_history', 'different_ids', 'different_layout', 'different_post']);
+// What differs in one copied post: categories, positions and counts only. Never caption text, names or identifiers.
+const differenceFields = ['text', 'format', 'attachment', 'reply', 'album'];
+const formatKinds = new Set(['Bold', 'Italic', 'Underline', 'Strike', 'Spoiler', 'Code', 'Pre', 'Url', 'TextUrl', 'Blockquote',
+  'CustomEmoji', 'FormattedDate', 'Mention', 'Hashtag', 'Cashtag', 'Email', 'Phone', 'BotCommand']);
+const characterClasses = new Set(['space', 'control', 'format', 'letter', 'mark', 'number', 'punctuation', 'symbol', 'other', 'end']);
+const within = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+
+function postDifference(issue) {
+  if (!Array.isArray(issue.fields)) return {};
+  const fields = differenceFields.filter(field => issue.fields.includes(field));
+  if (!fields.length) return {};
+  const kinds = Array.isArray(issue.formatKinds) ? [...formatKinds].filter(kind => issue.formatKinds.includes(kind)) : [];
+  return { fields,
+    ...(fields.includes('text') && within(issue.textAt, 0, 4096) && within(issue.textDelta, -4096, 4096) &&
+      characterClasses.has(issue.textFrom) && characterClasses.has(issue.textTo) &&
+      { textAt: issue.textAt, textDelta: issue.textDelta, textFrom: issue.textFrom, textTo: issue.textTo }),
+    ...(fields.includes('format') && within(issue.formatExtra, 0, 4096) && within(issue.formatMissing, 0, 4096) &&
+      { formatExtra: issue.formatExtra, formatMissing: issue.formatMissing, ...(kinds.length && { formatKinds: kinds }) }) };
+}
 
 export function mirrorIssue(issue) {
   if (!issueCodes.has(issue?.code)) return undefined;
@@ -31,6 +50,7 @@ export function mirrorIssue(issue) {
   const result = { side: issue.side, code: issue.code };
   if (issue.code === 'destination_changed' && destinationDetails.has(issue.detail)) {
     return { ...result, detail: issue.detail, ...(forumId(issue.postId) && { postId: issue.postId }),
+      ...(['different_post', 'different_layout'].includes(issue.detail) && postDifference(issue)),
       ...(issue.detail === 'different_ids' && forumId(issue.unexpectedCount) && { unexpectedCount: issue.unexpectedCount }),
       ...(issue.detail === 'different_ids' && forumId(issue.missingCount) && { missingCount: issue.missingCount }) };
   }

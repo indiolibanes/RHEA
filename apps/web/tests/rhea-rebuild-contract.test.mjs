@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
+import { interruptionReason } from '../src/rhea/library/rebuild-activity.mjs';
 import { mtprotoResult } from '../src/rhea/library/mtproto-contract.mjs';
 import { forumPageSize } from '../src/rhea/library/forum-contract.mjs';
 import { organizationInput, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLetterPageLimit,
@@ -71,4 +72,27 @@ test('accepts a bounded full order and rejects duplicates, missing intake IDs an
   assert.deepEqual(organizationInput('rebuildpreview', selected), selected);
   assert.equal(organizationInput('rebuildpreview', { ...selected, excludeIds: [32] }), null);
   assert.equal(organizationInput('rebuildpreview', { ...selected, blockIds: [21] }), null);
+});
+
+test('names the differing part of a copied post with categories, positions and counts only', () => {
+  const issue = { side: 'local', code: 'destination_changed', detail: 'different_post', postId: 13436,
+    fields: ['attachment', 'text', 'format', 'bogus'], textAt: 12, textDelta: -1, textFrom: 'letter', textTo: 'end',
+    formatExtra: 2, formatMissing: 0, formatKinds: ['Url', 'Hashtag', 'Secret'], text: 'caption', filename: 'file.mkv' };
+  const safe = mirrorIssue(issue);
+  assert.deepEqual(safe, { side: 'local', code: 'destination_changed', detail: 'different_post', postId: 13436,
+    fields: ['text', 'format', 'attachment'], textAt: 12, textDelta: -1, textFrom: 'letter', textTo: 'end',
+    formatExtra: 2, formatMissing: 0, formatKinds: ['Url', 'Hashtag'] });
+  assert.equal(interruptionReason(safe, true),
+    'Uma publicação no [NEW] difere do que a RHEA registrou (publicação #13436). Diverge em: texto (posição 12), formatação (Url, Hashtag), anexo.');
+  // Out-of-range or malformed positions are dropped instead of trusted, and an older reader still renders.
+  assert.deepEqual(mirrorIssue({ ...issue, fields: ['text'], textAt: -1, formatKinds: 'Url' }),
+    { side: 'local', code: 'destination_changed', detail: 'different_post', postId: 13436, fields: ['text'] });
+  const legacy = mirrorIssue({ side: 'destination', code: 'destination_changed', detail: 'different_post', postId: 9 });
+  assert.deepEqual(legacy, { side: 'destination', code: 'destination_changed', detail: 'different_post', postId: 9 });
+  assert.equal(interruptionReason(legacy, true), 'Uma publicação no backup difere do que a RHEA registrou (publicação #9).');
+  const layout = mirrorIssue({ side: 'local', code: 'destination_changed', detail: 'different_layout', postId: 5, fields: ['album', 'reply'] });
+  assert.equal(interruptionReason(layout, true), 'Os álbuns ou as respostas no [NEW] divergem do registro (publicação #5). Diverge em: resposta, álbum.');
+  // Unrelated details never carry the fields.
+  assert.deepEqual(mirrorIssue({ side: 'local', code: 'destination_changed', detail: 'different_ids', fields: ['text'], missingCount: 1 }),
+    { side: 'local', code: 'destination_changed', detail: 'different_ids', missingCount: 1 });
 });
