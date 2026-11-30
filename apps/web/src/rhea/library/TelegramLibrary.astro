@@ -24,7 +24,10 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
     <div class="library-activity-dashboard">
       <section class="library-activity-card library-activity-progress" id="enrich-activity-counts" aria-labelledby="enrich-activity-progress-title" hidden>
         <div class="library-activity-progress-head">
-          <div class="library-activity-ring" id="enrich-activity-ring" aria-hidden="true"><span id="enrich-activity-percent">0%</span></div>
+          <div class="library-activity-galaxy" aria-hidden="true">
+            <canvas id="enrich-activity-galaxy" width="480" height="480"></canvas>
+            <span id="enrich-activity-percent">0%</span>
+          </div>
           <div>
             <h3 id="enrich-activity-progress-title">Progresso da reconstrução</h3>
             <p id="enrich-activity-stage" hidden></p>

@@ -9,8 +9,8 @@
 
 html[data-rhea-page='telegram']:not([data-tone='marfim']) {
   color-scheme: dark;
-  --color-bg: #0a2c5c;
-  --color-surface: #0f3a74;
+  --color-bg: #164e80;
+  --color-surface: #174a79;
   --color-surface-container: #144585;
   --color-surface-container-high: #1a5196;
   --color-surface-container-highest: #215fa8;
@@ -26,7 +26,7 @@ html[data-rhea-page='telegram']:not([data-tone='marfim']) {
   --color-on-accent-container: #fff;
   --rhea-band: #3a7bd5;
   --rhea-glow: rgb(92 160 255 / 45%);
-  --view-sky-a: rgb(70 146 255 / 34%);
+  --view-sky-a: rgb(53 176 239 / 43%);
   --view-sky-b: rgb(120 190 255 / 20%);
 }
 
