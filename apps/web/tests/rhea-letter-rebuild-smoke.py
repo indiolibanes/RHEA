@@ -48,6 +48,10 @@ site = Path(tempfile.mkdtemp(prefix='rhea-letter-rebuild-'))
 for item in library.glob('*.mjs'):
     shutil.copy(item, site / item.name)
 shutil.copy(library / 'library.css', site / 'library.css')
+earth_map = web / 'public' / 'rhea-ui' / 'earth' / 'blue-marble.webp'
+if earth_map.is_file():
+    (site / 'rhea-ui' / 'earth').mkdir(parents=True)
+    shutil.copy(earth_map, site / 'rhea-ui' / 'earth')
 # Library modules import ../host.mjs, which resolves to the site root.
 shutil.copy(library.parent / 'host.mjs', site / 'host.mjs')
 tokens = (':root{--color-surface:#fff;--color-text-primary:#111;--color-text-muted:#555;--color-outline:#888;'
@@ -523,8 +527,21 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel.locator('#enrich-activity-read-text')).to_have_text('12')
     expect(panel.locator('#enrich-activity-write-text')).to_have_text('28')
     expect(panel.locator('#enrich-activity-percent')).to_have_text('16%')
-    expect(panel.locator('#enrich-activity-earth-period')).to_have_text('Formação da Terra')
-    expect(panel.locator('#enrich-activity-earth img')).to_have_count(4)
+    orbit = panel.locator('canvas#enrich-activity-earth')
+    expect(orbit).to_be_visible()
+    orbit.scroll_into_view_if_needed()
+    expect(orbit).to_be_in_viewport()
+    page.wait_for_timeout(100)
+    frozen = orbit.evaluate('(canvas) => canvas.toDataURL()')
+    page.clock.run_for(700)
+    assert orbit.evaluate('(canvas) => canvas.toDataURL()') == frozen
+    page.emulate_media(reduced_motion='no-preference')
+    page.wait_for_timeout(100)
+    page.clock.run_for(900)
+    first = orbit.evaluate('(canvas) => canvas.toDataURL()')
+    page.clock.run_for(900)
+    assert orbit.evaluate('(canvas) => canvas.toDataURL()') != first
+    page.emulate_media(reduced_motion='reduce')
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter K [NEW] · 80 de 243 verificadas')
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 0 de 243 verificadas')
     no_overflow(page, label + ' activity')

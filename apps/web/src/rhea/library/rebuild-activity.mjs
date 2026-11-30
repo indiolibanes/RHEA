@@ -1,3 +1,4 @@
+import { watchSolarProgress } from './solar-progress.mjs';
 import { formatWait } from './telegram-wait.mjs';
 
 const formatCalls = new Intl.NumberFormat('pt-BR');
@@ -43,14 +44,6 @@ export function interruptionReason(issue, hasBackup) {
   return '';
 }
 
-// The illustration follows queue progress on an editorial scale, independent of geological time.
-const earthStages = [
-  { at: 0, label: 'Formação da Terra' },
-  { at: 28, label: 'Terra incandescente' },
-  { at: 65, label: 'Resfriamento e primeiros oceanos' },
-  { at: 100, label: 'Terra atual' },
-];
-
 export function watchRebuildActivity(get, endpoint, onUpdate) {
   const panel = get('activity');
   const status = get('activity-status');
@@ -68,10 +61,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text'), percent: get('activity-local-percent') },
     { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text'), percent: get('activity-backup-percent') },
   ];
-  const earthFrames = [...get('activity-earth').children];
-  const earthPeriod = get('activity-earth-period');
+  watchSolarProgress(get('activity-earth'));
   const percent = get('activity-percent');
-  let drawnProgress;
   const share = (part, whole) => whole ? Math.min(100, Math.floor(part / whole * 100)) : 0;
   let enabled = false;
   let request;
@@ -131,18 +122,6 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const sides = [value.local, value.backup].filter(count => count !== undefined);
     const overall = share(sides.reduce((sum, count) => sum + count, 0), (value.total ?? 0) * sides.length);
     percent.textContent = overall + '%';
-    if (!counts.hidden && overall !== drawnProgress) {
-      const index = earthStages.findLastIndex(period => period.at <= overall);
-      const period = earthStages[index];
-      const next = earthStages[index + 1];
-      earthPeriod.textContent = period.label;
-      earthFrames.forEach((frame, frameIndex) => {
-        const opacity = frameIndex <= index ? 1 : frameIndex === index + 1 ?
-          (overall - period.at) / (next.at - period.at) : 0;
-        frame.style.opacity = String(opacity);
-      });
-      drawnProgress = overall;
-    }
     targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
       bar.closest('li').hidden = count === undefined;

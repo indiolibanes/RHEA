@@ -280,3 +280,32 @@ test('keeps the entire album in the current topic when it links two different le
     { title: 'Nami', letter: 'N' },
   ]);
 });
+
+test('includes an unclassified companion file so a selected Requests album can be approved whole', () => {
+  const selected = { id: 2001, kind: 'document', filename: '[Fixture] Kumo - 01.mkv', albumId: '99' };
+  const companion = { id: 2002, kind: 'document', filename: 'additional-audio.zip', albumId: '99' };
+  const work = { title: 'Kumo', posts: [selected] };
+  const plan = planLetterRebuild({ letter: 'K', currentPosts: [], intakeWorks: [work],
+    intakePosts: [selected, companion], complete: true });
+  assert.deepEqual(plan.ids, [2001, 2002]);
+  assert.deepEqual(plan.order, [2001, 2002]);
+  assert.deepEqual(plan.includedAlbumPosts, [2002]);
+  assert.deepEqual(plan.blockIds, [2001]);
+  assert.deepEqual(work.posts, [selected]);
+});
+
+test('leaves a whole Requests album in place if a companion belongs to another letter or cannot be copied', () => {
+  const selected = { id: 2001, kind: 'document', filename: '[Fixture] Kumo - 01.mkv', albumId: '99' };
+  const otherLetter = { id: 2002, kind: 'document', filename: '[Fixture] Nami - 01.mkv', albumId: '99' };
+  const kumo = { title: 'Kumo', posts: [selected] };
+  const nami = { title: 'Nami', posts: [otherLetter] };
+  const kiri = { title: 'Kiri', posts: [{ id: 2003, filename: '[Fixture] Kiri - 01.mkv' }] };
+  const base = { letter: 'K', currentPosts: [], complete: true };
+  const mixed = planLetterRebuild({ ...base, intakeWorks: [kumo, nami, kiri], intakePosts: [selected, otherLetter] });
+  assert.deepEqual(mixed.ids, [2003]);
+  assert.deepEqual(mixed.heldAlbums, [{ ids: [2001, 2002], blockedBy: 2002, reason: 'other_letter' }]);
+  const incompatible = planLetterRebuild({ ...base, intakeWorks: [kumo, kiri],
+    intakePosts: [selected, { ...otherLetter, protected: true }] });
+  assert.deepEqual(incompatible.ids, [2003]);
+  assert.deepEqual(incompatible.heldAlbums, [{ ids: [2001, 2002], blockedBy: 2002, reason: 'unsupported' }]);
+});
