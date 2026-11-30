@@ -3,9 +3,9 @@ import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises';
 import { Api } from 'teleproto';
-import { FloodWaitError } from 'teleproto/errors';
+import { FloodWaitError, RPCMessageToError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
 import { markRebuildCancellation } from './mirror.mjs';
 import { telegramClient } from './telegram.mjs';
@@ -72,6 +72,8 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       const ids = items.map(item => item.randomId.toString());
       attempts.push({ topic, ids });
       if (attempts.length === fault.dropBeforeSendAt) throw new Error('Connection dropped before send');
+      const sendError = fault.sendError?.(topic, sends[topic].length, query);
+      if (sendError) throw sendError;
       const previous = telegramReceipts.get(topic + ':' + ids.join(','));
       if (previous) return { updates: previous };
       if (!backup && sends[9].length === fault.pauseAfter) {
@@ -463,6 +465,78 @@ test('a lost send receipt is reconciled against matching outgoing history withou
   assert.equal((await w.call('next', plan)).state, 'mirror_progress');
   assert.equal((await w.call('next', plan)).state, 'mirror_done');
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('a rejected backup cover names its source anchor, survives a restart, and resumes with the same IDs', async t => {
+  const w = await world(t, { current: 3, selected: 0, requests: 0 });
+  const sourceOrder = w.store[8].map(post => post.id);
+  const anchor = sourceOrder[1];
+  const plan = { ...w.plan, order: sourceOrder, publications: [
+    { id: anchor, kind: 'insert', text: 'Kestrel Archive [1 GiB]', bold: 15, url: 'https://cdn.myanimelist.net/images/anime/9/3.jpg' },
+  ] };
+  const waitFor = async phase => {
+    for (let i = 0; i < 120; i++) {
+      const { activity } = await w.queue();
+      if (activity?.phase === phase) return activity;
+      await delay(30);
+    }
+    assert.fail('The queue did not reach ' + phase);
+  };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview');
+  const order = preview.mirror.posts.map(post => post.id);
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  w.fault.sendError = (topic, sent, query) => topic === 18 && sent === 1 &&
+    RPCMessageToError({ errorCode: 400, errorMessage: 'WEBPAGE_CURL_FAILED' }, query);
+  const stopped = await waitFor('stopped');
+  assert.equal(stopped.local, order.length);
+  assert.equal(stopped.canResume, true);
+  assert.deepEqual(stopped.issue, { side: 'destination', code: 'telegram_rejected', postId: anchor,
+    telegramCode: 'WEBPAGE_CURL_FAILED', detail: 'inserted_cover' });
+  assert.deepEqual(w.sends, { 9: order, 18: order.slice(0, 1) });
+  const rejected = w.attempts.at(-1);
+  w.restart();
+  assert.deepEqual((await w.queue()).activity, stopped);
+  w.fault.sendError = undefined;
+  assert.equal((await w.call('resume', { job: stopped.job, confirm: true })).state, 'rebuild_resume_requested');
+  const done = await waitFor('done');
+  assert.deepEqual(w.attempts[order.length + 2], rejected);
+  assert.deepEqual([done.local, done.backup], [order.length, order.length]);
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+});
+
+test('repeated reader failures pause the queue and retain an uncertain send for safe resume', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = await world(t, { current: 3, selected: 0, requests: 0 });
+  const order = w.store[8].map(post => post.id);
+  const plan = { ...w.plan, order };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  w.fault.sendError = () => new Error('Connection dropped before send');
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  async function tick(ms) {
+    t.mock.timers.tick(ms);
+    while ((await w.call('status', plan)).state === 'busy') await nextTurn();
+  }
+  for (const wait of [1000, 2000, 4000, 8000, 16000]) await tick(wait);
+  const { activity } = await w.queue();
+  assert.equal(activity.phase, 'stopped');
+  assert.equal(activity.canResume, true);
+  assert.deepEqual(activity.issue, { side: 'reader', code: 'retries_exhausted' });
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  assert.equal(w.attempts.length, 5);
+  assert.deepEqual(w.attempts, Array(5).fill(w.attempts[0]));
+  w.restart();
+  await w.enableQueue();
+  assert.deepEqual((await w.queue()).activity, activity);
+  w.fault.sendError = undefined;
+  assert.equal((await w.call('resume', { job: activity.job, confirm: true })).state, 'rebuild_resume_requested');
+  await tick(1000);
+  await tick(1000);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.deepEqual(w.attempts[5], w.attempts[0]);
+  assert.deepEqual(w.sends, { 9: order, 18: order });
 });
 
 test('rechecks a stopped queue and resumes only after the saved source and both destinations match', async t => {

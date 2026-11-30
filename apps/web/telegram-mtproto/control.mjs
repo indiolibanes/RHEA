@@ -6,7 +6,7 @@ import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
 import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
-  rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
+  rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, pauseRebuild, telegramFailureCode, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
   rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
@@ -15,6 +15,7 @@ const enrollmentTtl = 5 * 60_000;
 // means fewer destination verifications per published post.
 const backgroundDeadline = 120_000;
 const backgroundBatchSize = 24;
+const maxReaderFailures = 5;
 const confirmationRetryMs = [1000, 3000, 9000];
 const startCooldown = 60_000;
 const errorCode = error => error?.errorMessage;
@@ -48,6 +49,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let queueTimer;
   let restoreRetry;
   let failures = 0;
+  let failureStep;
   let confirmationAttempts = 0;
   let confirmationStep;
   let cancellation;
@@ -148,14 +150,31 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     const started = now();
     let before = 0;
     measurements ??= { read: 0, write: 0, elapsed: 0, verified: 0 };
+    let telegramCode;
     try {
-      result = await operate('rebuildstatus', queuedPlan);
-      if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
-        before = countVerified(result);
-        result = await operate('rebuildnext', queuedPlan, { background: true });
+      try {
+        result = await operate('rebuildstatus', queuedPlan);
+        if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
+          before = countVerified(result);
+          result = await operate('rebuildnext', queuedPlan, { background: true });
+        }
+      } catch (error) {
+        telegramCode = telegramFailureCode(error);
+        result = handleError(error, 'rebuildnext');
       }
-    } catch (error) {
-      result = handleError(error, 'rebuildnext');
+      if (result.state === 'unavailable' && !cancellation && !cancellationRequest) {
+        try {
+          const log = await rebuildRecord(config);
+          if (log?.step !== failureStep) failures = 0;
+          failureStep = log?.step;
+          if (++failures >= maxReaderFailures && JSON.stringify(log?.selection) === JSON.stringify(queuedPlan)) {
+            const issue = await pauseRebuild(config, log, telegramCode);
+            if (issue) result = { state: 'mirror_changed', issue };
+          }
+        } catch {
+          console.warn('[rhea-telegram] could not save the reconstruction retry checkpoint');
+        }
+      }
     } finally {
       busy = false;
     }
@@ -168,9 +187,11 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       measurements.verified += verified;
       measurements.elapsed += Math.max(0, now() - started);
     }
+    const diagnosticCode = result.issue?.telegramCode ?? (result.state === 'unavailable' ? telegramCode : undefined);
     // Phase, outcome and duration only: no topic, group, file or credential.
     console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started,
       ...(result.issue && { code: result.issue.code, side: result.issue.side }),
+      ...(diagnosticCode && { telegramCode: diagnosticCode }),
       ...(result.issue?.detail && { detail: result.issue.detail }),
       ...(result.state === 'rate_limited' && { scope: scopeOf(result), retryAfter: result.retryAfter }),
       ...(result.verification && { verification: result.verification }),
@@ -195,8 +216,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       scheduleRebuild(confirmationRetryMs[confirmationAttempts] ?? 30_000);
       confirmationAttempts = Math.min(confirmationAttempts + 1, confirmationRetryMs.length);
     } else if (result.state === 'unavailable') {
-      failures = Math.min(5, failures + 1);
-      scheduleRebuild(1000 * 2 ** failures);
+      scheduleRebuild(1000 * 2 ** Math.max(1, Math.min(maxReaderFailures, failures)));
     } else {
       queuedPlan = confirmationStep = undefined;
       failures = confirmationAttempts = 0;

@@ -39,6 +39,12 @@ export function interruptionReason(issue, hasBackup) {
   }
   if (issue.code === 'history_unverified') return 'O Telegram não confirmou o histórico ' + place + '.';
   if (issue.code === 'receipt_unconfirmed') return 'O leitor não conseguiu confirmar uma publicação ' + place + '.';
+  if (issue.code === 'telegram_rejected') {
+    const item = issue.detail === 'inserted_cover' ? ' da capa planejada antes da publicação #' : ' a partir da publicação de origem #';
+    return 'O Telegram recusou o envio ' + place + item + issue.postId + ' (' + issue.telegramCode + ').';
+  }
+  if (issue.code === 'retries_exhausted') return 'O leitor interrompeu as tentativas no mesmo ponto' +
+    (issue.telegramCode ? ' (' + issue.telegramCode + ').' : '.') + ' O progresso foi preservado.';
   if (issue.code === 'unsupported_post') return 'O leitor encontrou uma publicação incompatível ' + place +
     (issue.postId ? ' (#' + issue.postId + ').' : '.');
   return '';
@@ -77,6 +83,10 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
 
   function render(value) {
     clearInterval(clock);
+    if (value.job && value.job !== current?.job && !cancellingRequest && !resumingRequest) {
+      feedback.hidden = true;
+      feedback.textContent = '';
+    }
     current = value;
     panel.hidden = false;
     panel.dataset.phase = value.phase;
@@ -116,7 +126,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     resume.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
     if (cancelJob && value.job !== cancelJob) {
       cancelJob = undefined;
-      feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
+      if (value.phase === 'idle') feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
     }
     counts.hidden = !value.total;
     const sides = [value.local, value.backup].filter(count => count !== undefined);

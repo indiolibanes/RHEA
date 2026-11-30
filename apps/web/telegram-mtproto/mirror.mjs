@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, copyFile, link, open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
+import { FloodWaitError, RPCError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
 import { organizationInput, rebuildJournalLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
@@ -25,7 +25,24 @@ export function telegramWaitSeconds(error) {
   return Number.isInteger(seconds) && seconds > 0 && seconds <= 2_147_483_647 ? seconds : 0;
 }
 
+export function telegramFailureCode(error) {
+  return error instanceof RPCError && /^[A-Z][A-Z0-9_]{2,63}$/.test(error.errorMessage) ? error.errorMessage : undefined;
+}
+
 const rebuildJournalPath = file => join(dirname(file), 'letter-rebuild-pilot.jsonl');
+
+async function saveRebuildBlock(journal, log, issue) {
+  const file = await openJournalAppend(journal, log);
+  try { await append(file, { type: 'blocked', step: log.step, issue }); }
+  finally { await file.close(); }
+}
+
+export async function pauseRebuild(config, log, telegramCode) {
+  if (!log?.selection || log.blocked || log.validated === log.units.length * (log.selection.backupTopicId === undefined ? 1 : 2)) return;
+  const issue = { side: 'reader', code: 'retries_exhausted', ...(telegramCode && { telegramCode }) };
+  await saveRebuildBlock(rebuildJournalPath(config.file), log, issue);
+  return issue;
+}
 
 const cancellationArchive = (file, job) => join(dirname(file), 'letter-rebuild-cancelled-' + job + '.jsonl');
 
@@ -476,7 +493,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
     }
   }
 
-  async function send(file, step, unit, mappings, copy, intent, replay = false) {
+  async function send(file, step, unit, mappings, copy, intent, replay, onLocal) {
     const parent = unit[0].parent === null ? null : mappings.find(item => item.sourceId === unit[0].parent)?.destinationId;
     if (parent === undefined) return { state: 'mirror_changed' };
     const ids = intent ? intent.ids.map(id => BigInt(id)) : unit.map(() => (randomBytes(8).readBigUInt64BE() >> 1n) || 1n);
@@ -490,6 +507,15 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       // A rejection on replay doesn't settle the outcome of the original send.
       if (wait && !replay) await append(file, { type: 'deferred', step, until: now() + wait * 1000 });
       if (replay && error?.errorMessage === 'RANDOM_ID_DUPLICATE') return { state: 'mirror_recovery' };
+      const telegramCode = telegramFailureCode(error);
+      // Refresh an expired reference through a fresh source read. The journal keeps the same random IDs.
+      if (!wait && rebuild?.selection && [400, 403].includes(error?.code) && telegramCode &&
+          !/^FILE_REFERENCE_(?:\d+_)?(?:EXPIRED|EMPTY|INVALID)$/.test(telegramCode) && telegramCode !== 'RANDOM_ID_DUPLICATE') {
+        const post = unit[0];
+        return { state: 'mirror_changed', issue: { side: onLocal ? 'local' : 'destination',
+          code: 'telegram_rejected', postId: post.coverBefore ?? post.id, telegramCode,
+          ...(post.coverBefore && { detail: 'inserted_cover' }) } };
+      }
       throw error;
     }
     const last = mappings.at(-1)?.destinationId ?? 0;
@@ -616,7 +642,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       const end = Math.min(log.step + batchSize, onLocal ? units.length : lastStep);
       for (; log.step < end && !shouldStop(); log.step++) {
         const unit = units[local && !onLocal ? log.step - units.length : log.step];
-        const sent = await send(file, log.step, unit, mappings, target.copy, log.intent, Boolean(replay && log.intent));
+        const sent = await send(file, log.step, unit, mappings, target.copy, log.intent, Boolean(replay && log.intent), onLocal);
         if (!sent.receipt) return sent.state === 'mirror_recovery' ? unconfirmed(log, true) : sent;
         await append(file, { type: 'sent', step: log.step });
         mappings.push(...sent.receipt.map((id, index) => ({ sourceId: unit[index].id, destinationId: id })));
@@ -668,7 +694,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
         return status({ ...log, intent: undefined, receipt: undefined, ...(onLocal ? { localCopies: mappings } : { copies: mappings }) });
       }
       if (shouldStop()) return status(log);
-      const sent = await send(file, step, unit, verified, copy, log.intent);
+      const sent = await send(file, step, unit, verified, copy, log.intent, false, onLocal);
       if (!sent.receipt) return sent.state === 'mirror_recovery' ? progress(sent.state, log) : sent;
       return status(log);
     } finally {
@@ -679,10 +705,9 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
   async function block(result) {
     if (!rebuild?.selection) return result;
     const log = await readJournal();
-    if (status(log).state !== 'mirror_progress') return result;
-    const file = await openJournalAppend(journal, log);
-    try { await append(file, { type: 'blocked', step: log.step, issue: result.issue }); }
-    finally { await file.close(); }
+    if (status(log).state !== 'mirror_progress' &&
+        !(result.issue?.code === 'telegram_rejected' && log?.selection && !log.blocked && awaitingReceipt(log))) return result;
+    await saveRebuildBlock(journal, log, result.issue);
     return result;
   }
 

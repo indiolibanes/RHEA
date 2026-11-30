@@ -36,6 +36,15 @@ function postDifference(issue) {
 }
 
 export function mirrorIssue(issue) {
+  const telegramCode = typeof issue?.telegramCode === 'string' && /^[A-Z][A-Z0-9_]{2,63}$/.test(issue.telegramCode) ?
+    issue.telegramCode : undefined;
+  if (issue?.code === 'retries_exhausted' && issue.side === 'reader') {
+    return { side: issue.side, code: issue.code, ...(telegramCode && { telegramCode }) };
+  }
+  if (issue?.code === 'telegram_rejected' && ['local', 'destination'].includes(issue.side) && forumId(issue.postId) && telegramCode) {
+    return { side: issue.side, code: issue.code, postId: issue.postId, telegramCode,
+      ...(issue.detail === 'inserted_cover' && { detail: issue.detail }) };
+  }
   if (!issueCodes.has(issue?.code)) return undefined;
   if (issue.code === 'account_unverified') return issue.side === 'account' ? { side: 'account', code: issue.code } : undefined;
   if (['checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending'].includes(issue.code)) {
