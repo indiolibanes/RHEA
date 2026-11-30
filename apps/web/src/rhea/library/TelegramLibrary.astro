@@ -22,7 +22,19 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <p id="enrich-activity-wait" class="library-wait library-activity-wait" role="timer" hidden></p>
     </header>
     <section class="library-earth" id="enrich-activity-counts" aria-label="Progresso da reconstrução" hidden>
-      <canvas class="library-earth-figure" id="enrich-activity-earth" width="416" height="320" aria-hidden="true"></canvas>
+      <figure class="library-earth-figure" id="enrich-activity-earth">
+        <div class="library-earth-sky" aria-hidden="true">
+          <canvas width="416" height="320"></canvas>
+        </div>
+        <figcaption class="library-earth-caption">
+          <span>
+            <strong>Sol–Terra</strong>
+            <small data-solar-scale>Astros ampliados</small>
+            <small>Fundo inspirado na RCFM</small>
+          </span>
+          <button type="button" aria-pressed="false" title="Alternar entre astros ampliados e escala real">Escala real</button>
+        </figcaption>
+      </figure>
       <div class="library-earth-reading">
         <div class="library-earth-total">
           <strong id="enrich-activity-percent">0%</strong>

@@ -22,6 +22,8 @@ a portfolio subdomain later — serve an exact copy.
   `image-catalog-drive.mjs` and `character-reference.mjs` are host-owned. See
   [the catalog setup](../../docs/drive-explorer.md#catálogo-do-drive).
 
+- The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
+
 ## Mirroring
 
 From `apps/web` in a clean RHEA checkout:

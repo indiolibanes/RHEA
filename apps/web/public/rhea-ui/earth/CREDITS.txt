@@ -12,3 +12,8 @@ The map was reprojected and shaded for the reconstruction panel.
 Blue Marble texture used by the heliocentric progress illustration:
 NASA Earth Observatory, March 2004. Resized and converted to WebP for RHEA.
 https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/march/world.200403.3x5400x2700.jpg
+
+cmb-field.webp is an original procedural illustration inspired by how the
+Planck mission visualizes temperature anisotropies in the cosmic microwave
+background. It contains no observational data.
+Visual reference: https://www.esa.int/media/planck-s-view-of-the-cosmic-microwave-background

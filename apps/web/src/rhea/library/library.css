@@ -27,7 +27,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-inventory dd { font-family: var(--font-display, serif); font-size: 1.6rem; color: var(--color-text-heading); }
 .library-section { padding-block: 1.5rem; border-bottom: 1px solid var(--color-outline-variant); scroll-margin-top: 6rem; }
 .library-section-title { margin: 0; font: 700 1rem/2 var(--font-ui, system-ui, sans-serif); }
-/* A single plate for the globe, with the verified counts in adjacent editorial rows. */
+/* Heliocentric view beside the verified reconstruction counts. */
 .library .library-activity[data-dashboard] {
   --activity-muted: #b1c4d3;
   --activity-line: #5c799666;
@@ -58,12 +58,70 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   margin-block: .9rem;
 }
 .library .library-earth-figure {
-  display: block;
   justify-self: center;
   width: 100%;
   max-width: 25rem;
-  height: auto;
+  margin: 0;
+  padding: .4rem;
+  border: 1px solid #6685a183;
+  border-radius: .65rem;
+  background: #0a1826;
+  box-shadow: inset 0 1px #c8e3ff24, 0 .7rem 1.5rem #030a1266;
 }
+.library .library-earth-sky {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 13 / 10;
+  overflow: hidden;
+  border: 1px solid #91abcb4d;
+  border-radius: .3rem;
+  background: linear-gradient(#0c1b2d35, #0c1b2d35), #172238 url('/rhea-ui/earth/cmb-field.webp') center / cover;
+}
+.library .library-earth-sky canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.library .library-earth-sky::after {
+  position: absolute;
+  inset: .4rem;
+  content: '';
+  pointer-events: none;
+  background:
+    linear-gradient(#c6ddf19c, #c6ddf19c) left top / .7rem 1px,
+    linear-gradient(#c6ddf19c, #c6ddf19c) left top / 1px .7rem,
+    linear-gradient(#c6ddf19c, #c6ddf19c) right bottom / .7rem 1px,
+    linear-gradient(#c6ddf19c, #c6ddf19c) right bottom / 1px .7rem;
+  background-repeat: no-repeat;
+}
+.library .library-earth-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  padding: .45rem .25rem .15rem;
+  color: #e5f1f8;
+}
+.library .library-earth-caption strong,
+.library .library-earth-caption small { display: block; }
+.library .library-earth-caption strong { font-size: .85rem; }
+.library .library-earth-caption small { color: #afc6d8; font-size: .75rem; }
+.library .library-earth-caption button {
+  flex-shrink: 0;
+  min-height: 2.25rem;
+  padding: .25rem .55rem;
+  border: 1px solid #6b8aa6;
+  border-radius: .27rem;
+  background: #172b3e;
+  color: #e5f1f8;
+  font: 600 .75rem/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.library .library-earth-caption button[aria-pressed="true"] { background: #d0eaff; color: #122639; }
+.library .library-earth-caption button:focus-visible { outline: 2px solid #d0eaff; outline-offset: 2px; }
 .library .library-earth-reading { min-width: 0; }
 .library .library-earth-reading p { color: var(--activity-muted); margin: .35rem 0 0; }
 .library .library-earth-total {
@@ -110,7 +168,6 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-activity-actions button:focus-visible { outline-color: currentColor; }
 @media (max-width: 36rem) {
   .library .library-earth { grid-template-columns: minmax(0, 1fr); }
-  .library .library-earth-figure { max-width: 17rem; }
 }
 .library-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .75rem 2rem; }
 .library label, .library-search { display: grid; gap: .25rem; min-width: 0; }

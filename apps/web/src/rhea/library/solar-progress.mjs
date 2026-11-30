@@ -1,16 +1,20 @@
-const turn = 2 * Math.PI;
-const tilt = 23.4 * Math.PI / 180;
+export const turn = 2 * Math.PI;
+export const tilt = 23.44 * Math.PI / 180;
 const globeSize = 96;
 
-// The figure is a schematic. In the real Solar System the Sun is about 109 Earths wide and the orbit is about
-// 215 solar radii, which would leave an invisible Earth. The Sun stays clearly larger (5 to 1), the orbit stays
-// well clear of it and the globe stays legible. Orbit eccentricity is exaggerated (real value 0.017) so that
-// the change of distance and speed can be seen. Lengths are fractions of the canvas width.
-export const proportions = Object.freeze({
-  sun: .14, earth: .028, orbit: .4, eccentricity: .2,
-  // Sine of the angle at which the camera looks down on the orbital plane.
-  view: .58,
+// Scene coordinates are fractions of the viewport width.
+export const proportions = Object.freeze({ sun: .114, earth: .027, orbit: .405, eccentricity: .0167, view: .62 });
+const astronomicalUnitKm = 149_597_870.7;
+const sunRadiusKm = 695_700;
+const earthRadiusKm = 6371;
+export const trueRadii = Object.freeze({
+  sun: proportions.orbit * sunRadiusKm / astronomicalUnitKm,
+  earth: proportions.orbit * earthRadiusKm / astronomicalUnitKm,
 });
+export const sunX = proportions.orbit * proportions.eccentricity;
+export const aspect = 416 / 320;
+export const orbitSegments = 240;
+export const earthMap = '/rhea-ui/earth/blue-marble.webp';
 // Seconds of one orbit and of one turn on its axis (about ten days per year; the real ratio is 366).
 export const year = 24;
 export const day = 2.5;
@@ -37,21 +41,19 @@ export function solarFrame(seconds) {
 // the visible face as the rotation grows.
 export const surfaceLongitude = (u, rotation) => (((u - rotation) % 1) + 1) % 1;
 
-export function watchSolarProgress(canvas) {
-  const context = canvas?.getContext('2d');
-  if (!context) return;
+export function orbitPoint(fraction) {
+  const { orbit, view } = proportions;
+  const { x, y } = solarFrame(fraction * year);
+  return [sunX + x * orbit, -y * orbit * view, y * orbit * Math.sqrt(1 - view * view)];
+}
+
+function canvasScene(canvas, invalidate) {
+  const context = canvas.getContext('2d');
+  if (!context) return () => {};
   const { width, height } = canvas;
   const cx = width / 2;
   const cy = height / 2;
-  const { sun, earth, orbit, eccentricity: e, view } = proportions;
-  const radius = width * orbit;
-  const flatten = view * Math.sqrt(1 - e * e);
-  const depth = Math.sqrt(1 - view * view);
-  // The orbit is centred on the canvas; the Sun sits at one focus of it.
-  const sunX = cx + e * radius;
-  const sunRadius = width * sun;
-  const earthRadius = width * earth;
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const sx = cx + sunX * width;
   const globe = document.createElement('canvas');
   globe.width = globe.height = globeSize;
   const surface = globe.getContext('2d');
@@ -61,68 +63,84 @@ export function watchSolarProgress(canvas) {
     for (let x = 0; x < globeSize; x++) {
       const nx = (x + .5) / globeSize * 2 - 1;
       const ny = (y + .5) / globeSize * 2 - 1;
-      const squaredRadius = nx * nx + ny * ny;
-      if (squaredRadius >= 1) continue;
-      const nz = Math.sqrt(1 - squaredRadius);
+      if (nx * nx + ny * ny >= 1) continue;
+      const nz = Math.sqrt(1 - nx * nx - ny * ny);
       const horizontal = nx * Math.cos(tilt) + ny * Math.sin(tilt);
       const vertical = ny * Math.cos(tilt) - nx * Math.sin(tilt);
       pixels.push({ offset: (y * globeSize + x) * 4, nx, ny, nz,
-        u: Math.atan2(horizontal, nz) / turn + .5, v: Math.asin(vertical) / Math.PI + .5 });
+        u: Math.atan2(horizontal, nz) / turn + .5, v: .5 - Math.asin(-vertical) / Math.PI });
     }
   }
 
-  const glow = context.createRadialGradient(sunX, cy, sunRadius * .7, sunX, cy, sunRadius * 2.45);
-  glow.addColorStop(0, 'rgba(255, 176, 72, .55)');
-  glow.addColorStop(.35, 'rgba(250, 123, 44, .19)');
-  glow.addColorStop(1, 'rgba(250, 100, 44, 0)');
-  const sunlight = context.createRadialGradient(sunX - sunRadius * .25, cy - sunRadius * .3, 0, sunX, cy, sunRadius);
-  sunlight.addColorStop(0, '#fff5c0');
-  sunlight.addColorStop(.6, '#ffc05d');
-  sunlight.addColorStop(1, '#f77f32');
-
   let texture;
-  let inView = false;
-  let animation;
-  let started;
-  let previous = -Infinity;
   const map = new Image();
+  map.addEventListener('load', () => {
+    const buffer = document.createElement('canvas');
+    buffer.width = map.naturalWidth;
+    buffer.height = map.naturalHeight;
+    const image = buffer.getContext('2d');
+    image.drawImage(map, 0, 0);
+    texture = image.getImageData(0, 0, buffer.width, buffer.height);
+    invalidate();
+  });
+  map.src = earthMap;
 
-  const smooth = (low, high, value) => {
-    const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
-    return t * t * (3 - 2 * t);
-  };
-
-  function drawSun() {
-    context.fillStyle = glow;
-    context.fillRect(0, 0, width, height);
-    context.fillStyle = sunlight;
+  function dot(x, y, radius, color) {
+    context.fillStyle = color;
     context.beginPath();
-    context.arc(sunX, cy, sunRadius, 0, turn);
+    context.arc(x, y, radius, 0, turn);
     context.fill();
   }
 
-  function draw(seconds) {
-    const { x, y, rotation } = solarFrame(seconds);
-    const dx = x * radius;
-    const dy = y * radius * view;
-    // Unit vector from the Earth to the Sun in view space (x right, y down, z toward the viewer). When the
-    // Earth is on the near side the Sun is behind it and the visible face is mostly night.
-    const length = Math.hypot(x, y * view, y * depth);
-    const lightX = -x / length;
-    const lightY = -y * view / length;
-    const lightZ = -y * depth / length;
-    context.clearRect(0, 0, width, height);
-    context.strokeStyle = 'rgba(191, 225, 255, .31)';
-    context.lineWidth = 1.5;
+  function trace(fraction) {
     context.beginPath();
-    context.ellipse(cx, cy, radius, radius * flatten, 0, 0, turn);
+    const length = Math.ceil(fraction * orbitSegments);
+    for (let i = 0; i <= length; i++) {
+      const [x, y] = orbitPoint(Math.min(fraction, i / orbitSegments));
+      context.lineTo(cx + x * width, cy - y * width);
+    }
     context.stroke();
-    const near = y > 0;
-    // A little perspective: the Earth looks larger on the near side of its orbit.
-    const size = earthRadius * (1 + .15 * y / Math.sqrt(1 - e * e));
-    if (near) drawSun();
+  }
+
+  return ({ fraction, rotation, trueScale }) => {
+    const [x, y, z] = orbitPoint(fraction);
+    const ex = cx + x * width;
+    const ey = cy - y * width;
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle = '#becee980';
+    trace(1);
+    context.strokeStyle = '#7dd7ff';
+    trace(fraction);
+
+    const radii = trueScale ? trueRadii : proportions;
+    const r = radii.sun * width;
+    if (trueScale) {
+      context.strokeStyle = '#ebf5ffb3';
+      for (const [x, y] of [[sx, cy], [ex, ey]]) {
+        context.beginPath();
+        context.arc(x, y, 5, 0, turn);
+        context.stroke();
+      }
+      dot(sx, cy, r, '#ffca7d');
+      dot(ex, ey, radii.earth * width, '#bceaff');
+      return;
+    }
+
+    const halo = context.createRadialGradient(sx, cy, r * .75, sx, cy, r * 2.4);
+    halo.addColorStop(0, '#f693565e');
+    halo.addColorStop(.4, '#e8814329');
+    halo.addColorStop(1, '#e8814300');
+    dot(sx, cy, r * 2.4, halo);
+    const photosphere = context.createRadialGradient(sx, cy, 0, sx, cy, r);
+    photosphere.addColorStop(0, '#fff0b0');
+    photosphere.addColorStop(.7, '#ffbf69');
+    photosphere.addColorStop(1, '#d26637');
+    dot(sx, cy, r, photosphere);
+
+    const lx = sunX - x;
+    const lightLength = Math.hypot(lx, y, z);
     for (const { offset, nx, ny, nz, u, v } of pixels) {
-      const shade = .16 + .84 * smooth(-.04, .3, nx * lightX + ny * lightY + nz * lightZ);
+      const shade = .22 + .78 * Math.max(0, (nx * lx + ny * y - nz * z) / lightLength);
       const sample = texture && ((Math.floor(v * texture.height) * texture.width) +
         Math.floor(surfaceLongitude(u, rotation) * texture.width)) * 4;
       face.data[offset] = shade * (texture ? texture.data[sample] : 52);
@@ -131,41 +149,101 @@ export function watchSolarProgress(canvas) {
       face.data[offset + 3] = 255;
     }
     surface.putImageData(face, 0, 0);
-    context.drawImage(globe, sunX + dx - size, cy + dy - size, 2 * size, 2 * size);
-    if (!near) drawSun();
-  }
+    const size = radii.earth * width;
+    context.drawImage(globe, ex - size, ey - size, 2 * size, 2 * size);
+  };
+}
 
-  function frame(now) {
-    started ??= now;
-    if (now - previous >= 32) {
-      previous = now;
-      draw((now - started) / 1000);
-    }
-    animation = requestAnimationFrame(frame);
-  }
+export function watchSolarProgress(figure) {
+  const fallback = figure.querySelector('canvas');
+  const sky = fallback.parentElement;
+  const toggle = figure.querySelector('button');
+  const scale = figure.querySelector('[data-solar-scale]');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const state = { fraction: 0, rotation: 0, trueScale: false };
+  let inView = false;
+  let running = false;
+  let pending = false;
+  let webgl;
+  let animation;
+  let previous;
 
-  function update() {
-    cancelAnimationFrame(animation);
-    if (inView && !motion.matches && !document.hidden) animation = requestAnimationFrame(frame);
-    else draw(0);
-  }
-
-  map.addEventListener('load', () => {
-    const buffer = document.createElement('canvas');
-    buffer.width = map.naturalWidth;
-    buffer.height = map.naturalHeight;
-    const image = buffer.getContext('2d');
-    image.drawImage(map, 0, 0);
-    texture = image.getImageData(0, 0, buffer.width, buffer.height);
-    update();
+  const paintFallback = canvasScene(fallback, () => {
+    if (inView && !webgl) paintFallback(state);
   });
-  map.src = '/rhea-ui/earth/blue-marble.webp';
+
+  function draw() {
+    if (!inView || document.hidden) return;
+    if (webgl) webgl.draw(state);
+    else paintFallback(state);
+  }
+
+  function tick(now) {
+    if (previous === undefined) previous = now;
+    if (now - previous >= 32) {
+      state.rotation = (state.rotation + (now - previous) / (1000 * day)) % 1;
+      previous = now;
+      draw();
+    }
+    animation = requestAnimationFrame(tick);
+  }
+
+  function schedule() {
+    cancelAnimationFrame(animation);
+    previous = undefined;
+    draw();
+    if (running && inView && !document.hidden && !motion.matches && !state.trueScale) {
+      animation = requestAnimationFrame(tick);
+    }
+  }
+
+  async function loadScene() {
+    pending = true;
+    const canvas = document.createElement('canvas');
+    try {
+      const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
+      if (!context) return;
+      const { solarScene } = await import('./solar-scene.mjs');
+      webgl = solarScene(canvas, context, draw);
+      sky.append(canvas);
+      canvas.addEventListener('webglcontextlost', () => {
+        webgl?.dispose();
+        webgl = undefined;
+        canvas.remove();
+        fallback.hidden = false;
+        schedule();
+      }, { once: true });
+      fallback.hidden = true;
+      draw();
+    } catch {
+      webgl?.dispose();
+      webgl = undefined;
+      canvas.remove();
+      fallback.hidden = false;
+      draw();
+    }
+  }
+
   const observer = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
-    update();
+    schedule();
+    if (inView && !pending) void loadScene();
   });
-  observer.observe(canvas);
-  motion.addEventListener('change', update);
-  document.addEventListener('visibilitychange', update);
-  draw(0);
+  observer.observe(figure);
+  toggle.addEventListener('click', () => {
+    state.trueScale = !state.trueScale;
+    toggle.setAttribute('aria-pressed', String(state.trueScale));
+    scale.textContent = state.trueScale ? 'Raios e distância à mesma escala' : 'Astros ampliados';
+    schedule();
+  });
+  motion.addEventListener('change', schedule);
+  document.addEventListener('visibilitychange', schedule);
+
+  return (fraction = state.fraction, moving) => {
+    const verified = Math.max(0, Math.min(1, fraction));
+    if (verified === state.fraction && moving === running) return;
+    state.fraction = verified;
+    running = moving;
+    schedule();
+  };
 }
