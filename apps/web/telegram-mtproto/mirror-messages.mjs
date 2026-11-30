@@ -327,8 +327,16 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
   for (const coverId of coverIds) {
     const planned = order.indexOf(coverId);
     const actual = positions.get(coverId);
-    const movedAcrossCover = order.some((id, index) => (index < planned) !== (positions.get(id) < actual));
-    if (movedAcrossCover) throw new MirrorPreflightError('source', 'cover_order', coverId);
+    const before = id => order.indexOf(id) < planned;
+    const moved = order.find(id => before(id) !== (positions.get(id) < actual));
+    if (moved === undefined) continue;
+    // The first post to cross was planned after the cover and pulled in front of it by a reply or an album
+    // sibling planned at or before the cover. Name both so the plan can be corrected.
+    const links = [...posts.filter(item => item.parent === moved).map(item => [item.id, 'reply']),
+      ...units.get(moved).filter(item => item.id !== moved).map(item => [item.id, 'album'])];
+    const [relatedPostId, detail] = links.find(([id]) => order.indexOf(id) <= planned) ?? [];
+    throw new MirrorPreflightError('source', 'cover_order', coverId, detail,
+      detail && { relatedPostId, movedPostId: moved, sourceTopicId: intakeIds.has(moved) ? sourceTopicId : currentTopicId });
   }
   return timeline;
 }

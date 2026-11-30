@@ -4,6 +4,17 @@ import { watchRebuildActivity } from './rebuild-activity.mjs';
 
 const previewRetryLimit = 2;
 
+// Name the post that crosses the cover and what ties it to the other side, when the reader could tell.
+function coverOrderReason({ postId, detail, movedPostId, relatedPostId } = {}) {
+  const cover = postId ? ' da capa #' + postId : ' da capa';
+  const link = {
+    reply: 'a publicação #' + relatedPostId + ' responde à #' + movedPostId + ', mas o plano coloca a #' + movedPostId + ' depois da capa.',
+    album: 'a publicação #' + movedPostId + ' é do mesmo álbum da #' + relatedPostId + ', mas o plano as separa pela capa.',
+  }[detail];
+  return link ? 'o bloco' + cover + ' não pode manter a ordem aprovada: ' + link + ' A cópia não começou.' :
+    'um álbum ou uma resposta impede a ordem do bloco' + cover + '. A cópia não começou.';
+}
+
 export async function publicationResponse(response) {
   if (response.type === 'opaqueredirect' || response.status === 401) return { state: 'access_required' };
   if (response.status === 403) return { state: 'not_allowed' };
@@ -362,8 +373,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. A RHEA interrompeu a operação.',
       album_or_reply: layoutReason ?? 'a seleção dividiria um álbum ou uma resposta.',
       insertion_splits_album: 'o ponto de inserção divide um álbum. Escolha o começo do lote ou a publicação seguinte.',
-      cover_order: 'um álbum ou uma resposta impede a ordem do bloco da capa' +
-        (result.issue?.postId ? ' #' + result.issue.postId : '') + '. A cópia não começou.',
+      cover_order: coverOrderReason(result.issue),
       unsupported_post: postReason ? 'a publicação ' + postReason : 'uma publicação selecionada exige conferência no Telegram.',
     }[result.issue?.code];
     run.hidden = isAutomaticRebuild() || result.state !== 'mirror_progress';

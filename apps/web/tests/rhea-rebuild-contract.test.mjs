@@ -47,6 +47,10 @@ test('exposes the backup configuration and scan budget issues without leaking de
   assert.equal(mirrorIssue({ side: 'source', code: 'backup_unconfigured' }), undefined);
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'scan_budget' }), { side: 'source', code: 'history_limit', detail: 'scan_budget' });
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'other' }), { side: 'source', code: 'history_limit' });
+  const cover = { side: 'source', code: 'cover_order', postId: 592, detail: 'reply', movedPostId: 590, relatedPostId: 591, sourceTopicId: 12 };
+  assert.deepEqual(mirrorIssue({ ...cover, caption: 'Private fixture', filename: 'fixture.mkv' }), cover);
+  assert.deepEqual(mirrorIssue({ ...cover, detail: 'other' }), { side: 'source', code: 'cover_order', postId: 592 });
+  assert.deepEqual(mirrorIssue({ ...cover, movedPostId: -1 }), { side: 'source', code: 'cover_order', postId: 592 });
 });
 
 test('exposes only approved source conflict details and Telegram message IDs', () => {

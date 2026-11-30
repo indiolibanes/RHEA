@@ -293,8 +293,26 @@ test('copies an intake cover before an existing file and rejects a reply that wo
   const blocked = await world(t, { current: 2, selected: 1, requests: 1 });
   Object.assign(blocked.store[8][1], { replyTo: { replyToTopId: 8, replyToMsgId: 1000 } });
   const result = await blocked.call('preview', { ...blocked.plan, ids: [], order: [1001, 1000], coverIds: [1001] });
-  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001 });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001, detail: 'reply',
+    relatedPostId: 1001, movedPostId: 1000, sourceTopicId: 8 });
   assert.deepEqual(blocked.sends, { 9: [], 18: [] });
+});
+
+test('names the post and the reply that pull an earlier message in front of a later cover', async t => {
+  // 1002 replies to 1000. The plan puts 1002 first, then the cover 1001, then 1000, so 1000 must move ahead of the cover.
+  const w = await world(t, { current: 3, selected: 1, requests: 1 });
+  Object.assign(w.store[8][2], { replyTo: { replyToTopId: 8, replyToMsgId: 1000 } });
+  const result = await w.call('preview', { ...w.plan, ids: [], order: [1002, 1001, 1000], coverIds: [1001] });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001, detail: 'reply',
+    relatedPostId: 1002, movedPostId: 1000, sourceTopicId: 8 });
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
+test('does not report a cover conflict when each reply already follows its parent', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 1 });
+  Object.assign(w.store[8][2], { replyTo: { replyToTopId: 8, replyToMsgId: 1000 } });
+  const result = await w.call('preview', { ...w.plan, ids: [], order: [1000, 1001, 1002], coverIds: [1001] });
+  assert.notEqual(result.issue?.code, 'cover_order', JSON.stringify(result.issue));
 });
 
 test('keeps work blocks distinct, preserves the fansub spoiler, and leaves foreign posts in the origin', async t => {
