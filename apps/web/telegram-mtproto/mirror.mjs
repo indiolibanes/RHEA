@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { link, open, rename, stat, unlink } from 'node:fs/promises';
+import { constants, copyFile, link, open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
@@ -124,8 +124,8 @@ async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, re
   }
 }
 
-export async function rebuildRecord(config) {
-  const log = await readJournalFile(rebuildJournalPath(config.file),
+export async function rebuildRecord(config, path = rebuildJournalPath(config.file)) {
+  const log = await readJournalFile(path,
     { ordered: true, limit: rebuildPublicationLimit, maxBytes: rebuildJournalLimit, recoverTail: true });
   if (!log) return log;
   if (log.selection === undefined) return { legacy: true };
@@ -133,6 +133,49 @@ export async function rebuildRecord(config) {
   if (!selection?.order || !log.batch || !config.forum || (selection.backupTopicId !== undefined && !config.backupForum) ||
       log.scope !== planScope(config, rebuildMirror(config, selection))) return false;
   return { ...log, selection };
+}
+
+export async function archivedRebuild(config, job) {
+  const path = cancellationArchive(config.file, job);
+  if (await rebuildJob(config, path) !== job) return null;
+  const log = await rebuildRecord(config, path);
+  return log?.selection && log.validated < log.units.length * (log.selection.backupTopicId === undefined ? 1 : 2) ?
+    { job, path, log } : null;
+}
+
+export async function findArchivedRebuild(config, input) {
+  const names = await readdir(dirname(config.file));
+  let candidate;
+  for (const name of names) {
+    const job = /^letter-rebuild-cancelled-([a-f0-9]{64})\.jsonl$/.exec(name)?.[1];
+    if (!job) continue;
+    const saved = await archivedRebuild(config, job);
+    if (!saved || !['letter', 'currentTopicId', 'replacementTopicId', 'backupTopicId']
+      .every(key => saved.log.selection[key] === input[key])) continue;
+    if (!candidate || saved.log.at > candidate.log.at) candidate = saved;
+  }
+  return candidate;
+}
+
+export async function activateArchivedRebuild(config, path, completed) {
+  const active = rebuildJournalPath(config.file);
+  const temporary = active + '.restore-' + randomBytes(12).toString('hex');
+  try {
+    await copyFile(path, temporary, constants.COPYFILE_EXCL);
+    const file = await open(temporary, 'r+');
+    try { await file.sync(); } finally { await file.close(); }
+    // A fresh inode gives the restored job its own ID and leaves the cancellation archive intact.
+    if (completed) {
+      await link(active, join(dirname(active), 'letter-rebuild-' + completed.scope + '-restored-' + randomBytes(12).toString('hex') + '.jsonl'));
+      await syncJournalDirectory(active);
+      await rename(temporary, active);
+    } else {
+      await link(temporary, active);
+    }
+    await syncJournalDirectory(active);
+  } finally {
+    await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
 }
 
 const awaitingReceipt = log => log.intent && !log.receipt && !log.intentDeferred;
@@ -305,14 +348,14 @@ function receivedAfterIntent(posts, history, mappings, unit) {
   return suffix.map(post => post.id);
 }
 
-export function mirrorControl(config, now = Date.now) {
+export function mirrorControl(config, now = Date.now, recoveryPath) {
   if (!config.mirror) return { handle: async () => ({ state: 'mirror_disabled' }), reset() {} };
   const { source, destination, local } = config.mirror;
   const { rebuild, intake, organization } = config.mirror;
   const ordered = organization ?? rebuild;
   const limit = rebuild ? rebuildPublicationLimit : mirrorLimit;
   const scope = planScope(config, config.mirror);
-  const journal = rebuild ? rebuildJournalPath(config.file) :
+  const journal = rebuild ? recoveryPath ?? rebuildJournalPath(config.file) :
     join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + targetScope(destination) + '.jsonl');
   const archive = scope => join(dirname(journal), 'letter-rebuild-' + scope + '.jsonl');
   let pending;
@@ -467,8 +510,8 @@ export function mirrorControl(config, now = Date.now) {
 
   // Re-open a stopped run only after matching the saved plan and checking both destinations. Any
   // unconfirmed send stays in the journal for normal reconciliation with the original random IDs.
-  async function verifyResume(log, client) {
-    const plan = await inspect(client);
+  async function verifyResume(log, client, plan = undefined) {
+    plan ??= await inspect(client);
     if (!matchesApproval(log, plan)) return { state: 'mirror_changed', issue: { side: 'source', code: 'selection_changed' } };
     const { transport, posts, units } = plan;
     const onLocal = local && log.step < units.length;
@@ -679,7 +722,11 @@ export function mirrorControl(config, now = Date.now) {
         const plan = await inspect(client);
         cached = { client, plan, at: now() };
         const occupied = await occupiedDestinations(plan, true);
-        if (occupied.length) return occupiedResult(operation, occupied);
+        if (occupied.length) {
+          if (occupied.length === (local ? 2 : 1) &&
+              (await verifyResume(previous, client, plan)).state === 'mirror_progress') return result;
+          return occupiedResult(operation, occupied);
+        }
         await setFinishedAside();
         previous = null;
         result = status(previous);

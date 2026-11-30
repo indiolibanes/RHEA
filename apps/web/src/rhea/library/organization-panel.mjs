@@ -389,7 +389,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       const names = occupied.map(side => side === 'local' || !hasBackup() ?
         'Letter ' + selection.letter + ' [NEW]' : 'Letter ' + selection.letter + ' do grupo de backup');
       status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
-        'O tópico ' + names[0] + ' já tem arquivos') + '. Apague-os no Telegram e toque em Tentar novamente.';
+        'O tópico ' + names[0] + ' já tem arquivos') + '. A RHEA não encontrou uma cópia que pudesse retomar para esses destinos.';
       notify('occupied', { topics: names });
       return;
     }
@@ -525,7 +525,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           if (!['busy', 'unavailable'].includes(result.state) || !isAutomaticRebuild()) display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
-            if (action === 'preview' && result.issue?.code === 'rebuild_pending') void restoreFromServer(selection, activity.refresh());
+            if (action === 'preview' && result.issue?.code === 'rebuild_pending') {
+              void restoreFromServer(selection, activity.refresh());
+            }
             if (result.state === 'mirror_progress' && lastProgress) {
               approved = true;
               queued = result.queued === true;
