@@ -162,7 +162,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
     // Phase, outcome and duration only: no topic, group, file or credential.
     console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started,
-      ...(result.issue && { code: result.issue.code, side: result.issue.side }) });
+      ...(result.issue && { code: result.issue.code, side: result.issue.side }),
+      ...(result.issue?.detail && { detail: result.issue.detail }),
+      ...(result.issue?.unexpectedCount && { unexpectedCount: result.issue.unexpectedCount }),
+      ...(result.issue?.missingCount && { missingCount: result.issue.missingCount }) });
     if (result.confirmationStep !== undefined && confirmationStep !== result.confirmationStep) {
       confirmationStep = result.confirmationStep;
       confirmationAttempts = 0;

@@ -8,7 +8,25 @@ function interruptionReason(issue, hasBackup) {
     issue.side === 'local' || (issue.side === 'destination' && !hasBackup) ? 'no [NEW]' :
       issue.side === 'destination' ? 'no backup' : '';
   if (issue.code === 'selection_changed') return 'O histórico de origem mudou desde a autorização.';
-  if (issue.code === 'destination_changed') return 'O histórico ' + place + ' diverge das publicações registradas.';
+  if (issue.code === 'destination_changed') {
+    const example = issue.postId ? ' (publicação #' + issue.postId + ')' : '';
+    if (issue.detail === 'different_ids') {
+      const unexpected = issue.unexpectedCount;
+      const missing = issue.missingCount;
+      const differences = [
+        unexpected && (unexpected === 1 ? '1 publicação fora do registro desta cópia' :
+          formatCalls.format(unexpected) + ' publicações fora do registro desta cópia'),
+        missing && (missing === 1 ? '1 publicação registrada ausente' :
+          formatCalls.format(missing) + ' publicações registradas ausentes'),
+      ].filter(Boolean);
+      return differences.length ? 'O leitor encontrou ' + differences.join(' e ') + ' ' + place + example + '.' :
+        'A ordem das publicações ' + place + ' diverge do registro.';
+    }
+    if (issue.detail === 'different_post') return 'Uma publicação ' + place + ' difere do que a RHEA registrou' + example + '.';
+    if (issue.detail === 'different_layout') return 'Os álbuns ou as respostas ' + place + ' divergem do registro' + example + '.';
+    if (issue.detail === 'unreadable_history') return 'O Telegram não confirmou o histórico ' + place + '.';
+    return 'O histórico ' + place + ' diverge das publicações registradas.';
+  }
   if (issue.code === 'history_unverified') return 'O Telegram não confirmou o histórico ' + place + '.';
   if (issue.code === 'receipt_unconfirmed') return 'O leitor não conseguiu confirmar uma publicação ' + place + '.';
   if (issue.code === 'unsupported_post') return 'O leitor encontrou uma publicação incompatível ' + place +

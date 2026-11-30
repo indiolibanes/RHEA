@@ -12,6 +12,7 @@ const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_no
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
   'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
   'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
+const destinationDetails = new Set(['unreadable_history', 'different_ids', 'different_layout', 'different_post']);
 
 export function mirrorIssue(issue) {
   if (!issueCodes.has(issue?.code)) return undefined;
@@ -28,6 +29,11 @@ export function mirrorIssue(issue) {
       (['destination_not_empty', 'destination_changed'].includes(issue.code) && issue.side === 'source') ||
       (issue.code === 'backup_unconfigured' && issue.side !== 'destination')) return undefined;
   const result = { side: issue.side, code: issue.code };
+  if (issue.code === 'destination_changed' && destinationDetails.has(issue.detail)) {
+    return { ...result, detail: issue.detail, ...(forumId(issue.postId) && { postId: issue.postId }),
+      ...(issue.detail === 'different_ids' && forumId(issue.unexpectedCount) && { unexpectedCount: issue.unexpectedCount }),
+      ...(issue.detail === 'different_ids' && forumId(issue.missingCount) && { missingCount: issue.missingCount }) };
+  }
   if (issue.code === 'history_limit' && issue.side === 'source' && issue.detail === 'scan_budget') return { ...result, detail: issue.detail };
   if (['insertion_splits_album', 'cover_order'].includes(issue.code) && issue.side === 'source' && forumId(issue.postId)) {
     return { ...result, postId: issue.postId };
