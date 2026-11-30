@@ -111,6 +111,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-activity-targets span { color: #bce2f6; }
 .library .library-activity-io { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; margin: 0 0 .35rem; color: var(--activity-muted); font-size: .875rem; }
 .library .library-activity-io div { display: flex; gap: .4rem; }
+.library .library-activity-io dt { color: var(--activity-muted); }
 .library .library-activity-io dd { color: #f2f5f5; font-variant-numeric: tabular-nums; }
 .library .library-activity [hidden] { display: none; }
 .library .library-activity-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
