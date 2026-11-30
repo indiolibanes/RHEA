@@ -8,3 +8,7 @@ Base map by Reto Stöckli, NASA Goddard Space Flight Center.
 https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/
 Source copy: https://github.com/MaxwellLee/physics-lab/blob/main/assets/textures/SOURCES.md
 The map was reprojected and shaded for the reconstruction panel.
+
+Blue Marble texture used by the heliocentric progress illustration:
+NASA Earth Observatory, March 2004. Resized and converted to WebP for RHEA.
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/march/world.200403.3x5400x2700.jpg

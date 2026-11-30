@@ -22,16 +22,11 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <p id="enrich-activity-wait" class="library-wait library-activity-wait" role="timer" hidden></p>
     </header>
     <section class="library-earth" id="enrich-activity-counts" aria-label="Progresso da reconstrução" hidden>
-      <div class="library-earth-figure" id="enrich-activity-earth" aria-hidden="true">
-        <img src="/rhea-ui/earth/formation.webp" width="384" height="384" alt="" decoding="async" loading="lazy" />
-        <img src="/rhea-ui/earth/molten.webp" width="384" height="384" alt="" decoding="async" loading="lazy" />
-        <img src="/rhea-ui/earth/cooling.webp" width="384" height="384" alt="" decoding="async" loading="lazy" />
-        <img src="/rhea-ui/earth/present.webp" width="384" height="384" alt="" decoding="async" loading="lazy" />
-      </div>
+      <canvas class="library-earth-figure" id="enrich-activity-earth" width="416" height="320" aria-hidden="true"></canvas>
       <div class="library-earth-reading">
         <div class="library-earth-total">
           <strong id="enrich-activity-percent">0%</strong>
-          <span id="enrich-activity-earth-period">Formação da Terra</span>
+          <span>Progresso verificado</span>
         </div>
         <p id="enrich-activity-stage" hidden></p>
         <p id="enrich-activity-estimate" hidden></p>

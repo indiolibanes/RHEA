@@ -124,6 +124,50 @@ function anchorLabels(groups, remaining, sections) {
   return anchored;
 }
 
+// Include every compatible attachment of a selected Requests album in the plan the user reviews.
+function planIntakeAlbums(works, intakePosts, letter) {
+  const incoming = works.filter(group => letterFor(group.title) === letter)
+    .map(group => ({ ...group, posts: [...group.posts], origin: 'intake' }));
+  const selected = new Map();
+  const albumOwners = new Map();
+  for (const group of incoming) {
+    for (const post of group.posts) {
+      selected.set(post.id, group);
+      if (post.albumId && !albumOwners.has(post.albumId)) albumOwners.set(post.albumId, group);
+    }
+  }
+  const labeled = new Map(works.flatMap(group => group.posts.map(post => [post.id, letterFor(group.title)])));
+  const albums = new Map();
+  for (const post of intakePosts) {
+    if (!albumOwners.has(post.albumId)) continue;
+    if (!albums.has(post.albumId)) albums.set(post.albumId, []);
+    albums.get(post.albumId).push(post);
+  }
+  const retained = new Set();
+  const heldAlbums = [];
+  const includedAlbumPosts = [];
+  for (const [album, posts] of albums) {
+    const extra = posts.filter(post => !selected.has(post.id));
+    if (!extra.length) continue;
+    const incompatible = posts.find(post => post.kind !== 'document' || !post.filename || post.protected ||
+      (labeled.has(post.id) && ![letter, '#'].includes(labeled.get(post.id))));
+    if (incompatible) {
+      for (const post of posts) retained.add(post.id);
+      heldAlbums.push({ ids: posts.map(post => post.id).sort((a, b) => a - b), blockedBy: incompatible.id,
+        reason: incompatible.kind !== 'document' || !incompatible.filename || incompatible.protected ? 'unsupported' : 'other_letter' });
+      continue;
+    }
+    const owner = albumOwners.get(album);
+    for (const post of extra) {
+      owner.posts.push({ id: post.id, filename: post.filename, albumId: album, sizeBytes: post.sizeBytes });
+      includedAlbumPosts.push(post.id);
+    }
+    owner.missingEpisode = true;
+  }
+  for (const group of incoming) group.posts = group.posts.filter(post => !retained.has(post.id));
+  return { incoming: incoming.filter(group => group.posts.length), heldAlbums, includedAlbumPosts };
+}
+
 export function planLetterRebuild({ letter, currentPosts, intakePosts = [], intakeGroup, intakeTitle, intakeWorks, reference, complete }) {
   const existing = groupTopicDocuments(currentPosts, reference);
   const current = existing.groups.map(group => ({ ...group, origin: 'current' }));
@@ -141,9 +185,8 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
   for (let index = current.length - 1; index >= 0; index--) {
     if (!current[index].header && !current[index].posts.length) current.splice(index, 1);
   }
-  const incoming = (intakeWorks ?? [{ ...intakeGroup, title: intakeTitle, detectedTitle: intakeGroup.title }])
-    .filter(group => letterFor(group.title) === letter)
-    .map(group => ({ ...group, origin: 'intake' }));
+  const works = intakeWorks ?? [{ ...intakeGroup, title: intakeTitle, detectedTitle: intakeGroup.title }];
+  const { incoming, heldAlbums, includedAlbumPosts } = planIntakeAlbums(works, intakePosts, letter);
   // A cover in the letter whose files arrive from Requests leads those files instead of standing alone.
   for (const cover of current.filter(group => group.header && !group.posts.length)) {
     const work = incoming.filter(group => !group.header && sameWork(group, cover.title))
@@ -211,7 +254,7 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     ...(group.origin === 'intake' ? group.posts.map(post => post.id) : [])]);
   const excludeIds = [...allGroups.filter(group => excluded.has(group)).flatMap(block).filter(id => originals.has(id)),
     ...unanchored.filter(post => retainedAlbums.has(post.albumId)).map(post => post.id)];
-  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds,
+  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds, heldAlbums, includedAlbumPosts,
     excluded: allGroups.filter(group => excluded.has(group)).map(group => ({
       title: group.title, letter: letterFor(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),
     })), checks: {

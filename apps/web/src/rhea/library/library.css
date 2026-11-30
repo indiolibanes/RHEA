@@ -58,23 +58,11 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   margin-block: .9rem;
 }
 .library .library-earth-figure {
-  position: relative;
+  display: block;
   justify-self: center;
   width: 100%;
   max-width: 25rem;
-  aspect-ratio: 1;
-  background: radial-gradient(circle closest-side, #243e55 15%, transparent 98%);
-}
-.library .library-earth-figure img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
   height: auto;
-  opacity: 0;
-}
-.library .library-earth-figure img:first-child { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .library .library-earth-figure img { transition: opacity 1.1s ease; }
 }
 .library .library-earth-reading { min-width: 0; }
 .library .library-earth-reading p { color: var(--activity-muted); margin: .35rem 0 0; }

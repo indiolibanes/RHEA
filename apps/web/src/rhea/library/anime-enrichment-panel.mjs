@@ -771,7 +771,7 @@ onAnimeProviderChange(value => {
 function renderRebuildPlan({ posts, complete }) {
   const selection = rebuildSelection;
   const intakeWorks = groups.map(group => group.key === selection.confirmed?.group.key ?
-    { ...group, title: selection.confirmed.preview.title } : group).filter(group => letterFor(group.title) === selection.letter);
+    { ...group, title: selection.confirmed.preview.title } : group);
   const partial = !complete || !source.complete;
   const exceedsLimit = posts.length > rebuildLimit;
   const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
@@ -795,6 +795,15 @@ function renderRebuildPlan({ posts, complete }) {
     ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações') +
     (plan.excluded.length ? ' · permanecem na origem: ' +
       plan.excluded.map(({ title, letter, sharesAlbum }) => title + (sharesAlbum ? ' (compartilha um álbum)' : ' (Letra ' + letter + ')')).join(', ') : '');
+  if (plan?.includedAlbumPosts.length) {
+    summary.textContent += ' · incluídos para completar álbuns de Requests: ' +
+      plan.includedAlbumPosts.map(id => '#' + id).join(', ');
+  }
+  if (plan?.heldAlbums.length) {
+    summary.textContent += ' · álbuns mantidos em Requests: ' + plan.heldAlbums.map(({ ids, blockedBy, reason }) =>
+      ids.map(id => '#' + id).join(', ') + (reason === 'other_letter' ?
+        ' (' + '#' + blockedBy + ' pertence a outra letra)' : ' (' + '#' + blockedBy + ' não pode ser copiado no álbum)')).join(' · ');
+  }
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else if (letterMetadata?.done) prepareReconstruction(plan);

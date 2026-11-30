@@ -9,6 +9,7 @@ import { FloodWaitError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
 import { markRebuildCancellation } from './mirror.mjs';
 import { telegramClient } from './telegram.mjs';
+import { planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
 import { rebuildJournalLimit } from '../src/rhea/library/organization-contract.mjs';
 
 // Synthetic case K with two destinations: Letter K [NEW] in the titular group and Letter K in the backup group.
@@ -823,6 +824,29 @@ async function runToEnd(w, plan, { restartAt } = {}) {
   }
   return result;
 }
+
+test('copies a completed Requests album into both empty destinations after explicit approval', async t => {
+  const w = await world(t, { current: 1, selected: 1, requests: 2 });
+  for (const post of w.store[1]) post.groupedId = 55n;
+  const asDocument = post => ({ id: post.id, kind: 'document', albumId: post.groupedId?.toString(),
+    filename: post.media.document.attributes[0].fileName });
+  const intakePosts = w.store[1].map(asDocument);
+  const currentPosts = [{ ...asDocument(w.store[8][0]), filename: '[Fixture] Kiri - 01.mkv' }];
+  const [selected] = intakePosts;
+  const { ids, order, blockIds } = planLetterRebuild({ letter: 'K', currentPosts, intakePosts,
+    intakeWorks: [{ title: 'Kumo Archive', posts: [selected] }], complete: true });
+  const oldSelection = await w.call('preview', { ...w.plan, order: [...currentPosts.map(post => post.id), selected.id] });
+  assert.equal(oldSelection.issue.detail, 'partial_album');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  assert.deepEqual(ids, intakePosts.map(post => post.id));
+  const result = await runToEnd(w, { ...w.plan, ids, order, blockIds });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  for (const topic of [9, 18]) {
+    assert.ok(w.store[topic][1].groupedId);
+    assert.equal(w.store[topic][1].groupedId, w.store[topic][2].groupedId);
+  }
+});
 
 test('copies archives with corrected captions when Telegram links the hashtag on send', async t => {
   const { w, order, plan } = await correctedWorld(t);
