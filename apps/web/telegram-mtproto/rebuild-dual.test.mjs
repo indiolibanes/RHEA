@@ -92,7 +92,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
           everything.find(post => !post.media && post.message === item.message);
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
-        store[topic].push({ ...original, id, message: item.message, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
+        store[topic].push({ ...original, id, message: item.message, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic, replyToTopId: query.replyTo.topMsgId },
           groupedId: targetAlbum, entities: fault.entitiesFor ? fault.entitiesFor(item, topic) : item.entities });
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
@@ -324,6 +324,29 @@ test('identifies the cover itself when a reply pulls the cover ahead of its plan
   const result = await w.call('preview', { ...w.plan, ids: [], order: [1002, 1001, 1000], coverIds: [1000] });
   assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1000, detail: 'reply',
     relatedPostId: 1002, movedPostId: 1000, sourceTopicId: 8 });
+});
+
+test('keeps the planned cover position when a file from an earlier work replies to it', async t => {
+  const w = await world(t, { current: 4, selected: 0, requests: 0 });
+  const [cover, file, otherCover, sameWorkReply] = w.store[8];
+  file.replyTo = { replyToTopId: 8, replyToMsgId: cover.id };
+  sameWorkReply.replyTo = { replyToTopId: 8, replyToMsgId: cover.id };
+  const order = [otherCover.id, file.id, cover.id, sameWorkReply.id];
+  const plan = { ...w.plan, order, coverIds: [otherCover.id, cover.id], blockIds: [otherCover.id, cover.id] };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.deepEqual(preview.mirror.posts.filter(post => post.detachedReplyTo).map(({ id, detachedReplyTo }) => [id, detachedReplyTo]),
+    [[file.id, cover.id]]);
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+
+  const completed = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(completed.state, 'mirror_done', JSON.stringify(completed.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  for (const topic of [9, 18]) {
+    assert.equal(w.store[topic][1].replyTo.replyToMsgId, topic);
+    assert.equal(w.store[topic][3].replyTo.replyToMsgId, w.store[topic][2].id);
+  }
+  assert.equal(file.replyTo.replyToMsgId, cover.id);
 });
 
 test('names the member that pulls an album across a cover', async t => {

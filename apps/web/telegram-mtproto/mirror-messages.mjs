@@ -281,18 +281,27 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
   if (order.length !== posts.length || byId.size !== posts.length || order.some(id => !byId.has(id))) {
     throw new MirrorPreflightError('source', 'selection_changed');
   }
+  const covers = new Set(coverIds);
+  const starts = new Set(blockIds);
+  const blockById = new Map();
+  if (blockIds) {
+    let block = 0;
+    for (const id of order) {
+      if (starts.has(id)) block++;
+      blockById.set(id, block);
+    }
+  }
   const albums = new Map();
   const units = new Map();
-  const starts = new Set(blockIds);
-  let block = 0;
   // A single original album can contain more than one edition or fansub. Each planned block gets its own
   // output album, with its own cover or release label first and archive parts in the approved order.
   for (const post of blockIds ? order.map(id => byId.get(id)) : posts) {
-    if (starts.has(post.id)) block++;
-    const album = post.album !== null && blockIds ? post.album + ':' + block : post.album;
+    const album = post.album !== null && blockIds ? post.album + ':' + blockById.get(post.id) : post.album;
     if (album !== null && !albums.has(album)) albums.set(album, []);
     const unit = album === null ? [] : albums.get(album);
-    unit.push(post);
+    // A later work's cover cannot precede its block just to receive a reply from an earlier work.
+    const detachedReply = covers.has(post.parent) && blockById.get(post.id) < blockById.get(post.parent);
+    unit.push(detachedReply ? { ...post, parent: null, detachedReplyTo: post.parent } : post);
     units.set(post.id, unit);
   }
   if (blockIds) {

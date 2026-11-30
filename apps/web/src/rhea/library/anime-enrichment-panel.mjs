@@ -1391,7 +1391,7 @@ function renderWriteActions() {
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
   redo.disabled = ['checking', 'writing', 'activity'].includes(state);
   redo.textContent = state === 'occupied' ? 'Diagnosticar e procurar operação' : 'Refazer escrita';
-  const message = detail.message || (state === 'ready' ? gate.message : '');
+  const message = detail.message || (state === 'ready' ? [gate.message, detail.notice].filter(Boolean).join(' ') : '');
   hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || message);
   hint.dataset.tone = detail.message || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
   hint.textContent = state === 'checking' ? 'Procurando uma execução registrada e conferindo os destinos…' :
