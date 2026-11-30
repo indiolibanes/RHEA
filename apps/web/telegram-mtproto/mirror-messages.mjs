@@ -7,9 +7,10 @@ import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs'
 import { belongsToGeneral } from './forum.mjs';
 
 export class MirrorPreflightError extends Error {
-  constructor(side, code, postId, detail) {
+  constructor(side, code, postId, detail, context = {}) {
     super('Mirror preflight could not be verified.');
     this.issue = postId === undefined ? { side, code, ...(detail && { detail }) } : { side, code, postId, detail };
+    Object.assign(this.issue, context);
   }
 }
 
@@ -52,7 +53,7 @@ const hashtagCharacter = '[\\p{L}\\p{M}\\p{Nd}_\\u00b7\\u200c\\u0d80-\\u0dff]';
 const hashtag = new RegExp('^#(?=' + hashtagCharacter + '*\\p{L})' + hashtagCharacter + '{1,256}(?:@[A-Za-z0-9_]{3,32})?$', 'u');
 const beforeHashtag = new RegExp(hashtagCharacter + '$', 'u');
 const afterHashtag = new RegExp('^(?:' + hashtagCharacter + '|[@#])', 'u');
-const hashtagStyles = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
+const linkStyles = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
   'MessageEntityStrike', 'MessageEntitySpoiler', 'MessageEntityBlockquote']);
 
 function hashtagAt(text, start, end) {
@@ -60,15 +61,31 @@ function hashtagAt(text, start, end) {
   if (hashtag.test(token) && !beforeHashtag.test(text.slice(0, start)) && !afterHashtag.test(text.slice(end))) return token;
 }
 
-function wholeHashtag(entity, text, original) {
-  if (entity.className !== 'MessageEntityHashtag') return false;
-  const { offset, length } = entity;
+// Match only a complete phone-like token and preserve the original caption verbatim.
+function wholePhoneAt(text, start, end) {
+  const token = text.slice(start, end);
+  const digits = token.replace(/\D/g, '').length;
+  return digits >= 7 && digits <= 15 &&
+    /^\+?(?:\d{1,3}[ .-]?)?(?:\(\d{2,5}\)[ .-]?)?\d+(?:[ .-]\d+)*$/u.test(token) &&
+    !/[\p{L}\p{M}\p{N}_+(]$|\d[ .-]$|\d\)[ .-]?$/u.test(text.slice(0, start)) &&
+    !/^[\p{L}\p{M}\p{N}_+]|^[ .-]\d|^[ .-]?\(\d/u.test(text.slice(end));
+}
+
+function addedPlainLink(entity, text, original, entities) {
+  const { offset, length, className } = entity;
   const end = offset + length;
-  const token = hashtagAt(text, offset, end);
   const approvedText = original.contents.text;
+  const conflicts = other => !linkStyles.has(other.className) &&
+    other.offset < end && other.offset + other.length > offset;
+
+  if (className === 'MessageEntityPhone') {
+    return text === approvedText && wholePhoneAt(text, offset, end) &&
+      !(original.message?.entities ?? []).some(conflicts) && !entities.some(other => other !== entity && conflicts(other));
+  }
+  if (className !== 'MessageEntityHashtag') return false;
+  const token = hashtagAt(text, offset, end);
   return token && (text === approvedText || token === hashtagAt(approvedText, offset, end)) &&
-    !(original.message?.entities ?? []).some(approved => !hashtagStyles.has(approved.className) &&
-      approved.offset < end && approved.offset + approved.length > offset);
+    !(original.message?.entities ?? []).some(conflicts);
 }
 
 // Keep the approved entities, their order and any duplicates visible to the comparison.
@@ -82,7 +99,7 @@ function comparedEntities(original, copy) {
   return all.filter(index => {
     const signature = contents.entities[index];
     if (approved.has(signature) || skipped.has(signature) ||
-        !wholeHashtag(entities[index], contents.text, original)) return true;
+        !addedPlainLink(entities[index], contents.text, original, entities)) return true;
     skipped.add(signature);
     return false;
   });
@@ -229,30 +246,36 @@ export function topicSnapshot(result, channelId, topicId, reject = () => null, b
   return posts.reverse();
 }
 
-export function mirrorUnits(posts) {
+export function mirrorUnits(posts, reject = () => null) {
   const ids = new Set();
   const albums = new Set();
   const units = [];
   for (const post of posts) {
-    if (ids.has(post.id) || (post.parent !== null && !ids.has(post.parent))) return null;
+    if (ids.has(post.id)) return reject('invalid_selection', post.id);
+    if (post.parent !== null && !ids.has(post.parent)) {
+      const targetIsSelected = posts.some(candidate => candidate.id === post.parent);
+      return reject(targetIsSelected ? 'reply_order' : 'reply_target_missing', post.id, post.parent);
+    }
     ids.add(post.id);
     const previous = units.at(-1);
     if (post.album !== null && previous?.[0].album === post.album) {
       if (previous.length === 10 || previous[0].parent !== post.parent ||
           previous[0].contents.kind !== post.contents.kind ||
-          previous.some(item => item.id === post.parent)) return null;
+          previous.some(item => item.id === post.parent)) return reject('invalid_album', post.id, previous[0].id);
       previous.push(post);
     } else {
-      if (albums.has(post.album) || (post.album !== null && post.contents.kind === 'text')) return null;
+      if (albums.has(post.album)) return reject('album_order', post.id);
+      if (post.album !== null && post.contents.kind === 'text') return reject('invalid_album', post.id);
       if (post.album !== null) albums.add(post.album);
       units.push([post]);
     }
   }
-  return units.some(unit => unit[0].album !== null && unit.length < 2) ? null : units;
+  const single = units.find(unit => unit[0].album !== null && unit.length < 2);
+  return single ? reject('invalid_album', single[0].id) : units;
 }
 
 // Use the planned title order as a priority. An album is a single unit and each reply follows its parent.
-function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, excludeIds = [] }) {
+function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, excludeIds = [], currentTopicId, sourceTopicId }) {
   const excluded = new Set(excludeIds);
   const kept = current.filter(post => !excluded.has(post.id));
   if (kept.length + excluded.size !== current.length) throw new MirrorPreflightError('source', 'selection_changed');
@@ -280,14 +303,24 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
       for (const [index, post] of unit.entries()) unit[index] = { ...post, album: unit.length === 1 ? null : album };
     }
   }
+  const intakeIds = new Set(incoming.map(post => post.id));
+  const conflict = (post, detail, relatedPostId) => {
+    throw new MirrorPreflightError('source', 'album_or_reply', post.id, detail,
+      { relatedPostId, sourceTopicId: intakeIds.has(post.id) ? sourceTopicId : currentTopicId });
+  };
   const visiting = new Set();
   const done = new Set();
   const timeline = [];
   function append(unit) {
     if (done.has(unit)) return;
-    if (!unit || visiting.has(unit)) throw new MirrorPreflightError('source', 'album_or_reply');
     visiting.add(unit);
-    for (const post of unit) if (post.parent !== null) append(units.get(post.parent));
+    for (const post of unit) {
+      if (post.parent === null) continue;
+      const target = units.get(post.parent);
+      if (!target) conflict(post, 'reply_target_missing', post.parent);
+      if (visiting.has(target)) conflict(post, target === unit ? 'invalid_album' : 'reply_cycle', post.parent);
+      append(target);
+    }
     visiting.delete(unit);
     done.add(unit);
     timeline.push(...unit);
@@ -398,10 +431,18 @@ function organizedSource(result, channelId, topicId, orderedIds, reject, paged =
   }
   if (posts.size !== selected.size) return reject('selection_changed');
   const ordered = orderedIds.map(id => posts.get(id));
-  const units = mirrorUnits(ordered);
-  if (!units || units.some(unit => unit[0].album !== null &&
-      JSON.stringify(unit.map(post => post.id)) !== JSON.stringify(albums.get(unit[0].album)))) {
-    return reject('album_or_reply');
+  for (const post of ordered) {
+    if (post.album === null) continue;
+    const omitted = albums.get(post.album).find(id => !selected.has(id));
+    if (omitted !== undefined) return reject('album_or_reply', post.id, 'partial_album', omitted);
+  }
+  const units = mirrorUnits(ordered, (detail, id, relatedId) => reject('album_or_reply', id, detail, relatedId));
+  if (!units) return null;
+  for (const unit of units) {
+    if (unit[0].album === null) continue;
+    const expected = albums.get(unit[0].album);
+    const mismatch = unit.findIndex((post, index) => post.id !== expected[index]);
+    if (mismatch !== -1) return reject('album_or_reply', unit[mismatch].id, 'album_order', expected[mismatch]);
   }
   // A multi-page revision covers only the selected files and their albums, so unrelated new Requests posts
   // do not invalidate a run that can last several minutes. Single-page runs keep the original whole-history revision.
@@ -456,7 +497,10 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   const chats = new Map();
   async function topic(side) {
     const scope = config[side];
-    const reject = (code, postId, detail) => { throw new MirrorPreflightError(side === 'intake' ? 'source' : side, code, postId, detail); };
+    const reject = (code, postId, detail, relatedPostId) => {
+      throw new MirrorPreflightError(side === 'intake' ? 'source' : side, code, postId, detail,
+        code === 'album_or_reply' ? { sourceTopicId: scope.topicId, relatedPostId } : undefined);
+    };
     let chat;
     try {
       chat = chats.get(scope.channelId) ?? await privateChat(scope);
@@ -548,7 +592,10 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (!rebuild) return current;
     const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
-    if (rebuild.order) return enrichTimeline(rebuildTimeline(current, incoming, rebuild), rebuild);
+    if (rebuild.order) {
+      const timeline = rebuildTimeline(current, incoming, { ...rebuild, currentTopicId: from.topicId, sourceTopicId: intake.topicId });
+      return enrichTimeline(timeline, rebuild);
+    }
     const byId = new Map(incoming.map(post => [post.id, post]));
     const timeline = [];
     let start = 0;

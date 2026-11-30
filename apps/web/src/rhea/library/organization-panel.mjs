@@ -330,6 +330,17 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       file_size: 'excede o limite permitido para mídia nesse piloto.',
       large_file_size: 'excede 4 GiB por arquivo.',
     }[result.issue?.detail];
+    const { detail, relatedPostId, sourceTopicId } = result.issue ?? {};
+    const related = relatedPostId ? ' #' + relatedPostId : '';
+    const layoutReason = {
+      partial_album: 'a seleção deixou de fora a publicação' + related + ' do mesmo álbum.',
+      album_order: 'a ordem da seleção separa ou reordena publicações do mesmo álbum.',
+      invalid_album: 'o agrupamento da publicação é incompatível com a cópia do álbum.',
+      invalid_selection: 'a seleção repete a publicação.',
+      reply_target_missing: 'a publicação responde à mensagem' + related + ', que ficou fora da seleção.',
+      reply_order: 'a publicação precisa vir depois da mensagem' + related + ' à qual responde.',
+      reply_cycle: 'o vínculo com a mensagem' + related + ' cria um ciclo entre os blocos.',
+    }[detail];
     const reason = {
       account_unverified: 'reconecte a conta autorizada.',
       group_unavailable: 'confira o convite e a participação da conta conectada no grupo.',
@@ -349,7 +360,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       topic_closed: 'reabra o tópico de destino no Telegram e confira os destinos novamente.',
       source_empty: 'nenhuma publicação da seleção foi encontrada. Recarregue o inventário.',
       history_unverified: 'a leitura ficou incompleta ou o tópico mudou durante a revisão. A RHEA interrompeu a operação.',
-      album_or_reply: 'a seleção dividiria um álbum ou uma resposta.',
+      album_or_reply: layoutReason ?? 'a seleção dividiria um álbum ou uma resposta.',
       insertion_splits_album: 'o ponto de inserção divide um álbum. Escolha o começo do lote ou a publicação seguinte.',
       cover_order: 'um álbum ou uma resposta impede a ordem do bloco da capa' +
         (result.issue?.postId ? ' #' + result.issue.postId : '') + '. A cópia não começou.',
@@ -401,7 +412,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (result.state === 'mirror_recovery' && details?.copies && (!hasBackup() || details.localCopies)) {
       renderProgress(details, 'recovery');
     }
-    status.textContent = recoveryMessage ?? (reason && side ? side + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
+    const issuePlace = result.issue?.code === 'album_or_reply' && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
+    status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
     if (isAutomaticRebuild() && result.state !== 'rate_limited') notify('error', { message: status.textContent });
   }

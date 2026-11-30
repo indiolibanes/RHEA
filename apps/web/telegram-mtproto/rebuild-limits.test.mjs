@@ -112,7 +112,9 @@ test('an album that starts below the oldest selected file is detected across a p
     mutate: ({ intake }) => { intake[69].groupedId = intake[70].groupedId = 91n; } });
   const result = await preview();
   assert.equal(result.state, 'mirror_ineligible');
-  assert.equal(result.issue.code, 'album_or_reply');
+  assert.deepEqual(result.issue, {
+    side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2070, relatedPostId: 2069, sourceTopicId: 1,
+  });
 });
 
 test('page offsets that disagree with what was read are refused as unverified history', async t => {

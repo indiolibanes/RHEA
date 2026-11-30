@@ -34,6 +34,21 @@ test('accepts whole hashtags added to unchanged captions', () => {
     [message(200, text, { entities: [range(text, '#AnimeNSK'), bold] })]), undefined);
 });
 
+test('accepts only a complete phone range on an unchanged caption', () => {
+  const text = 'Fixture +1 (202) 555-0100';
+  const phone = range(text, '+1 (202) 555-0100', 'MessageEntityPhone');
+  const partial = range(text, '555-0100', 'MessageEntityPhone');
+  const code = range(text, '+1 (202) 555-0100', 'MessageEntityCode');
+  const original = [message(100, text)];
+  assert.equal(compare(original, [message(200, text, { entities: [phone] })]), undefined);
+  for (const entities of [[partial], [phone, phone]]) {
+    assert.deepEqual(compare(original, [message(200, text, { entities })]).fields, ['format']);
+  }
+  assert.deepEqual(compare(original, [message(200, text + '!', { entities: [phone] })]).fields, ['text', 'format']);
+  assert.deepEqual(compare([message(100, text, { entities: [code] })],
+    [message(200, text, { entities: [phone, code] })]).fields, ['format']);
+});
+
 test('continues to require source and destination to match for other links', () => {
   const links = [
     ['by @fixture_user today', '@fixture_user', 'MessageEntityMention'],
@@ -43,7 +58,6 @@ test('continues to require source and destination to match for other links', () 
     ['write to a.b@fixture.example now', 'a.b@fixture.example', 'MessageEntityEmail'],
     ['price $USD', '$USD', 'MessageEntityCashtag'],
     ['/start now', '/start', 'MessageEntityBotCommand'],
-    ['call +1 202 555 0100 now', '+1 202 555 0100', 'MessageEntityPhone'],
   ];
   for (const [text, token, className] of links) {
     const entities = [range(text, token, className)];

@@ -263,3 +263,20 @@ test('an established N film stays in the origin when reconstructing K, with its 
   assert.deepEqual(plan.excludeIds, [20, 21, 22]);
   assert.deepEqual(plan.excluded, [{ title: 'Nausicaä of the Valley of the Wind', letter: 'N' }]);
 });
+
+test('keeps the entire album in the current topic when it links two different letters', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const reference = filenameReference('## Animes\n### Kumo\n- `[Team] Kumo - 01.mkv`\n### Nami\n- `[Team] Nami - 01.mkv`');
+  const currentPosts = [
+    { id: 30, kind: 'document', filename: '[Team] Kumo - 01.mkv', albumId: '42' },
+    { id: 31, kind: 'document', filename: '[Team] Nami - 01.mkv', albumId: '42' },
+    { id: 32, kind: 'document', filename: '[Team] Kiri - 01.mkv' },
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts, intakeWorks: [], reference, complete: true });
+  assert.deepEqual(plan.order, [32]);
+  assert.deepEqual(plan.excludeIds, [30, 31]);
+  assert.deepEqual(plan.excluded, [
+    { title: 'Kumo', letter: 'K', sharesAlbum: true },
+    { title: 'Nami', letter: 'N' },
+  ]);
+});
