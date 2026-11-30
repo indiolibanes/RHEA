@@ -61,7 +61,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text'), percent: get('activity-local-percent') },
     { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text'), percent: get('activity-backup-percent') },
   ];
-  watchSolarProgress(get('activity-earth'));
+  const setSolarProgress = watchSolarProgress(get('activity-earth'));
   const percent = get('activity-percent');
   const share = (part, whole) => whole ? Math.min(100, Math.floor(part / whole * 100)) : 0;
   let enabled = false;
@@ -120,8 +120,10 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     }
     counts.hidden = !value.total;
     const sides = [value.local, value.backup].filter(count => count !== undefined);
-    const overall = share(sides.reduce((sum, count) => sum + count, 0), (value.total ?? 0) * sides.length);
-    percent.textContent = overall + '%';
+    const verified = sides.reduce((sum, count) => sum + count, 0);
+    const planned = (value.total ?? 0) * sides.length;
+    percent.textContent = share(verified, planned) + '%';
+    setSolarProgress(planned ? verified / planned : 0, value.phase === 'running');
     targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
       bar.closest('li').hidden = count === undefined;
@@ -148,6 +150,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   function reportUnavailable() {
     panel.hidden = false;
     panel.dataset.phase = 'unavailable';
+    setSolarProgress(undefined, false);
     resume.disabled = true;
     status.textContent = current ? 'Painel desconectado. O progresso abaixo é o último confirmado pelo leitor.' :
       'Aguardando conexão com o leitor para consultar a reconstrução.';
@@ -262,6 +265,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       enabled = false;
       request?.controller.abort();
       request = current = undefined;
+      setSolarProgress(0, false);
       clearTimeout(poll);
       clearInterval(clock);
       if (dialog.open) dialog.close();

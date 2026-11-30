@@ -48,10 +48,11 @@ site = Path(tempfile.mkdtemp(prefix='rhea-letter-rebuild-'))
 for item in library.glob('*.mjs'):
     shutil.copy(item, site / item.name)
 shutil.copy(library / 'library.css', site / 'library.css')
-earth_map = web / 'public' / 'rhea-ui' / 'earth' / 'blue-marble.webp'
-if earth_map.is_file():
-    (site / 'rhea-ui' / 'earth').mkdir(parents=True)
-    shutil.copy(earth_map, site / 'rhea-ui' / 'earth')
+for asset in ('blue-marble.webp', 'cmb-field.webp'):
+    earth_asset = web / 'public' / 'rhea-ui' / 'earth' / asset
+    if earth_asset.is_file():
+        (site / 'rhea-ui' / 'earth').mkdir(parents=True, exist_ok=True)
+        shutil.copy(earth_asset, site / 'rhea-ui' / 'earth')
 # Library modules import ../host.mjs, which resolves to the site root.
 shutil.copy(library.parent / 'host.mjs', site / 'host.mjs')
 tokens = (':root{--color-surface:#fff;--color-text-primary:#111;--color-text-muted:#555;--color-outline:#888;'
@@ -300,8 +301,11 @@ def snap_element(page, selector, name):
 
 
 def launch(playwright, viewport={'width': 390, 'height': 844}, mobile=True):
-    browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'),
-                                         args=['--single-process'] if os.environ.get('RHEA_BROWSER_PATH') else [])
+    # This fixture serves raw browser modules without a bundler. Exercise the 2D fallback here.
+    flags = ['--disable-webgl']
+    if os.environ.get('RHEA_BROWSER_PATH'):
+        flags.append('--single-process')
+    browser = playwright.chromium.launch(executable_path=os.environ.get('RHEA_BROWSER_PATH'), args=flags)
     context = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, reduced_motion='reduce')
     context.route(f'**{API}/**', respond)
     page = context.new_page()
@@ -527,7 +531,9 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     expect(panel.locator('#enrich-activity-read-text')).to_have_text('12')
     expect(panel.locator('#enrich-activity-write-text')).to_have_text('28')
     expect(panel.locator('#enrich-activity-percent')).to_have_text('16%')
-    orbit = panel.locator('canvas#enrich-activity-earth')
+    figure = panel.locator('#enrich-activity-earth')
+    orbit = figure.locator('canvas')
+    scale = figure.get_by_role('button', name='Escala real')
     expect(orbit).to_be_visible()
     orbit.scroll_into_view_if_needed()
     expect(orbit).to_be_in_viewport()
@@ -535,6 +541,11 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     frozen = orbit.evaluate('(canvas) => canvas.toDataURL()')
     page.clock.run_for(700)
     assert orbit.evaluate('(canvas) => canvas.toDataURL()') == frozen
+    scale.click()
+    expect(scale).to_have_attribute('aria-pressed', 'true')
+    expect(figure).to_contain_text('Raios e distância à mesma escala')
+    assert orbit.evaluate('(canvas) => canvas.toDataURL()') != frozen
+    scale.click()
     page.emulate_media(reduced_motion='no-preference')
     page.wait_for_timeout(100)
     page.clock.run_for(900)
@@ -555,8 +566,11 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     timer = panel.get_by_role('timer')
     expect(timer).to_contain_text('Retomada em')
     before = timer.inner_text()
+    page.emulate_media(reduced_motion='no-preference')
+    paused = orbit.evaluate('(canvas) => canvas.toDataURL()')
     page.clock.run_for(2000)
     expect(timer).not_to_have_text(before)
+    assert orbit.evaluate('(canvas) => canvas.toDataURL()') == paused
 
     open_requests(page)
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
