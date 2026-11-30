@@ -1,0 +1,81 @@
+.image-catalog-page {
+  max-width: 88rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+.image-catalog-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .7rem;
+}
+
+.image-catalog-header { margin-block: 1.6rem; }
+.image-catalog-header h1 { margin: 0; }
+.image-catalog-header p { margin-top: .4rem; }
+
+.image-catalog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 1.25rem;
+  padding: 1rem;
+  margin-block: 1rem;
+}
+
+.image-catalog-controls > label, .image-catalog-controls form {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  justify-items: start;
+}
+
+.image-catalog-controls input, .image-catalog-controls select {
+  max-width: 100%;
+  color: inherit;
+}
+
+.image-catalog-controls form p { margin: 0; }
+.image-catalog-analysis {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.image-catalog-analysis form, .image-catalog-analysis label { margin-block: .65rem; }
+.image-catalog-analysis summary { cursor: pointer; }
+.image-catalog-folders { margin-block: .75rem; }
+
+.image-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  list-style: none;
+  padding: 0;
+  gap: .9rem;
+  margin-block: .6rem 1.1rem;
+}
+
+.image-catalog-card {
+  display: grid;
+  align-content: start;
+  gap: .5rem;
+  min-width: 0;
+  padding: .6rem;
+}
+
+.image-catalog-card figure {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  margin: 0;
+  background: var(--terrain, rgba(0, 0, 0, .16));
+  overflow: hidden;
+}
+
+.image-catalog-card img { width: 100%; height: 100%; object-fit: contain; }
+.image-catalog-card a, .image-catalog-card .meta { overflow-wrap: anywhere; }
+
+.image-catalog-card label {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  padding-block: .4rem;
+}

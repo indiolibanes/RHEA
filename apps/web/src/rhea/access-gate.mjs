@@ -22,6 +22,7 @@ function validationError(jwt, domain, aud) {
 const tenantRoutes = new Set([
   'status', 'connect', 'callback', 'disconnect', 'files', 'preview', 'download', 'metadata',
   'bootstrap', 'reserve', 'start', 'chunk', 'folder', 'rename', 'move', 'trash',
+  'image-catalog-files', 'image-catalog-image',
   'mcp-grants', 'mcp-review', 'mcp-approve', 'mcp-unlink', 'mcp-start', 'mcp-revoke-all',
   'mcp-invite', 'mcp-plans', 'mcp-plan-review', 'mcp-plan-execute',
 ]);

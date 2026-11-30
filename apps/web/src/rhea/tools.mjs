@@ -75,6 +75,8 @@ async function fetchDriveStatus() {
 async function loadStatus() {
   try {
     const status = await fetchDriveStatus();
+    const imageCatalogLink = byId('image-catalog-link');
+    if (imageCatalogLink) imageCatalogLink.hidden = status.imageCatalog !== true;
     lastStatusAt = Date.now();
     const changed = !statusLoaded || accountId !== status.accountId || queueOwner !== status.queueOwner ||
       persistentSession !== Boolean(status.persistentSession);
@@ -113,6 +115,8 @@ async function loadStatus() {
       await uploadPanel.setContext(null, null);
       byId('drive-smoke-upload').hidden = true;
       byId('drive-disconnect').hidden = true;
+      const imageCatalogLink = byId('image-catalog-link');
+      if (imageCatalogLink) imageCatalogLink.hidden = true;
       window.dispatchEvent(new Event('rhea-drive-changed'));
     }
     driveMessage(error.message);

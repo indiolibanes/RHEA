@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { onRequest } from '../functions/api/rhea/[action].js';
+import { folderType } from '../src/rhea/drive-files.mjs';
+import { duplicateGroups, isLowResolution, rankImages } from '../src/rhea/image-catalog.mjs';
+import { characterScore, imageSequences, parseTagList, summarizeTags } from '../src/rhea/image-catalog-analysis.mjs';
+
+const root = 'image-catalog-root';
+const bundle = 'image-catalog-bundle';
+const original = 'image-catalog-original';
+const outside = 'other-image';
+const owner = 'access-owner';
+const tokenEndpoint = 'https://oauth2.googleapis.com/token';
+const base = 'https://rhea.test/api/rhea/';
+const thumbnail = 'https://lh3.googleusercontent.com/drive-storage/thumb=s220';
+
+function call(env, action, query = '', { sub = owner, method = 'GET' } = {}) {
+  return onRequest({ env, params: { action }, request: new Request(base + action + query, { method }),
+    data: { cloudflareAccess: { JWT: { payload: { sub } } } } });
+}
+
+const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+const keyPair = crypto.subtle.generateKey({
+  ...algorithm, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]),
+}, true, ['sign', 'verify']);
+
+async function fixture(t) {
+  const { publicKey, privateKey } = await keyPair;
+  const key = Buffer.from(await crypto.subtle.exportKey('pkcs8', privateKey)).toString('base64');
+  const email = 'catalog@synthetic-project.iam.gserviceaccount.com';
+  const env = {
+    RHEA_IMAGE_CATALOG_FOLDER_ID: root,
+    RHEA_IMAGE_CATALOG_OWNER_SUB: owner,
+    RHEA_IMAGE_CATALOG_SERVICE_ACCOUNT: JSON.stringify({ client_email: email,
+      private_key: '-----BEGIN PRIVATE KEY-----\n' + key + '\n-----END PRIVATE KEY-----\n' }),
+  };
+  const make = (id, parent, options = {}) => ({ id, name: id, parents: [parent], trashed: false, mimeType: folderType, ...options });
+  const photo = { mimeType: 'image/png', size: '1234', md5Checksum: 'a'.repeat(32),
+    imageMediaMetadata: { width: 800, height: 600 }, hasThumbnail: true,
+    capabilities: { canDownload: true }, thumbnailLink: thumbnail };
+  const items = new Map([
+    [root, make(root, 'personal-drive', { name: 'Illustration fixture' })],
+    [bundle, make(bundle, root)],
+    [original, make(original, bundle, photo)],
+    [outside, make(outside, 'other-folder', photo)],
+    ['other-folder', make('other-folder', 'personal-drive')],
+    ['outside-shortcut', make('outside-shortcut', bundle, { mimeType: 'application/vnd.google-apps.shortcut' })],
+    ['gone-image', make('gone-image', bundle, { ...photo, trashed: true })],
+    ['multiple-parents', { ...make('multiple-parents', bundle, photo), parents: [bundle, root] }],
+    ['blocked-image', make('blocked-image', bundle, { ...photo, capabilities: { canDownload: false } })],
+  ]);
+  const calls = [];
+  const state = { moveDuringList: false };
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    calls.push(url);
+    assert.equal(options.redirect, 'manual');
+    if (url.href === tokenEndpoint) {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.body.get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+      const [header, payload, signature] = options.body.get('assertion').split('.');
+      const decode = part => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+      assert.deepEqual(decode(header), { alg: 'RS256', typ: 'JWT' });
+      const { iat, exp, ...claims } = decode(payload);
+      assert.equal(exp - iat, 300);
+      assert.deepEqual(claims, { iss: email, aud: tokenEndpoint, scope: 'https://www.googleapis.com/auth/drive.readonly' });
+      assert.ok(await crypto.subtle.verify(algorithm, publicKey, Buffer.from(signature, 'base64url'),
+        Buffer.from(header + '.' + payload)));
+      return Response.json({ access_token: 'synthetic-token', expires_in: 3600, token_type: 'Bearer' });
+    }
+    assert.equal(options.method, undefined);
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-token');
+    if (url.href === thumbnail || url.searchParams.get('alt') === 'media') {
+      return new Response('simulated PNG', { headers: { 'Content-Type': 'image/png' } });
+    }
+    assert.equal(url.origin, 'https://www.googleapis.com');
+    const id = url.pathname.split('/').at(-1);
+    if (id === 'files') {
+      if (state.moveDuringList) items.get(bundle).parents = ['other-folder'];
+      if (url.searchParams.get('pageToken')) return Response.json({ files: [items.get('blocked-image')] });
+      return Response.json({ files: [...items.values()], nextPageToken: 'another page' });
+    }
+    return items.has(id) ? Response.json(items.get(id)) : Response.json({}, { status: 404 });
+  });
+  return { env, calls, state, items };
+}
+
+test('Image catalog routes require the configured Access owner and expose no write method', async t => {
+  const { env, calls } = await fixture(t);
+  assert.equal((await call(env, 'image-catalog-files', '', { sub: 'other-user' })).status, 404);
+  assert.equal((await call({}, 'image-catalog-files')).status, 404);
+  assert.equal((await call(env, 'image-catalog-image', '?id=' + original, { method: 'POST' })).status, 405);
+  assert.equal((await (await call(env, 'status')).json()).imageCatalog, true);
+  assert.equal((await (await call(env, 'status', '', { sub: 'other-user' })).json()).imageCatalog, false);
+  assert.equal(calls.length, 0);
+});
+
+test('catalog pages are rooted in the configured folder and drop unrelated, trashed, shortcut and multi-parent records', async t => {
+  const { env, calls, state } = await fixture(t);
+  const [response, rootResponse] = await Promise.all([call(env, 'image-catalog-files', '?folder=' + bundle), call(env, 'image-catalog-files')]);
+  assert.equal(response.status, 200);
+  const page = await response.json();
+  assert.deepEqual(page.breadcrumbs.map(crumb => crumb.id), [root, bundle]);
+  assert.deepEqual(page.files.map(file => file.id), [original, 'blocked-image']);
+  assert.equal(page.files[0].width, 800);
+  assert.equal(page.files[0].height, 600);
+  assert.equal(page.files[1].preview, false);
+  assert.equal(page.files[0].thumbnailLink, undefined);
+  assert.equal(page.page, 'another page');
+  assert.deepEqual((await rootResponse.json()).files.map(file => file.id), [bundle]);
+  const next = await call(env, 'image-catalog-files', '?folder=' + bundle + '&page=' + encodeURIComponent(page.page));
+  assert.equal((await next.json()).page, '');
+  assert.ok(calls.some(url => url.searchParams.get('pageToken') === page.page));
+  assert.equal(calls.filter(url => url.href === tokenEndpoint).length, 1);
+  assert.equal((await call(env, 'image-catalog-files', '?folder=other-folder')).status, 404);
+  state.moveDuringList = true;
+  assert.equal((await call(env, 'image-catalog-files', '?folder=' + bundle)).status, 404);
+});
+
+test('image previews enforce ancestry and download rights and restrict upstream URLs', async t => {
+  const { env, calls, items } = await fixture(t);
+  for (const id of [outside, root, 'outside-shortcut', 'gone-image', 'multiple-parents', 'blocked-image']) {
+    assert.equal((await call(env, 'image-catalog-image', '?id=' + id)).status, 404, id);
+  }
+  assert.ok(calls.every(url => url.href !== thumbnail && !url.searchParams.has('alt')));
+  const image = await call(env, 'image-catalog-image', '?id=' + original);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.equal(image.headers.get('cache-control'), 'no-store');
+  assert.equal(await image.text(), 'simulated PNG');
+  assert.ok(calls.some(url => url.href === thumbnail));
+  const callsBeforeAnalysis = calls.length;
+  const analysis = await call(env, 'image-catalog-image', '?id=' + original + '&quality=analysis');
+  assert.equal(analysis.status, 200);
+  assert.ok(calls.slice(callsBeforeAnalysis).some(url => url.searchParams.get('alt') === 'media'));
+  assert.ok(calls.slice(callsBeforeAnalysis).every(url => url.href !== thumbnail));
+  items.get(original).thumbnailLink = 'https://untrusted.example/thumb';
+  assert.equal((await call(env, 'image-catalog-image', '?id=' + original)).status, 200);
+  assert.ok(calls.some(url => url.searchParams.get('alt') === 'media'));
+  assert.ok(calls.every(url => url.hostname !== 'untrusted.example'));
+  items.get(original).size = String(20 * 1024 ** 2);
+  assert.equal((await call(env, 'image-catalog-image', '?id=' + original)).status, 415);
+});
+
+test('sequence frames stay ordered and receive independent content and character classifications', () => {
+  const tags = parseTagList('tag_id,name,category,count\n' +
+    '1,general,9,3\n2,sensitive,9,3\n3,questionable,9,3\n4,explicit,9,3\n5,hero_azure,4,3\n6,"cape, red",0,2');
+  const images = [{ id: 'later', name: 'Study_p10.png' }, { id: 'first', name: 'study_p2.jpg' },
+    { id: 'other', name: 'Different_003.jpg' }, { id: 'unknown', name: '11.jpg' }];
+  const sequences = imageSequences(images);
+  assert.deepEqual(sequences.get('first').sequence.map(frame => frame.id), ['first', 'later']);
+  assert.equal(sequences.has('other'), false);
+  assert.equal(sequences.has('unknown'), false);
+  const first = summarizeTags(tags, [0.98, 0.02, 0.01, 0, 0.92, 0.2]);
+  const later = summarizeTags(tags, [0.01, 0.05, 0.04, 0.99, 0.67, 0.4]);
+  const ambiguous = summarizeTags(tags, [0.58, 0.52, 0, 0.01, 0.1, 0.5]);
+  assert.equal(first.rating, 'general');
+  assert.equal(later.rating, 'explicit');
+  assert.equal(ambiguous.rating, 'uncertain');
+  assert.equal(characterScore(first.characters, 'Ázure Hero | Red Knight'), 0.92);
+  assert.equal(characterScore(later.characters, 'Azure Knight'), 0);
+  assert.equal(characterScore(ambiguous.characters, 'Azure'), 0);
+  assert.throws(() => summarizeTags(tags, [0, 1]), /quantidade/);
+  assert.throws(() => parseTagList('tag_id,name,category,count\n1,general,9,3'), /quatro classes/);
+});
+
+test('triage and visual ranking do not rely on a matching filename or invent missing dimensions', () => {
+  const images = [
+    { id: 'a', name: 'random001.png', md5: 'checksum', size: 4, width: 600, height: 1200 },
+    { id: 'b', name: 'random002.png', md5: 'checksum', size: 4, width: 600, height: 1200 },
+    { id: 'c', name: 'reference.png', md5: 'checksum', size: 5, width: 720, height: 720 },
+    { id: 'd', name: 'reference.png', width: null, height: 100 },
+  ];
+  assert.deepEqual([...duplicateGroups(images)], [['a', 1], ['b', 1]]);
+  assert.deepEqual(images.filter(isLowResolution).map(image => image.id), ['a', 'b']);
+  const vectors = new Map([['a', [0.8, 0.6]], ['b', [0.6, 0.8]], ['c', [-1, 0]]]);
+  assert.deepEqual(rankImages(images, vectors, [[1, 0], [0, 1]]).map(result => result.image.id), ['a', 'b', 'c']);
+});

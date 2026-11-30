@@ -4,6 +4,7 @@ import { driveLinks } from '../../../src/rhea/mcp/drive-link.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
+import { imageCatalogAccess, imageCatalogDrive } from '../../../src/rhea/image-catalog-drive.mjs';
 import { previewType } from '../../../src/rhea/preview-types.mjs';
 import { readTelegramReference } from '../../../src/rhea/telegram-reference.mjs';
 import { driveStatusMessage } from '../../../src/rhea/oauth-status.mjs';
@@ -350,6 +351,7 @@ async function download(url, service) {
 }
 
 const methods = { status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
+  'image-catalog-files': 'GET', 'image-catalog-image': 'GET',
   files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', 'telegram-reference': 'GET', bootstrap: 'POST', reserve: 'POST',
   start: 'POST', chunk: 'PUT', 'mcp-grants': 'GET', 'mcp-review': 'GET', 'mcp-approve': 'POST', 'mcp-unlink': 'POST', 'mcp-start': 'POST', 'mcp-revoke-all': 'POST', 'mcp-invite': 'POST', 'mcp-plans': 'GET', 'mcp-plan-review': 'POST', 'mcp-plan-execute': 'POST', folder: 'POST', rename: 'POST', move: 'POST', trash: 'POST' };
 
@@ -360,6 +362,14 @@ export async function onRequest({ request, env, data, params }) {
   if (!Object.hasOwn(methods, action) || request.method !== methods[action]) return json({ error: 'Operação indisponível.' }, 405);
   const url = new URL(request.url);
   try {
+    const imageCatalog = imageCatalogAccess(env, sub);
+    if (action === 'image-catalog-files' || action === 'image-catalog-image') {
+      if (!imageCatalog) throw new RheaError(404, 'O catálogo de imagens está indisponível para esta sessão.');
+      const catalog = imageCatalogDrive(env);
+      if (action === 'image-catalog-image') return await catalog.preview(
+        url.searchParams.get('id'), url.searchParams.get('quality') === 'analysis');
+      return json(await catalog.listing(url.searchParams.get('folder'), url.searchParams.get('page') ?? ''));
+    }
     const driveIssue = driveSetupIssue(env);
     if (action === 'status') {
       const sessionCookiePresent = Boolean(readCookie(request, sessionCookie));
@@ -373,7 +383,7 @@ export async function onRequest({ request, env, data, params }) {
         await crypto.subtle.importKey('raw', encoder.encode(env.RHEA_COOKIE_KEY),
           { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), encoder.encode('rhea-queue:' + sub))));
       return json({ queueOwner, persistentDrive: Boolean(persistentDrive(env)), persistentSession: Boolean(session?.linkId), drive: !driveIssue, driveIssue, account: session?.name ?? null, accountId: session?.account ?? null,
-        sessionState, oauthStateCookiePresent });
+        sessionState, oauthStateCookiePresent, imageCatalog });
     }
     if (action.startsWith('mcp-')) {
       const mcp = privateMcp(env, url.origin);

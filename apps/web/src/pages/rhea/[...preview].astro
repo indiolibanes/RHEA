@@ -32,7 +32,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
     initRheaLamps();
     // Rhea answers when poked, with the promises the workspace keeps.
     const lines = [
-      'Só a pasta da Rhea. Nada além dela no seu Drive.',
+      'Os assistentes acessam apenas a pasta autorizada.',
       'Eu proponho; você decide.',
       'Pode revogar meu acesso quando quiser.',
       'Olá, eu sou a Rhea.',
@@ -140,6 +140,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar nesta pasta</button>
             <input id="explorer-pick" type="file" multiple hidden>
             <a class="editorial-action" id="explorer-queue-link" href="#enviar">Ver fila</a>
+            <a class="editorial-action" id="image-catalog-link" href="/rhea/image-catalog" hidden>Catálogo de imagens</a>
           </div>
           <div id="explorer-tools" hidden>
             <div class="rhea-controls explorer-filters">

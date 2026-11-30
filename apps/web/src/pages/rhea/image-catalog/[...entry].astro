@@ -1,0 +1,94 @@
+---
+import '../../../styles/fonts.css';
+import '../../../rhea/tokens.css';
+import '../../../rhea/styles.css';
+import '../../../rhea/tones.css';
+import '../../../rhea/autoral.css';
+import '../../../rhea/ui.css';
+import '../../../rhea/views.css';
+import '../../../rhea/image-catalog.css';
+import RheaFace from '../../../rhea/RheaFace.astro';
+import { pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+import { modelUrl } from '../../../rhea/image-catalog.mjs';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
+Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
+---
+<!doctype html>
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <title>{pageTitle('Catálogo de imagens')}</title>
+  <script is:inline src="/rhea-ui/settings.js"></script>
+  <script>
+    import '../../../rhea/image-catalog-panel.mjs';
+  </script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <main class="image-catalog-page" id="conteudo" tabindex="-1">
+    <a href="/rhea/arquivos" class="editorial-action image-catalog-back"><RheaFace rows={5} /> Arquivos do Drive</a>
+    <header class="image-catalog-header">
+      <h1>Catálogo de imagens</h1>
+      <p class="meta">Somente leitura</p>
+    </header>
+    <p id="image-catalog-status" role="status">Abrindo a pasta do catálogo…</p>
+    <button class="editorial-action" id="image-catalog-retry" type="button" hidden>Tentar novamente</button>
+    <section id="image-catalog-catalog" aria-label="Catálogo de ilustrações" hidden>
+      <nav class="rhea-controls" id="image-catalog-breadcrumbs" aria-label="Pasta atual"></nav>
+      <div class="image-catalog-controls prism-surface">
+        <label>Mostrar
+          <select id="image-catalog-filter">
+            <option value="all">Todas as ilustrações</option>
+            <option value="duplicates">Duplicatas exatas</option>
+            <option value="low">Lado menor abaixo de 720 px</option>
+            <option value="review">Marcadas para revisão</option>
+            <option value="explicit" disabled>Possível conteúdo explícito</option>
+            <option value="content" disabled>Conteúdo sinalizado para revisão</option>
+            <option value="character" disabled>Resultado por personagem</option>
+            <option value="sequence" disabled>Sequência selecionada</option>
+            <option value="visual" disabled>Resultado por semelhança</option>
+          </select>
+        </label>
+        <form id="image-catalog-search">
+          <label for="image-catalog-references">Buscar por referência visual</label>
+          <input type="file" id="image-catalog-references" accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+            aria-describedby="image-catalog-search-hint" multiple>
+          <button class="editorial-action" type="submit" id="image-catalog-compare" disabled>Comparar imagens</button>
+          <p class="meta" id="image-catalog-search-hint">Escolha até três referências. A busca compara as imagens carregadas nesta pasta, no seu navegador.</p>
+        </form>
+        <details class="image-catalog-analysis">
+          <summary>Analisar personagens e conteúdo</summary>
+          <form id="image-catalog-analysis">
+            <p class="meta">Selecione um modelo WD Tagger compatível e o CSV da mesma versão. Os arquivos e a análise ficam no navegador.</p>
+            <label for="image-catalog-model">Modelo ONNX</label>
+            <input type="file" id="image-catalog-model" accept=".onnx">
+            <label for="image-catalog-tags">Etiquetas do modelo</label>
+            <input type="file" id="image-catalog-tags" accept=".csv,text/csv">
+            <button class="editorial-action" id="image-catalog-analyze" type="submit" disabled>Analisar até 12 imagens</button>
+          </form>
+          <label for="image-catalog-character">Filtrar personagens nas imagens analisadas</label>
+          <input type="search" id="image-catalog-character" maxlength="120" list="image-catalog-character-names" disabled
+            aria-describedby="image-catalog-character-help">
+          <datalist id="image-catalog-character-names"></datalist>
+          <p class="meta" id="image-catalog-character-help">Use o nome das etiquetas do modelo. Separe nomes alternativos com |.</p>
+          <p class="meta" id="image-catalog-analysis-status" role="status"></p>
+        </details>
+      </div>
+      <p class="meta" id="image-catalog-comparison" role="status"></p>
+      <nav class="rhea-controls image-catalog-folders" id="image-catalog-folders" aria-label="Subpastas" hidden></nav>
+      <p class="meta" id="image-catalog-count">0 ilustrações</p>
+      <ul class="image-catalog-grid" id="image-catalog-grid" aria-label="Ilustrações"></ul>
+      <button class="editorial-action" id="image-catalog-more" type="button" hidden>Carregar mais desta pasta</button>
+    </section>
+    <noscript><p>Ative o JavaScript para usar o catálogo.</p></noscript>
+  </main>
+</body>
+</html>
