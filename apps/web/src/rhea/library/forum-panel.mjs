@@ -37,6 +37,7 @@ let cursor = null;
 let reference;
 let referenceSource;
 let referenceVersion = '';
+let referenceName = '';
 let referenceRequest;
 let channelId;
 let visible = 80;
@@ -54,6 +55,10 @@ export function forumEnrichmentSnapshot() {
   const topic = topics.get(Number(topicSelect.value));
   return { metadata: selected.metadata, title: topic?.title ?? 'Tópico carregado', topicId: topic?.id, channelId, posts: [...selected.posts.values()],
     topics: [...topics.values()], topicsCursor: cursor, complete: selected.next === null, reference };
+}
+
+export function seriesLibrarySnapshot() {
+  return { reference, markdown: referenceSource, name: referenceName, channelId, inventories };
 }
 
 export function setTopicMetadata(metadata) {
@@ -404,6 +409,7 @@ async function refreshReference() {
     try { fileName = decodeURIComponent(response.headers.get('X-Rhea-Reference-Name') ?? ''); } catch { /* Name is only shown. */ }
     const version = Number.isFinite(modified) ? 'versão de ' + new Intl.DateTimeFormat('pt-BR',
       { dateStyle: 'short', timeStyle: 'short' }).format(modified) : '';
+    referenceName = fileName;
     if (referenceSource !== text) {
       const next = filenameReference(text);
       if (!next.count) {
@@ -435,7 +441,7 @@ let shown = root.dataset.telegramAutoload === 'true';
 function closeReference() {
   referenceRequest?.abort();
   referenceRequest = reference = referenceSource = undefined;
-  referenceVersion = '';
+  referenceVersion = referenceName = '';
   get('reference').disabled = false;
   get('reference-status').textContent = '';
   reset();
