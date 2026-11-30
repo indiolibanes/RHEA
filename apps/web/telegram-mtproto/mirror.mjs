@@ -16,7 +16,8 @@ const approvalReuseMs = 2 * 60_000;
 const verificationReuseMs = 3 * 60_000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const idsOf = unit => unit.map(post => post.id);
-const fingerprint = posts => posts.map(({ id, parent, album, contents }) => [id, parent, album, contents]);
+const fingerprint = posts => posts.map(({ id, parent, album, contents, detachedReplyTo }) =>
+  [id, parent, album, contents, ...(detachedReplyTo === undefined ? [] : [detachedReplyTo])]);
 
 export function telegramWaitSeconds(error) {
   const match = /^(?:FLOOD(?:_PREMIUM)?_WAIT|SLOWMODE_WAIT)_(\d+)$/.exec(error?.errorMessage ?? '');
@@ -768,7 +769,8 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       return { state: 'mirror_preview', mirror: { approval: pending.approval, expiresAt: pending.expiresAt,
         total: plan.posts.length, source: plan.transport.sourceTitle, destination: plan.transport.destinationTitle,
         ...(local && { localDestination: plan.transport.local.title }),
-        posts: plan.posts.map(({ id, contents, message }) => ({ id, kind: contents.kind,
+        posts: plan.posts.map(({ id, contents, message, detachedReplyTo }) => ({ id, kind: contents.kind,
+          ...(detachedReplyTo !== undefined && { detachedReplyTo }),
           label: message.entities?.some(entity => entity.className === 'MessageEntitySpoiler') ? '' : contents.filename || contents.text })) } };
     } catch (error) {
       const seconds = telegramWaitSeconds(error);

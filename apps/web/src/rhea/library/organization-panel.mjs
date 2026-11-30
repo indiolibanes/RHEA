@@ -59,6 +59,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   let pollTimer;
   let previewDeferred = false;
   let approveAfterPreview = false;
+  let reviewedReplyChanges = '';
   const activity = watchRebuildActivity(get, endpoint, updateActivity);
   let writeState = 'idle';
   const notify = (state, detail = {}) => {
@@ -133,6 +134,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     rebuild = false;
     recovery = undefined;
     queued = previewDeferred = approveAfterPreview = false;
+    reviewedReplyChanges = '';
     clearTimeout(pollTimer);
     clearInterval(retryTimer);
     wait.hidden = true;
@@ -515,15 +517,25 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           get('publish-targets').textContent = rebuild ? preview.source + ' → ' + (hasBackup() ? preview.localDestination + ' · ' + preview.destination : preview.destination) :
             preview.localDestination + ' · ' + preview.destination;
           if (isAutomaticRebuild()) {
+            const detached = preview.posts.filter(post => post.detachedReplyTo !== undefined);
+            const replyChanges = detached.map(post => post.id + ':' + post.detachedReplyTo).join(',');
+            const mayReapprove = approveAfterPreview && replyChanges === reviewedReplyChanges;
+            reviewedReplyChanges = replyChanges;
+            const notice = detached.length === 1 ?
+              'A publicação #' + detached[0].id + ' será copiada sem o vínculo de resposta à capa #' + detached[0].detachedReplyTo + ' de outro bloco.' :
+              detached.length > 1 ? detached.length + ' publicações serão copiadas sem o vínculo de resposta à capa de outro bloco.' : '';
             status.textContent = 'Conferência concluída. ' + ids.length +
               (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
-              [preview.localDestination, preview.destination].filter(Boolean).join(' · ');
-            if (approveAfterPreview) {
-              // The operator already authorized, so the refreshed preview can proceed.
-              approveAfterPreview = false;
+              [preview.localDestination, preview.destination].filter(Boolean).join(' · ') + (notice ? '. ' + notice : '');
+            approveAfterPreview = false;
+            if (mayReapprove) {
+              // Only reuse approval when the refreshed preview has the same reply changes.
               approved = true;
               nextAction = 'approve';
-            } else notify('ready');
+            } else {
+              approved = false;
+              notify('ready', { notice });
+            }
           } else {
             get('publish-files').replaceChildren(...preview.posts.map(post =>
               Object.assign(document.createElement('li'), { textContent: '#' + post.id + ' · ' + post.label })));

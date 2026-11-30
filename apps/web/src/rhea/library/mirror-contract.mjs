@@ -97,11 +97,13 @@ export function mirrorResponse(state, value, limit = mirrorLimit) {
         !Array.isArray(value.posts) || value.posts.length !== value.total ||
         new Set(value.posts.map(post => post?.id)).size !== value.total ||
         value.posts.some(post => !forumId(post?.id) ||
-          !['photo', 'document', 'video', 'text'].includes(post.kind) || typeof post.label !== 'string')) return null;
+          !['photo', 'document', 'video', 'text'].includes(post.kind) || typeof post.label !== 'string' ||
+          (post.detachedReplyTo !== undefined && (!forumId(post.detachedReplyTo) || post.detachedReplyTo === post.id)))) return null;
     return { total: value.total, approval: value.approval, expiresAt: value.expiresAt,
       source: value.source.slice(0, 256), destination: value.destination.slice(0, 256),
       ...(value.localDestination !== undefined && { localDestination: value.localDestination.slice(0, 256) }),
-      posts: value.posts.map(({ id, kind, label }) => ({ id, kind, label: label.slice(0, 380) })) };
+      posts: value.posts.map(({ id, kind, label, detachedReplyTo }) => ({ id, kind, label: label.slice(0, 380),
+        ...(detachedReplyTo !== undefined && { detachedReplyTo }) })) };
   }
   const validCopies = copies => Array.isArray(copies) && copies.length <= value.total &&
     new Set(copies.map(copy => copy?.sourceId)).size === copies.length &&
