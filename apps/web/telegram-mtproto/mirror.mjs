@@ -13,6 +13,7 @@ const rebuildBatchSize = 8;
 // follows its preview; the source is read again before the last batch is validated and after this window.
 const planReuseMs = 10 * 60_000;
 const approvalReuseMs = 2 * 60_000;
+const verificationReuseMs = 3 * 60_000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const idsOf = unit => unit.map(post => post.id);
 const fingerprint = posts => posts.map(({ id, parent, album, contents }) => [id, parent, album, contents]);
@@ -154,7 +155,7 @@ export function rebuildActivity(log, running, now, retryAt, reconciling) {
   const { copies, localCopies } = verifiedCopies(log, dual);
   const done = copies.length === log.total;
   const phase = done ? 'done' : log.blocked || !running ? 'stopped' :
-    deadline > now ? 'waiting' : checkingReceipt && reconciling ? 'verifying' : 'running';
+    deadline > now ? 'waiting' : (checkingReceipt && reconciling) || log.step > log.validated ? 'verifying' : 'running';
   const side = dual && log.step < log.units.length ? 'local' : 'destination';
   const issue = log.blocked?.issue ?? (checkingReceipt && phase === 'stopped' ? { side, code: 'receipt_unconfirmed' } : undefined);
   return { phase, letter: log.selection.letter, total: log.total, local: (localCopies ?? copies).length,
@@ -319,6 +320,7 @@ export function mirrorControl(config, now = Date.now) {
   // In-process memory only; a restart reads everything again from Telegram and the journal.
   let cached;
   let verified;
+  let verification;
   const reusablePlan = (client, window) => cached && cached.client === client && now() - cached.at < window ? cached.plan : undefined;
 
   const readStored = (path, scope) => readJournalFile(path,
@@ -496,15 +498,37 @@ export function mirrorControl(config, now = Date.now) {
   async function nextBatch(log, plan, batchSize = rebuildBatchSize, shouldStop) {
     const { posts, units, transport } = plan;
     const lastStep = units.length * (local ? 2 : 1);
-    // Between batches only the destination being written can change; the other one is verified again when its
-    // phase ends, at the last step and whenever this process has not verified the current step itself.
-    const matches = async (both = true, checked) => {
+    // Keep successful checks for this exact journal step across a Telegram cooldown. A new connection,
+    // a changed plan, a new send or an expired snapshot forces a fresh verification.
+    async function checks({ both, skip, final = false }) {
+      if (verification?.plan !== plan || verification.step !== log.step ||
+          now() - verification.at >= verificationReuseMs) {
+        verification = { plan, step: log.step, at: now(), passed: new Set() };
+      }
+      const { passed } = verification;
       const writingLocal = local && log.step <= units.length && log.step < lastStep;
-      const checkLocal = checked !== 'local' && local && (both || writingLocal);
-      const checkBackup = checked !== 'destination' && (!local || both || !writingLocal);
-      if (checkBackup) checkDestination(posts, await transport.readDestination(), log.copies, 'destination');
-      if (checkLocal) checkDestination(posts, await transport.local.read(), log.localCopies, 'local');
-    };
+      const check = async (side, verify) => {
+        if (side === skip || passed.has(side)) return;
+        try {
+          await verify();
+          passed.add(side);
+        } catch (error) {
+          if (telegramWaitSeconds(error)) error.rheaVerification = side;
+          throw error;
+        }
+      };
+      if (!local || both || !writingLocal) {
+        await check('destination', async () => checkDestination(posts, await transport.readDestination(), log.copies, 'destination'));
+      }
+      if (local && (both || writingLocal)) {
+        await check('local', async () => checkDestination(posts, await transport.local.read(), log.localCopies, 'local'));
+      }
+      if (final) {
+        await check('source', async () => {
+          if (!await sourceMatches(plan)) throw new MirrorPreflightError('source', 'selection_changed');
+        });
+      }
+    }
     const file = await openJournalAppend(journal, log);
     try {
       let replay;
@@ -535,12 +559,8 @@ export function mirrorControl(config, now = Date.now) {
         log.intent = log.receipt = undefined;
       }
       const known = verified?.plan === plan && verified.step === log.step;
-      if (!known) await matches(true, replay);
+      if (!known) await checks({ both: true, skip: replay, final: log.step === lastStep });
       if (log.step > log.validated) {
-        // Recheck the source if the previous process stopped before final validation.
-        if (log.step === lastStep && !await sourceMatches(plan)) {
-          throw new MirrorPreflightError('source', 'selection_changed');
-        }
         await append(file, { type: 'validated', step: log.step });
         log.validated = log.step;
       }
@@ -560,11 +580,8 @@ export function mirrorControl(config, now = Date.now) {
       }
       if (log.step === log.validated) return status(log);
       const boundary = log.step === lastStep || (local && log.step === units.length);
-      await matches(boundary);
+      await checks({ both: boundary, final: log.step === lastStep });
       verified = { plan, step: log.step };
-      if (log.step === lastStep && !await sourceMatches(plan)) {
-        throw new MirrorPreflightError('source', 'selection_changed');
-      }
       await append(file, { type: 'validated', step: log.step });
       log.validated = log.step;
       return status(log);
@@ -707,8 +724,8 @@ export function mirrorControl(config, now = Date.now) {
         posts: plan.posts.map(({ id, contents, message }) => ({ id, kind: contents.kind,
           label: message.entities?.some(entity => entity.className === 'MessageEntitySpoiler') ? '' : contents.filename || contents.text })) } };
     } catch (error) {
-      cached = verified = undefined;
       const seconds = telegramWaitSeconds(error);
+      if (!seconds) cached = verified = verification = undefined;
       const scope = error?.rheaScope === 'write' ? 'write' : 'read';
       if (advancing && seconds) {
         const latest = await readJournal();
@@ -722,7 +739,7 @@ export function mirrorControl(config, now = Date.now) {
           try { await append(file, { type: 'cooldown', step: latest.step, until: retryAt }); }
           finally { await file.close(); }
         }
-        return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000), scope };
+        return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000), scope, verification: error.rheaVerification };
       }
       if (seconds && operation === 'mirrorapprove' && approval?.authorized) pending = approval;
       if (!(error instanceof MirrorPreflightError)) throw error;
@@ -733,5 +750,5 @@ export function mirrorControl(config, now = Date.now) {
     }
   }
 
-  return { handle, reset() { pending = cached = verified = undefined; } };
+  return { handle, reset() { pending = cached = verified = verification = undefined; } };
 }
