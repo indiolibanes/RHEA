@@ -802,15 +802,23 @@ async function runToEnd(w, plan, { restartAt } = {}) {
   return result;
 }
 
-test('copies captions that already carry the corrected release name when Telegram links the hashtag on send', async t => {
+test('copies archives with corrected captions when Telegram links the hashtag on send', async t => {
   const { w, order, plan } = await correctedWorld(t);
+  const archives = [['Fixture.zip', 'application/zip'], ['Fixture.rar', 'application/vnd.rar']];
+  for (const [index, [fileName, mimeType]] of archives.entries()) {
+    const { document } = w.store[8][index].media;
+    document.mimeType = mimeType;
+    document.attributes[0].fileName = fileName;
+  }
   const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
   w.fault.entitiesFor = item => [hashtag, ...item.entities];
   const result = await runToEnd(w, plan);
   assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
   assert.deepEqual(w.sends, { 9: order, 18: order });
-  assert.equal(w.store[9].length, 2);
-  assert.equal(w.store[18].length, 2);
+  for (const topic of [9, 18]) {
+    assert.deepEqual(w.store[topic].map(({ media: { document } }) =>
+      [document.attributes[0].fileName, document.mimeType]), archives);
+  }
 });
 
 test('copies an album of corrected captions across a reader restart without sending any post twice', async t => {

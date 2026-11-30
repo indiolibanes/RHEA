@@ -47,52 +47,45 @@ function entitySignature(text, entities, reject) {
   return signature;
 }
 
-// Telegram links plain-text tokens when a message is sent, even when explicit entities came with it. A link of
-// these kinds carries nothing beyond its own range: the text it covers is the whole payload. A copy may therefore
-// return one that the approved source does not hold, provided its range is a whole token of that kind. Any other
-// entity, such as bold, a link with its own address, a mention of a person or a custom emoji, is intentional
-// formatting and is never accepted here.
-const word = '[\\p{L}\\p{M}\\p{N}_]';
-const username = '[A-Za-z][A-Za-z0-9_]{2,31}';
-const autoLinks = new Map([
-  ['MessageEntityHashtag', { shape: new RegExp('^#' + word + '+(?:@' + username + ')?$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
-  ['MessageEntityCashtag', { shape: new RegExp('^\\$[A-Za-z]{1,8}(?:@' + username + ')?$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
-  ['MessageEntityMention', { shape: new RegExp('^@' + username + '$', 'u'), before: new RegExp(word + '$', 'u'), after: new RegExp('^' + word, 'u') }],
-  ['MessageEntityBotCommand', { shape: new RegExp('^/[A-Za-z0-9_]{1,32}(?:@' + username + ')?$', 'u'), before: /\S$/u, after: new RegExp('^' + word, 'u') }],
-  ['MessageEntityEmail', { shape: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u, before: /[A-Za-z0-9._%+@-]$/u, after: /^[A-Za-z0-9_@-]/u }],
-  ['MessageEntityUrl', { shape: new RegExp('^(?:[A-Za-z][A-Za-z0-9+.-]*://)?[^\\s/?#@]+\\.[\\p{L}\\p{N}-]{2,}(?::\\d+)?(?:[/?#]\\S*)?(?<![.,;:!?\'")\\]}])$', 'u'),
-    before: new RegExp('[\\p{L}\\p{M}\\p{N}_@/.-]$', 'u'), after: new RegExp('^[\\p{L}\\p{M}\\p{N}_@/-]', 'u') }],
-  ['MessageEntityPhone', { shape: /^\+?\d[\d\s().-]{3,}\d$/u, before: /[\d+]$/u, after: /^\d/u }],
-]);
+// Telegram can add a hashtag to a caption that was sent with the very same text.
+const hashtagCharacter = '[\\p{L}\\p{M}\\p{Nd}_\\u00b7\\u200c\\u0d80-\\u0dff]';
+const hashtag = new RegExp('^#(?=' + hashtagCharacter + '*\\p{L})' + hashtagCharacter + '{1,256}(?:@[A-Za-z0-9_]{3,32})?$', 'u');
+const beforeHashtag = new RegExp(hashtagCharacter + '$', 'u');
+const afterHashtag = new RegExp('^(?:' + hashtagCharacter + '|[@#])', 'u');
+const hashtagStyles = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
+  'MessageEntityStrike', 'MessageEntitySpoiler', 'MessageEntityBlockquote']);
 
-function autoLink(entity, text) {
-  const rule = autoLinks.get(entity?.className);
-  if (!rule) return false;
+function hashtagAt(text, start, end) {
+  const token = text.slice(start, end);
+  if (hashtag.test(token) && !beforeHashtag.test(text.slice(0, start)) && !afterHashtag.test(text.slice(end))) return token;
+}
+
+function wholeHashtag(entity, text, original) {
+  if (entity.className !== 'MessageEntityHashtag') return false;
   const { offset, length } = entity;
-  return rule.shape.test(text.slice(offset, offset + length)) && !rule.before.test(text.slice(0, offset)) &&
-    !rule.after.test(text.slice(offset + length));
+  const end = offset + length;
+  const token = hashtagAt(text, offset, end);
+  const approvedText = original.contents.text;
+  return token && (text === approvedText || token === hashtagAt(approvedText, offset, end)) &&
+    !(original.message?.entities ?? []).some(approved => !hashtagStyles.has(approved.className) &&
+      approved.offset < end && approved.offset + approved.length > offset);
 }
 
-// Positions of the copy's entities that count against the approved source: every one except a whole-token link
-// that Telegram added on its own.
+// Keep the approved entities, their order and any duplicates visible to the comparison.
 function comparedEntities(original, copy) {
-  const { contents } = copy;
+  const { contents, message } = copy;
   const all = contents.entities.map((_, index) => index);
-  const entities = copy.message?.entities;
+  const entities = message?.entities;
   if (contents.entities.length <= original.contents.entities.length || !Array.isArray(entities) || entities.length !== contents.entities.length) return all;
-  const approved = new Map();
-  for (const signature of original.contents.entities) approved.set(signature, (approved.get(signature) ?? 0) + 1);
+  const approved = new Set(original.contents.entities);
+  const skipped = new Set();
   return all.filter(index => {
-    const left = approved.get(contents.entities[index]) ?? 0;
-    if (left) approved.set(contents.entities[index], left - 1);
-    return left > 0 || !autoLink(entities[index], contents.text);
+    const signature = contents.entities[index];
+    if (approved.has(signature) || skipped.has(signature) ||
+        !wholeHashtag(entities[index], contents.text, original)) return true;
+    skipped.add(signature);
+    return false;
   });
-}
-
-// What a copy holds, reduced to what the approved source can be compared with.
-export function destinationContents(original, copy) {
-  const contents = original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents;
-  return { ...contents, entities: comparedEntities(original, copy).map(index => copy.contents.entities[index]) };
 }
 
 const characterClass = text => /^\p{Z}/u.test(text) || /^[\t\n\r]/.test(text) ? 'space' : /^\p{Cc}/u.test(text) ? 'control' :
@@ -108,19 +101,22 @@ const entityKinds = post => {
 // Which parts of one copied post differ from the approved source. Only categories, positions and counts are
 // reported: never caption text, file names, identifiers or credentials.
 export function postDifference(original, copy, parent) {
-  const received = destinationContents(original, copy);
+  const indices = comparedEntities(original, copy);
+  const received = { ...copy.contents, ...(original.coverUrl && { mediaId: undefined }),
+    entities: indices.map(index => copy.contents.entities[index]) };
   const expected = original.contents;
   const difference = {};
   const fields = [];
   if (received.text !== expected.text) {
     fields.push('text');
     let at = 0;
-    while (at < received.text.length && received.text[at] === expected.text[at]) at++;
-    // Never split a surrogate pair when naming the first character that differs.
-    const code = (text, index) => String.fromCodePoint(text.codePointAt(index));
+    for (const character of expected.text) {
+      if (character.codePointAt(0) !== received.text.codePointAt(at)) break;
+      at += character.length;
+    }
+    const classAt = text => at < text.length ? characterClass(String.fromCodePoint(text.codePointAt(at))) : 'end';
     Object.assign(difference, { textAt: at, textDelta: received.text.length - expected.text.length,
-      textFrom: characterClass(at < expected.text.length ? code(expected.text, at) : ''),
-      textTo: characterClass(at < received.text.length ? code(received.text, at) : '') });
+      textFrom: classAt(expected.text), textTo: classAt(received.text) });
   }
   if (JSON.stringify(received.entities) !== JSON.stringify(expected.entities)) {
     fields.push('format');
@@ -130,7 +126,7 @@ export function postDifference(original, copy, parent) {
     const receivedKinds = entityKinds(copy);
     const kinds = new Set();
     let extra = 0;
-    for (const index of comparedEntities(original, copy)) {
+    for (const index of indices) {
       const left = approved.get(copy.contents.entities[index]) ?? 0;
       if (left) { approved.set(copy.contents.entities[index], left - 1); continue; }
       extra++;
@@ -139,6 +135,11 @@ export function postDifference(original, copy, parent) {
     const missing = [...approved.values()].reduce((sum, count) => sum + count, 0);
     for (const [index, signature] of original.contents.entities.entries()) {
       if (approved.get(signature) > 0 && approvedKinds?.[index]) kinds.add(approvedKinds[index]);
+    }
+    if (!extra && !missing) {
+      for (const [position, index] of indices.entries()) {
+        if (received.entities[position] !== expected.entities[position] && receivedKinds?.[index]) kinds.add(receivedKinds[index]);
+      }
     }
     Object.assign(difference, { formatExtra: extra, formatMissing: missing, ...(kinds.size && { formatKinds: [...kinds].sort() }) });
   }

@@ -18,27 +18,38 @@ const compare = (original, copy) => destinationDifference(read(original), read(c
 const range = (text, token, className = 'MessageEntityHashtag') =>
   new Api[className]({ offset: text.indexOf(token), length: token.length });
 
-test('accepts only whole-token links that Telegram adds to plain text', () => {
+test('accepts whole hashtags added to unchanged captions', () => {
+  const hashtags = [
+    ['[#AnimeNSK]_Fixture_-_01\nCaption', '#AnimeNSK'],
+    ['😀#Fixture_2 caption', '#Fixture_2'],
+    ['#Ação e #Épico', '#Ação'],
+    ['see [#AnimeNSK@Fixture_channel]', '#AnimeNSK@Fixture_channel'],
+  ];
+  for (const [text, token] of hashtags) {
+    assert.equal(compare([message(100, text)], [message(200, text, { entities: [range(text, token)] })]), undefined, token);
+  }
+  const text = '[#AnimeNSK] Fixture';
+  const bold = new Api.MessageEntityBold({ offset: 12, length: 7 });
+  assert.equal(compare([message(100, text, { entities: [bold] })],
+    [message(200, text, { entities: [range(text, '#AnimeNSK'), bold] })]), undefined);
+});
+
+test('continues to require source and destination to match for other links', () => {
   const links = [
-    ['[#AnimeNSK]_Fixture_-_01\nCaption', '#AnimeNSK', 'MessageEntityHashtag'],
-    ['😀#Fixture_2 caption', '#Fixture_2', 'MessageEntityHashtag'],
-    ['#Ação e #Épico', '#Ação', 'MessageEntityHashtag'],
     ['by @fixture_user today', '@fixture_user', 'MessageEntityMention'],
     ['see https://fixture.example/a?b=1 now', 'https://fixture.example/a?b=1', 'MessageEntityUrl'],
     ['see fixture.example now', 'fixture.example', 'MessageEntityUrl'],
+    ['see https://fixture.example?b=1 now', 'https://fixture.example', 'MessageEntityUrl'],
     ['write to a.b@fixture.example now', 'a.b@fixture.example', 'MessageEntityEmail'],
     ['price $USD', '$USD', 'MessageEntityCashtag'],
     ['/start now', '/start', 'MessageEntityBotCommand'],
     ['call +1 202 555 0100 now', '+1 202 555 0100', 'MessageEntityPhone'],
   ];
   for (const [text, token, className] of links) {
-    assert.equal(compare([message(100, text)], [message(200, text, { entities: [range(text, token, className)] })]), undefined, token);
+    const entities = [range(text, token, className)];
+    assert.deepEqual(compare([message(100, text)], [message(200, text, { entities })]).fields, ['format'], token);
+    assert.equal(compare([message(100, text, { entities })], [message(200, text, { entities })]), undefined, token);
   }
-  // The approved entities keep their order and meaning next to the added link.
-  const text = '[#AnimeNSK] Fixture';
-  const bold = new Api.MessageEntityBold({ offset: 12, length: 7 });
-  assert.equal(compare([message(100, text, { entities: [bold] })],
-    [message(200, text, { entities: [range(text, '#AnimeNSK'), bold] })]), undefined);
 });
 
 test('rejects any other entity and any range that is not a whole token', () => {
@@ -64,11 +75,38 @@ test('rejects any other entity and any range that is not a whole token', () => {
   assert.equal(compare([message(100, glued)], [message(200, glued, { entities: [range(glued, '#tag')] })]).fields[0], 'format');
 });
 
+test('rejects incomplete, repeated and conflicting hashtag entities', () => {
+  for (const [text, token] of [['#AnimeNSK@Fixture_channel', '#AnimeNSK'], ['#AnimeNSK#other', '#AnimeNSK'], ['#1234', '#1234']]) {
+    assert.deepEqual(compare([message(100, text)], [message(200, text, { entities: [range(text, token)] })]).fields, ['format'], token);
+  }
+  const text = '[#AnimeNSK] Fixture';
+  const hashtag = range(text, '#AnimeNSK');
+  const duplicate = [message(200, text, { entities: [hashtag, hashtag] })];
+  for (const entities of [[], [hashtag]]) {
+    assert.deepEqual(compare([message(100, text, { entities })], duplicate).fields, ['format']);
+  }
+  const code = range(text, '#AnimeNSK', 'MessageEntityCode');
+  assert.deepEqual(compare([message(100, text, { entities: [code] })],
+    [message(200, text, { entities: [code, hashtag] })]).fields, ['format']);
+  assert.deepEqual(compare([message(100, text)], [message(200, text.replace('AnimeNSK', 'AnimeABC'), { entities: [hashtag] })]).fields,
+    ['text', 'format']);
+});
+
+test('identifies changed formatting order and supplementary Unicode characters', () => {
+  const text = 'A😀';
+  const bold = range(text, '😀', 'MessageEntityBold');
+  const italic = range(text, '😀', 'MessageEntityItalic');
+  assert.deepEqual(compare([message(100, text, { entities: [bold, italic] })], [message(200, text, { entities: [italic, bold] })]),
+    { detail: 'different_post', postId: 200, fields: ['format'], formatExtra: 0, formatMissing: 0, formatKinds: ['Bold', 'Italic'] });
+  assert.deepEqual(compare([message(100, text)], [message(200, 'A😁')]),
+    { detail: 'different_post', postId: 200, fields: ['text'], textAt: 1, textDelta: 0, textFrom: 'symbol', textTo: 'symbol' });
+});
+
 test('names each differing field of a copied post without exposing its content', () => {
   const text = '[#AnimeNSK] Fixture';
   const bold = new Api.MessageEntityBold({ offset: 12, length: 7 });
   const original = [message(100, text, { entities: [bold] })];
-  const one = (copy, parent) => compare(original, [copy]);
+  const one = copy => compare(original, [copy]);
   assert.equal(one(message(200, text, { entities: [bold] })), undefined);
   assert.deepEqual(one(message(200, text + ' x', { entities: [bold] })),
     { detail: 'different_post', postId: 200, fields: ['text'], textAt: text.length, textDelta: 2, textFrom: 'end', textTo: 'space' });
