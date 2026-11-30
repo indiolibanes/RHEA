@@ -19,6 +19,7 @@ export const earthMap = '/rhea-ui/earth/blue-marble.webp';
 // Presentation speeds; axial rotation is independent of the reconstruction.
 export const spinSeconds = { earth: 7, sun: 13 };
 const orbitTransitionMs = 900;
+const idleSpin = .4;
 const fallbackSunspots = [[-.2, -.27, .05], [-.31, -.24, .025], [2.5, .32, .045], [4.6, -.14, .038]];
 
 // Earth relative to the Sun in the orbital plane, in units of the semi-major axis: x to the right, y positive
@@ -152,7 +153,9 @@ function canvasScene(canvas, invalidate) {
     const lx = sunX - x;
     const lightLength = Math.hypot(lx, y, z);
     for (const { offset, nx, ny, nz, u, v } of pixels) {
-      const shade = .22 + .78 * Math.max(0, (nx * lx + ny * y - nz * z) / lightLength);
+      const incidence = (nx * lx + ny * y - nz * z) / lightLength;
+      const lit = Math.min(1, Math.max(0, (incidence + .08) / .4));
+      const shade = .12 + .88 * lit * lit * (3 - 2 * lit);
       const sample = texture && ((Math.floor(v * texture.height) * texture.width) +
         Math.floor(surfaceLongitude(u, rotation) * texture.width)) * 4;
       face.data[offset] = shade * (texture ? texture.data[sample] : 52);
@@ -163,6 +166,16 @@ function canvasScene(canvas, invalidate) {
     surface.putImageData(face, 0, 0);
     const size = radii.earth * width;
     context.drawImage(globe, ex - size, ey - size, 2 * size, 2 * size);
+    // Thin blue veil of atmosphere, brighter toward the Sun.
+    const veil = context.createRadialGradient(ex, ey, size * .9, ex, ey, size * 1.16);
+    veil.addColorStop(0, '#5aaaff00');
+    veil.addColorStop(.35, '#5aaaff66');
+    veil.addColorStop(1, '#5aaaff00');
+    context.save();
+    context.globalAlpha = .75;
+    dot(ex, ey, size * 1.16, veil);
+    context.restore();
+
   };
 }
 
@@ -197,7 +210,8 @@ export function watchSolarProgress(figure) {
   function tick(now) {
     previous ??= now;
     if (now - previous >= 32) {
-      if (running) state.spin += (now - previous) / 1000;
+      // The bodies keep turning when the copy is paused or finished, only more slowly.
+      state.spin += (now - previous) / 1000 * (running ? 1 : idleSpin);
       previous = now;
       if (transition) {
         transition.started ??= now;
@@ -212,8 +226,7 @@ export function watchSolarProgress(figure) {
   }
 
   function canAnimate() {
-    return inView && !document.hidden && !motion.matches &&
-      (transition || (running && (!state.trueScale || state.view !== 'system')));
+    return inView && !document.hidden && !motion.matches && (transition || !state.trueScale || state.view !== 'system');
   }
 
   function schedule() {

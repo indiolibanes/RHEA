@@ -1,102 +1,34 @@
 import {
-  AdditiveBlending, AmbientLight, BufferGeometry, DirectionalLight, Float32BufferAttribute,
-  Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, PlaneGeometry,
+  AdditiveBlending, BufferGeometry, DataTexture, DirectionalLight, Float32BufferAttribute,
+  Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry,
   RingGeometry, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  airFragment, cloudFragment, coronaFragment, earthFragment, earthVertex, haloFragment, objectNormalVertex, planeVertex, sunFragment,
+} from './solar-shaders.mjs';
 import { aspect, earthMap, orbitPoint, orbitSegments, proportions, solarFocus, spinSeconds, tilt, trueRadii, turn } from './solar-progress.mjs';
 
-const sunMaterial = () => new ShaderMaterial({
-  vertexShader: `
-    varying vec3 surface;
-    varying vec3 facing;
-    void main() {
-      surface = normal;
-      facing = normalMatrix * normal;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
-    varying vec3 surface;
-    varying vec3 facing;
-    float hash(vec3 cell) {
-      cell = fract(cell * .3183099 + .1) * 17.0;
-      return fract(cell.x * cell.y * cell.z * (cell.x + cell.y + cell.z));
-    }
-    float grain(vec3 p) {
-      vec3 n = floor(p);
-      vec3 f = smoothstep(vec3(0.0), vec3(1.0), fract(p));
-      return mix(mix(mix(hash(n), hash(n + vec3(1,0,0)), f.x),
-                     mix(hash(n + vec3(0,1,0)), hash(n + vec3(1,1,0)), f.x), f.y),
-                 mix(mix(hash(n + vec3(0,0,1)), hash(n + vec3(1,0,1)), f.x),
-                     mix(hash(n + vec3(0,1,1)), hash(n + vec3(1,1,1)), f.x), f.y), f.z);
-    }
-    float spot(vec3 n, vec3 center, float radius, float grainValue) {
-      float distanceToCenter = distance(n, normalize(center));
-      float edge = radius + .02 * (grainValue - .5);
-      float penumbra = 1.0 - smoothstep(edge * .52, edge, distanceToCenter);
-      float umbra = 1.0 - smoothstep(edge * .23, edge * .55, distanceToCenter);
-      return .38 * penumbra + .58 * umbra;
-    }
-    void main() {
-      vec3 n = normalize(surface);
-      float granules = .34 * grain(n * 7.0) + .33 * grain(n * 25.0) + .33 * grain(n * 71.0);
-      float limb = smoothstep(0.0, 1.0, normalize(facing).z);
-      vec3 ochre = vec3(.57, .115, .025);
-      vec3 gold = vec3(1.0, .79, .39);
-      vec3 photosphere = mix(ochre, gold, .34 * limb + .66 * granules);
-      float spots = spot(n, vec3(-.26, .29, .94), .12, granules)
-                  + spot(n, vec3(-.40, .31, .85), .061, granules)
-                  + spot(n, vec3(.48, -.25, -.85), .105, granules)
-                  + spot(n, vec3(.97, .21, .06), .085, granules)
-                  + spot(n, vec3(-.86, -.32, -.42), .10, granules);
-      gl_FragColor = vec4(mix(photosphere, vec3(.045, .009, .003), min(spots, 1.0)), 1.0);
-      #include <colorspace_fragment>
-    }`,
-});
+const clock = () => ({ time: { value: 0 } });
+const sunMaterial = () => new ShaderMaterial({ uniforms: clock(), vertexShader: objectNormalVertex, fragmentShader: sunFragment });
 
 const coronaMaterial = () => new ShaderMaterial({
-  transparent: true,
-  depthWrite: false,
-  blending: AdditiveBlending,
-  vertexShader: `
-    varying vec2 point;
-    void main() {
-      point = uv * 2.0 - 1.0;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
-    varying vec2 point;
-    void main() {
-      float radius = length(point);
-      float angle = atan(point.y, point.x);
-      float rays = .72 + .17 * sin(angle * 9.0 + radius * 10.0) + .1 * sin(angle * 17.0 - radius * 18.0);
-      float glow = exp(-7.3 * max(radius - .39, 0.0)) * (1.0 - smoothstep(.69, 1.0, radius));
-      gl_FragColor = vec4(1.0, .30, .075, glow * rays * .49);
-      #include <colorspace_fragment>
-    }`,
+  uniforms: clock(), transparent: true, depthWrite: false, blending: AdditiveBlending,
+  vertexShader: planeVertex, fragmentShader: coronaFragment,
 });
 
-const airMaterial = () => new ShaderMaterial({
-  uniforms: { towardSun: { value: new Vector3() } },
-  transparent: true,
-  depthWrite: false,
-  blending: AdditiveBlending,
-  vertexShader: `
-    varying vec3 facing;
-    void main() {
-      facing = normalMatrix * normal;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
-    uniform vec3 towardSun;
-    varying vec3 facing;
-    void main() {
-      vec3 n = normalize(facing);
-      float rim = pow(1.0 - max(n.z, 0.0), 3.0);
-      float sunlight = smoothstep(-.24, .62, dot(towardSun, n));
-      gl_FragColor = vec4(.12, .47, 1.0, rim * (.22 + .6 * sunlight));
-      #include <colorspace_fragment>
-    }`,
+const haloMaterial = () => new ShaderMaterial({
+  uniforms: clock(), transparent: true, depthWrite: false, blending: AdditiveBlending,
+  vertexShader: planeVertex, fragmentShader: haloFragment,
+});
+
+// The Sun's direction in view space is one shared uniform for the surface, the clouds and the air.
+const earthMaterials = (towardSun, map) => ({
+  surface: new ShaderMaterial({ uniforms: { map: { value: map }, towardSun }, vertexShader: earthVertex, fragmentShader: earthFragment }),
+  clouds: new ShaderMaterial({ uniforms: { towardSun, ...clock() }, transparent: true, depthWrite: false,
+    vertexShader: objectNormalVertex, fragmentShader: cloudFragment }),
+  air: new ShaderMaterial({ uniforms: { towardSun }, transparent: true, depthWrite: false, blending: AdditiveBlending,
+    vertexShader: objectNormalVertex, fragmentShader: airFragment }),
 });
 
 export function solarScene(canvas, context, invalidate) {
@@ -138,15 +70,23 @@ export function solarScene(canvas, context, invalidate) {
   const earth = new Group();
   const axis = new Group();
   axis.rotation.set(Math.asin(proportions.view), 0, -tilt);
-  const surface = new Mesh(sphere, new MeshLambertMaterial({ color: '#448cba' }));
+  // Until the map arrives, a flat ocean blue keeps the globe from flashing black.
+  const placeholder = new DataTexture(new Uint8Array([52, 141, 204, 255]), 1, 1);
+  placeholder.colorSpace = SRGBColorSpace;
+  placeholder.needsUpdate = true;
+  const towardSun = { value: new Vector3(1, 0, 0) };
+  const materials = earthMaterials(towardSun, placeholder);
+  const surface = new Mesh(sphere, materials.surface);
   surface.rotation.y = -Math.PI / 2;
-  axis.add(surface);
-  const atmosphere = new Mesh(sphere, airMaterial());
-  atmosphere.scale.setScalar(1.045);
+  const clouds = new Mesh(sphere, materials.clouds);
+  clouds.scale.setScalar(1.014);
+  axis.add(surface, clouds);
+  const atmosphere = new Mesh(sphere, materials.air);
+  atmosphere.scale.setScalar(1.06);
   earth.add(axis, atmosphere);
+  const halo = new Mesh(new PlaneGeometry(1, 1), haloMaterial());
 
   const light = new DirectionalLight('#fff1df', 2.6);
-  const ambient = new AmbientLight('#97b5df', 1.15);
   const coordinates = new Float32Array((orbitSegments + 1) * 3);
   const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(coordinates, 3));
   const traceGeometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(coordinates, 3));
@@ -157,15 +97,13 @@ export function solarScene(canvas, context, invalidate) {
   const markerGeometry = new RingGeometry(.0105, .012, 36);
   const sunMarker = new Mesh(markerGeometry, new MeshBasicMaterial({ color: '#ffd39a' }));
   const earthMarker = new Mesh(markerGeometry, new MeshBasicMaterial({ color: '#bdeeff' }));
-  scene.add(sun, corona, earth, light, light.target, ambient, orbit, trace, sunMarker, earthMarker);
+  scene.add(sun, corona, earth, halo, light, light.target, orbit, trace, sunMarker, earthMarker);
 
   let disposed = false;
   const map = new TextureLoader().load(earthMap, texture => {
     if (disposed) return;
     texture.colorSpace = SRGBColorSpace;
-    surface.material.map = texture;
-    surface.material.color.set('#ffffff');
-    surface.material.needsUpdate = true;
+    surface.material.uniforms.map.value = texture;
     invalidate();
   });
   let width;
@@ -252,7 +190,12 @@ export function solarScene(canvas, context, invalidate) {
       sun.scale.setScalar(radii.sun);
       earth.scale.setScalar(radii.earth);
       sun.rotation.set(Math.asin(proportions.view), ((spin % spinSeconds.sun) / spinSeconds.sun) * turn, -.126, 'XZY');
-      surface.rotation.y = -Math.PI / 2 + ((spin % spinSeconds.earth) / spinSeconds.earth) * turn;
+      const rotation = ((spin % spinSeconds.earth) / spinSeconds.earth) * turn;
+      surface.rotation.y = -Math.PI / 2 + rotation;
+      // Weather drifts a little faster than the ground beneath it.
+      clouds.rotation.y = -Math.PI / 2 + rotation * 1.07 + .6;
+      sun.material.uniforms.time.value = corona.material.uniforms.time.value = halo.material.uniforms.time.value =
+        clouds.material.uniforms.time.value = spin;
       light.position.copy(sun.position).sub(earth.position);
 
       if (scaleChanged || lastFraction !== fraction) drawOrbit(fraction, trueScale, scaleChanged);
@@ -266,13 +209,16 @@ export function solarScene(canvas, context, invalidate) {
       sunMarker.visible = earthMarker.visible = system && trueScale;
       corona.visible = sun.visible && (!system || !trueScale);
       atmosphere.visible = !system || !trueScale;
-      ambient.intensity = view === 'earth' ? 1.85 : 1.15;
+      halo.visible = system && !trueScale && earth.visible;
 
-      atmosphere.material.uniforms.towardSun.value.copy(light.position).transformDirection(camera.matrixWorldInverse);
+      towardSun.value.copy(light.position).transformDirection(camera.matrixWorldInverse);
       camera.getWorldDirection(cameraDirection).negate();
       corona.position.copy(sun.position).addScaledVector(cameraDirection, -radii.sun * 1.1);
       corona.scale.setScalar(radii.sun * 5);
       corona.quaternion.copy(camera.quaternion);
+      halo.position.copy(earth.position).addScaledVector(cameraDirection, radii.earth * 1.2);
+      halo.scale.setScalar(radii.earth * 7);
+      halo.quaternion.copy(camera.quaternion);
       sunMarker.position.copy(sun.position).addScaledVector(cameraDirection, .003);
       earthMarker.position.copy(earth.position).addScaledVector(cameraDirection, .003);
       sunMarker.quaternion.copy(camera.quaternion);
@@ -288,6 +234,8 @@ export function solarScene(canvas, context, invalidate) {
       map.dispose();
       sphere.dispose();
       markerGeometry.dispose();
+      placeholder.dispose();
+      halo.geometry.dispose();
       scene.traverse(object => object.material?.dispose());
       geometry.dispose();
       traceGeometry.dispose();

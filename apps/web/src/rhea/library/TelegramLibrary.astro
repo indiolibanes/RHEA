@@ -16,6 +16,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
   <section class="library-section library-activity" id="enrich-activity" aria-labelledby="enrich-activity-title" hidden>
     <header class="library-activity-header">
       <div>
+        <p class="library-activity-kicker" aria-hidden="true">RHEA · Telegram</p>
         <h2 id="enrich-activity-title" class="library-section-title">Reconstrução no Telegram</h2>
         <p id="enrich-activity-status" class="library-activity-status" role="status"></p>
       </div>
@@ -51,8 +52,9 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       </figure>
       <div class="library-earth-reading">
         <div class="library-earth-total">
-          <strong id="enrich-activity-percent">0%</strong>
+          <strong id="enrich-activity-percent" class="library-earth-percent"><span class="library-earth-number">0</span><span class="library-earth-sign">%</span></strong>
           <span>Progresso verificado</span>
+          <div class="library-earth-meter" aria-hidden="true"><i></i></div>
         </div>
         <p id="enrich-activity-stage" hidden></p>
         <p id="enrich-activity-estimate" hidden></p>
