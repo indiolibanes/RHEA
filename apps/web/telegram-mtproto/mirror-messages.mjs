@@ -47,16 +47,107 @@ function entitySignature(text, entities, reject) {
   return signature;
 }
 
-export function destinationContents(original, copy) {
-  const contents = original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents;
-  if (!original.releaseNameLength || contents.text !== original.contents.text ||
-      contents.entities.length <= original.contents.entities.length) return contents;
-  // Telegram can auto-link hashtags in a new release name. Keep the approved source fingerprint
-  // stable and allow only the corresponding literal ranges when reading a copy back.
-  const name = contents.text.slice(0, original.releaseNameLength);
-  const autoHashtags = new Set([...name.matchAll(/#[\p{L}\p{M}\p{N}_]+/gu)].map(match =>
-    Buffer.from(new Api.MessageEntityHashtag({ offset: match.index, length: match[0].length }).getBytes()).toString('hex')));
-  return { ...contents, entities: contents.entities.filter(signature => !autoHashtags.delete(signature)) };
+// Telegram can add a hashtag to a caption that was sent with the very same text.
+const hashtagCharacter = '[\\p{L}\\p{M}\\p{Nd}_\\u00b7\\u200c\\u0d80-\\u0dff]';
+const hashtag = new RegExp('^#(?=' + hashtagCharacter + '*\\p{L})' + hashtagCharacter + '{1,256}(?:@[A-Za-z0-9_]{3,32})?$', 'u');
+const beforeHashtag = new RegExp(hashtagCharacter + '$', 'u');
+const afterHashtag = new RegExp('^(?:' + hashtagCharacter + '|[@#])', 'u');
+const hashtagStyles = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
+  'MessageEntityStrike', 'MessageEntitySpoiler', 'MessageEntityBlockquote']);
+
+function hashtagAt(text, start, end) {
+  const token = text.slice(start, end);
+  if (hashtag.test(token) && !beforeHashtag.test(text.slice(0, start)) && !afterHashtag.test(text.slice(end))) return token;
+}
+
+function wholeHashtag(entity, text, original) {
+  if (entity.className !== 'MessageEntityHashtag') return false;
+  const { offset, length } = entity;
+  const end = offset + length;
+  const token = hashtagAt(text, offset, end);
+  const approvedText = original.contents.text;
+  return token && (text === approvedText || token === hashtagAt(approvedText, offset, end)) &&
+    !(original.message?.entities ?? []).some(approved => !hashtagStyles.has(approved.className) &&
+      approved.offset < end && approved.offset + approved.length > offset);
+}
+
+// Keep the approved entities, their order and any duplicates visible to the comparison.
+function comparedEntities(original, copy) {
+  const { contents, message } = copy;
+  const all = contents.entities.map((_, index) => index);
+  const entities = message?.entities;
+  if (contents.entities.length <= original.contents.entities.length || !Array.isArray(entities) || entities.length !== contents.entities.length) return all;
+  const approved = new Set(original.contents.entities);
+  const skipped = new Set();
+  return all.filter(index => {
+    const signature = contents.entities[index];
+    if (approved.has(signature) || skipped.has(signature) ||
+        !wholeHashtag(entities[index], contents.text, original)) return true;
+    skipped.add(signature);
+    return false;
+  });
+}
+
+const characterClass = text => /^\p{Z}/u.test(text) || /^[\t\n\r]/.test(text) ? 'space' : /^\p{Cc}/u.test(text) ? 'control' :
+  /^\p{Cf}/u.test(text) ? 'format' : /^\p{L}/u.test(text) ? 'letter' : /^\p{M}/u.test(text) ? 'mark' :
+    /^\p{N}/u.test(text) ? 'number' : /^\p{P}/u.test(text) ? 'punctuation' : /^\p{S}/u.test(text) ? 'symbol' : text ? 'other' : 'end';
+
+const entityKinds = post => {
+  const entities = post.message?.entities;
+  if (!Array.isArray(entities) || entities.length !== post.contents.entities.length) return undefined;
+  return entities.map(entity => String(entity?.className ?? '').replace(/^MessageEntity/, ''));
+};
+
+// Which parts of one copied post differ from the approved source. Only categories, positions and counts are
+// reported: never caption text, file names, identifiers or credentials.
+export function postDifference(original, copy, parent) {
+  const indices = comparedEntities(original, copy);
+  const received = { ...copy.contents, ...(original.coverUrl && { mediaId: undefined }),
+    entities: indices.map(index => copy.contents.entities[index]) };
+  const expected = original.contents;
+  const difference = {};
+  const fields = [];
+  if (received.text !== expected.text) {
+    fields.push('text');
+    let at = 0;
+    for (const character of expected.text) {
+      if (character.codePointAt(0) !== received.text.codePointAt(at)) break;
+      at += character.length;
+    }
+    const classAt = text => at < text.length ? characterClass(String.fromCodePoint(text.codePointAt(at))) : 'end';
+    Object.assign(difference, { textAt: at, textDelta: received.text.length - expected.text.length,
+      textFrom: classAt(expected.text), textTo: classAt(received.text) });
+  }
+  if (JSON.stringify(received.entities) !== JSON.stringify(expected.entities)) {
+    fields.push('format');
+    const approved = new Map();
+    for (const signature of expected.entities) approved.set(signature, (approved.get(signature) ?? 0) + 1);
+    const approvedKinds = entityKinds(original);
+    const receivedKinds = entityKinds(copy);
+    const kinds = new Set();
+    let extra = 0;
+    for (const index of indices) {
+      const left = approved.get(copy.contents.entities[index]) ?? 0;
+      if (left) { approved.set(copy.contents.entities[index], left - 1); continue; }
+      extra++;
+      if (receivedKinds?.[index]) kinds.add(receivedKinds[index]);
+    }
+    const missing = [...approved.values()].reduce((sum, count) => sum + count, 0);
+    for (const [index, signature] of original.contents.entities.entries()) {
+      if (approved.get(signature) > 0 && approvedKinds?.[index]) kinds.add(approvedKinds[index]);
+    }
+    if (!extra && !missing) {
+      for (const [position, index] of indices.entries()) {
+        if (received.entities[position] !== expected.entities[position] && receivedKinds?.[index]) kinds.add(receivedKinds[index]);
+      }
+    }
+    Object.assign(difference, { formatExtra: extra, formatMissing: missing, ...(kinds.size && { formatKinds: [...kinds].sort() }) });
+  }
+  // Everything besides the text and its entities describes the attached file or photo, whatever keys it gains.
+  if (Object.keys({ ...received, ...expected }).some(key => !['text', 'entities'].includes(key) && received[key] !== expected[key])) fields.push('attachment');
+  if (copy.parent !== parent) fields.push('reply');
+  if ((original.album === null) !== (copy.album === null)) fields.push('album');
+  return fields.length ? { fields, ...difference } : undefined;
 }
 
 function describeDocument(media, reject, byteLimit) {
@@ -268,7 +359,7 @@ function enrichTimeline(timeline, { order, excludeIds, publications }) {
       const offset = text.length - post.contents.text.length;
       const entities = (post.message.entities ?? []).map(entity =>
         Object.assign(Object.create(Object.getPrototypeOf(entity)), entity, { offset: entity.offset + offset }));
-      result.push(withCaption({ ...post, releaseNameLength: name.text.length }, text, entities));
+      result.push(withCaption(post, text, entities));
     } else result.push(post);
     return result;
   });

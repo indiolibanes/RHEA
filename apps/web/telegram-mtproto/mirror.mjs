@@ -5,7 +5,7 @@ import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
 import { organizationInput, rebuildJournalLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
-import { destinationContents, MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
+import { MirrorPreflightError, mirrorUnits, postDifference } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
 const rebuildBatchSize = 8;
@@ -251,7 +251,7 @@ async function openJournalAppend(journal, log) {
   }
 }
 
-function destinationDifference(source, destination, mappings) {
+export function destinationDifference(source, destination, mappings) {
   if (!destination) return { detail: 'unreadable_history' };
   if (destination.length !== mappings.length || destination.some((post, i) => post.id !== mappings[i].destinationId)) {
     const recorded = new Set(mappings.map(copy => copy.destinationId));
@@ -262,26 +262,25 @@ function destinationDifference(source, destination, mappings) {
     return { detail: 'different_ids', ...(postId && { postId }),
       ...(unexpected.length && { unexpectedCount: unexpected.length }), ...(missing.length && { missingCount: missing.length }) };
   }
-  if (!mirrorUnits(destination)) return { detail: 'different_layout' };
   const parents = new Map(mappings.map(copy => [copy.sourceId, copy.destinationId]));
   const groups = new Map();
   const usedAlbums = new Set();
   for (let i = 0; i < mappings.length; i++) {
     const original = source[i];
     const copy = destination[i];
-    if (!original || original.id !== mappings[i].sourceId ||
-        copy.parent !== (original.parent === null ? null : parents.get(original.parent)) ||
-        digest(destinationContents(original, copy)) !== digest(original.contents) ||
-        (original.album === null) !== (copy.album === null)) return { detail: 'different_post', postId: copy.id };
+    if (!original || original.id !== mappings[i].sourceId) return { detail: 'different_post', postId: copy.id };
+    const difference = postDifference(original, copy, original.parent === null ? null : parents.get(original.parent));
+    if (difference) return { detail: 'different_post', postId: copy.id, ...difference };
     if (original.album !== null) {
       if (!groups.has(original.album)) {
-        if (usedAlbums.has(copy.album)) return { detail: 'different_layout', postId: copy.id };
+        if (usedAlbums.has(copy.album)) return { detail: 'different_layout', postId: copy.id, fields: ['album'] };
         groups.set(original.album, copy.album);
         usedAlbums.add(copy.album);
       }
-      if (groups.get(original.album) !== copy.album) return { detail: 'different_layout', postId: copy.id };
+      if (groups.get(original.album) !== copy.album) return { detail: 'different_layout', postId: copy.id, fields: ['album'] };
     }
   }
+  if (!mirrorUnits(destination)) return { detail: 'different_layout' };
 }
 
 function verifyDestination(source, destination, mappings) {

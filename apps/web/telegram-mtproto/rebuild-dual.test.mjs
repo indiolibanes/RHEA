@@ -451,7 +451,8 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
   const savedCaption = removed.message;
   removed.message += ' edited';
   assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
-    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: removed.id } });
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: removed.id,
+      fields: ['text'], textAt: savedCaption.length, textDelta: 7, textFrom: 'end', textTo: 'space' } });
   removed.message = savedCaption;
   assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_requested');
   assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_conflict');
@@ -494,8 +495,10 @@ test('resumes an existing album copy with Telegram hashtag entities in the corre
   };
   const stopped = await waitFor('stopped');
   const [first] = w.store[9];
-  const conflict = { state: 'rebuild_resume_conflict',
-    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: first.id } };
+  const conflictOf = difference => ({ state: 'rebuild_resume_conflict',
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: first.id, ...difference } });
+  // The hashtag Telegram linked is accepted; the bold range it changed is not, and only that is reported.
+  const conflict = conflictOf({ fields: ['format'], formatExtra: 1, formatMissing: 1, formatKinds: ['Bold'] });
   assert.deepEqual(stopped.issue, conflict.issue);
   assert.deepEqual([stopped.local, stopped.backup], [0, 0]);
   assert.deepEqual(w.sends, { 9: order, 18: [] });
@@ -504,15 +507,16 @@ test('resumes an existing album copy with Telegram hashtag entities in the corre
   assert.deepEqual(await resume(), conflict);
   first.entities[1] = new Api.MessageEntityBold({ offset: names[0].text.length + 1, length: 7 });
   first.entities[0] = new Api.MessageEntityHashtag({ offset: 1, length: 6 });
-  assert.deepEqual(await resume(), conflict, 'a range that covers only part of the hashtag is rejected');
+  assert.deepEqual(await resume(), conflictOf({ fields: ['format'], formatExtra: 1, formatMissing: 0, formatKinds: ['Hashtag'] }),
+    'a range that covers only part of the hashtag is rejected');
   first.entities[0] = hashtag;
   const caption = first.message;
   first.message += ' edited';
-  assert.deepEqual(await resume(), conflict);
+  assert.deepEqual(await resume(), conflictOf({ fields: ['text'], textAt: caption.length, textDelta: 7, textFrom: 'end', textTo: 'space' }));
   first.message = caption;
   const media = first.media;
   first.media = { ...media, document: { ...media.document, id: 444n } };
-  assert.deepEqual(await resume(), conflict);
+  assert.deepEqual(await resume(), conflictOf({ fields: ['attachment'] }));
   first.media = media;
   changedBold = false;
   assert.equal((await resume()).state, 'rebuild_resume_requested');
@@ -770,4 +774,101 @@ test('a first preview names every destination that already holds posts', async t
   w.store[9].length = 0;
   assert.equal((await w.call('preview', plan)).state, 'mirror_preview');
   assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
+// The source captions were corrected earlier (catalog-captions), so the reader has no release name to insert and
+// copies each caption as it is. Telegram still links the hashtag in the plain text when the copy is sent.
+async function correctedWorld(t, { current = 2, album = false } = {}) {
+  const w = await world(t, { current, selected: 0, requests: 0 });
+  const order = w.store[8].map(post => post.id);
+  for (const [index, post] of w.store[8].entries()) {
+    post.message = '[#AnimeNSK]_Fixture_-_0' + (index + 1) + '\nCaption ' + post.id;
+    post.entities = [];
+    if (album) post.groupedId = 55n;
+  }
+  return { w, order, plan: { ...w.plan, order } };
+}
+
+async function runToEnd(w, plan, { restartAt } = {}) {
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).state, 'mirror_progress');
+  let result;
+  for (let step = 1; step < 40; step++) {
+    result = await w.call('next', plan);
+    if (step === restartAt) w.restart();
+    if (result.state !== 'mirror_progress') break;
+  }
+  return result;
+}
+
+test('copies archives with corrected captions when Telegram links the hashtag on send', async t => {
+  const { w, order, plan } = await correctedWorld(t);
+  const archives = [['Fixture.zip', 'application/zip'], ['Fixture.rar', 'application/vnd.rar']];
+  for (const [index, [fileName, mimeType]] of archives.entries()) {
+    const { document } = w.store[8][index].media;
+    document.mimeType = mimeType;
+    document.attributes[0].fileName = fileName;
+  }
+  const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
+  w.fault.entitiesFor = item => [hashtag, ...item.entities];
+  const result = await runToEnd(w, plan);
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  for (const topic of [9, 18]) {
+    assert.deepEqual(w.store[topic].map(({ media: { document } }) =>
+      [document.attributes[0].fileName, document.mimeType]), archives);
+  }
+});
+
+test('copies an album of corrected captions across a reader restart without sending any post twice', async t => {
+  const { w, order, plan } = await correctedWorld(t, { current: 3, album: true });
+  const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
+  w.fault.entitiesFor = item => [hashtag, ...item.entities];
+  const result = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  for (const topic of [9, 18]) {
+    assert.deepEqual(w.store[topic].map(post => post.groupedId?.toString()).filter((id, i, all) => all.indexOf(id) === i).length, 1);
+    assert.equal(w.store[topic].length, 3);
+  }
+  assert.equal((await w.call('status', plan)).state, 'mirror_done');
+  assert.equal((await w.call('next', plan)).state, 'mirror_done');
+  assert.deepEqual(w.sends, { 9: order, 18: order }, 'a finished run publishes nothing more');
+});
+
+test('a corrected-caption copy stops on a real formatting change, names it, and resumes without republishing', async t => {
+  const { w, order, plan } = await correctedWorld(t, { current: 2, album: true });
+  w.store[8][0].entities = [new Api.MessageEntityBold({ offset: 25, length: 7 })];
+  const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
+  let changed = true;
+  w.fault.entitiesFor = (item, topic) => {
+    const received = [hashtag, ...item.entities];
+    if (changed && topic === 9 && item.entities.length) received[1] = new Api.MessageEntityBold({ offset: item.entities[0].offset, length: 3 });
+    return received;
+  };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  const waitFor = async phase => {
+    for (let i = 0; i < 80; i++) {
+      const { activity } = await w.queue();
+      if (activity?.phase === phase) return activity;
+      await delay(50);
+    }
+    assert.fail('The queue did not reach ' + phase);
+  };
+  const stopped = await waitFor('stopped');
+  // The linked hashtag is not what stopped it: only the changed bold range is named.
+  assert.deepEqual(stopped.issue, { side: 'local', code: 'destination_changed', detail: 'different_post', postId: w.store[9][0].id,
+    fields: ['format'], formatExtra: 1, formatMissing: 1, formatKinds: ['Bold'] });
+  assert.deepEqual(w.sends, { 9: order, 18: [] });
+  w.restart();
+  changed = false;
+  w.store[9][0].entities = [hashtag, w.store[8][0].entities[0]];
+  assert.equal((await w.call('resume', { job: stopped.job, confirm: true })).state, 'rebuild_resume_requested');
+  const done = await waitFor('done');
+  assert.deepEqual([done.local, done.backup], [2, 2]);
+  assert.deepEqual(w.sends, { 9: order, 18: order }, 'the already sent posts were recognised and not published again');
 });

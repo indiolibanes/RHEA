@@ -2,7 +2,16 @@ import { formatWait } from './telegram-wait.mjs';
 
 const formatCalls = new Intl.NumberFormat('pt-BR');
 
-function interruptionReason(issue, hasBackup) {
+const fieldNames = { text: 'texto', format: 'formatação', attachment: 'anexo', reply: 'resposta', album: 'álbum' };
+
+// Names the part that differs. Positions and entity kinds only: the reader never sends caption text.
+function differingFields(issue) {
+  const parts = (issue.fields ?? []).map(field => field === 'text' && issue.textAt !== undefined ? 'texto (posição ' + issue.textAt + ')' :
+    field === 'format' && issue.formatKinds ? 'formatação (' + issue.formatKinds.join(', ') + ')' : fieldNames[field]);
+  return parts.length ? ' Diverge em: ' + parts.join(', ') + '.' : '';
+}
+
+export function interruptionReason(issue, hasBackup) {
   if (!issue) return '';
   const place = issue.side === 'source' ? 'na origem' :
     issue.side === 'local' || (issue.side === 'destination' && !hasBackup) ? 'no [NEW]' :
@@ -22,8 +31,8 @@ function interruptionReason(issue, hasBackup) {
       return differences.length ? 'O leitor encontrou ' + differences.join(' e ') + ' ' + place + example + '.' :
         'A ordem das publicações ' + place + ' diverge do registro.';
     }
-    if (issue.detail === 'different_post') return 'Uma publicação ' + place + ' difere do que a RHEA registrou' + example + '.';
-    if (issue.detail === 'different_layout') return 'Os álbuns ou as respostas ' + place + ' divergem do registro' + example + '.';
+    if (issue.detail === 'different_post') return 'Uma publicação ' + place + ' difere do que a RHEA registrou' + example + '.' + differingFields(issue);
+    if (issue.detail === 'different_layout') return 'Os álbuns ou as respostas ' + place + ' divergem do registro' + example + '.' + differingFields(issue);
     if (issue.detail === 'unreadable_history') return 'O Telegram não confirmou o histórico ' + place + '.';
     return 'O histórico ' + place + ' diverge das publicações registradas.';
   }

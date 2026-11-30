@@ -165,7 +165,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       ...(result.issue && { code: result.issue.code, side: result.issue.side }),
       ...(result.issue?.detail && { detail: result.issue.detail }),
       ...(result.issue?.unexpectedCount && { unexpectedCount: result.issue.unexpectedCount }),
-      ...(result.issue?.missingCount && { missingCount: result.issue.missingCount }) });
+      ...(result.issue?.missingCount && { missingCount: result.issue.missingCount }),
+      // Categories, positions and counts of a divergent post, so the next occurrence names its field in the log.
+      ...(result.issue?.fields && { fields: result.issue.fields.join(',') }),
+      ...(result.issue?.formatKinds && { formatKinds: result.issue.formatKinds.join(',') }),
+      ...['textAt', 'textDelta', 'textFrom', 'textTo', 'formatExtra', 'formatMissing'].filter(key => result.issue?.[key] !== undefined)
+        .reduce((fields, key) => ({ ...fields, [key]: result.issue[key] }), {}) });
     if (result.confirmationStep !== undefined && confirmationStep !== result.confirmationStep) {
       confirmationStep = result.confirmationStep;
       confirmationAttempts = 0;
