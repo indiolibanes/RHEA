@@ -139,3 +139,13 @@ test('reports a regrouped album as an album difference', () => {
   const copy = [200, 201, 202].map(id => message(id, 'x', { album: 9n }));
   assert.deepEqual(compare(first, copy), { detail: 'different_layout', postId: 202, fields: ['album'] });
 });
+
+test('identifies the post that breaks the album or reply layout', () => {
+  const album = [message(100, 'a', { album: 7n }), message(101, 'b', { album: 7n })];
+  const split = [message(200, 'a', { album: 8n }), message(201, 'b')];
+  assert.deepEqual(compare(album, split), { detail: 'different_post', postId: 201, fields: ['album'] });
+
+  const original = [message(100, 'a'), message(101, 'b')];
+  const forwardReply = [message(200, 'a', { parent: 201 }), message(201, 'b')];
+  assert.deepEqual(compare(original, forwardReply), { detail: 'different_post', postId: 200, fields: ['reply'] });
+});

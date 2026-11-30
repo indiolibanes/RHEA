@@ -262,7 +262,6 @@ export function destinationDifference(source, destination, mappings) {
     return { detail: 'different_ids', ...(postId && { postId }),
       ...(unexpected.length && { unexpectedCount: unexpected.length }), ...(missing.length && { missingCount: missing.length }) };
   }
-  if (!mirrorUnits(destination)) return { detail: 'different_layout' };
   const parents = new Map(mappings.map(copy => [copy.sourceId, copy.destinationId]));
   const groups = new Map();
   const usedAlbums = new Set();
@@ -281,6 +280,7 @@ export function destinationDifference(source, destination, mappings) {
       if (groups.get(original.album) !== copy.album) return { detail: 'different_layout', postId: copy.id, fields: ['album'] };
     }
   }
+  if (!mirrorUnits(destination)) return { detail: 'different_layout' };
 }
 
 function verifyDestination(source, destination, mappings) {
