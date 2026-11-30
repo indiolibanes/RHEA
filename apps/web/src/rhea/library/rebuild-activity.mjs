@@ -2,6 +2,20 @@ import { formatWait } from './telegram-wait.mjs';
 
 const formatCalls = new Intl.NumberFormat('pt-BR');
 
+function interruptionReason(issue, hasBackup) {
+  if (!issue) return '';
+  const place = issue.side === 'source' ? 'na origem' :
+    issue.side === 'local' || (issue.side === 'destination' && !hasBackup) ? 'no [NEW]' :
+      issue.side === 'destination' ? 'no backup' : '';
+  if (issue.code === 'selection_changed') return 'O histórico de origem mudou desde a autorização.';
+  if (issue.code === 'destination_changed') return 'O histórico ' + place + ' diverge das publicações registradas.';
+  if (issue.code === 'history_unverified') return 'O Telegram não confirmou o histórico ' + place + '.';
+  if (issue.code === 'receipt_unconfirmed') return 'O leitor não conseguiu confirmar uma publicação ' + place + '.';
+  if (issue.code === 'unsupported_post') return 'O leitor encontrou uma publicação incompatível ' + place +
+    (issue.postId ? ' (#' + issue.postId + ').' : '.');
+  return '';
+}
+
 export function watchRebuildActivity(get, endpoint, onUpdate) {
   const panel = get('activity');
   const status = get('activity-status');
@@ -11,6 +25,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const estimate = get('activity-estimate');
   const io = get('activity-io');
   const cancel = get('activity-cancel');
+  const resume = get('activity-resume');
   const feedback = get('activity-feedback');
   const dialog = get('activity-confirm');
   const confirm = get('activity-submit');
@@ -28,6 +43,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   let cancelJob;
   let confirmationJob;
   let cancellingRequest = false;
+  let resumingRequest = false;
   const activePhases = ['running', 'waiting', 'verifying'];
 
   function render(value) {
@@ -43,10 +59,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       running: 'Reconstrução em andamento na nuvem. Pode fechar esta aba.',
       waiting: 'O Telegram pediu uma pausa. O leitor retoma automaticamente.',
       verifying: 'O leitor está conferindo uma publicação no destino antes de continuar.',
-      stopped: value.issue?.code === 'receipt_unconfirmed' ?
-        'Cópia interrompida. O leitor não conseguiu confirmar uma publicação ' +
-          (value.issue.side === 'local' || value.backup === undefined ? 'no [NEW].' : 'no backup.') :
-        'Cópia interrompida. O progresso verificado foi preservado.',
+      stopped: 'Cópia interrompida. ' + (interruptionReason(value.issue, value.backup !== undefined) ||
+        'O progresso verificado foi preservado.'),
       done: 'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
       cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
     };
@@ -78,8 +92,10 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       }
     }
     cancel.hidden = !value.job || ['idle', 'done', 'cancelling'].includes(value.phase);
-    cancel.disabled = cancellingRequest || value.job === cancelJob;
+    cancel.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
     cancel.textContent = value.letter ? 'Cancelar reconstrução' : 'Arquivar registro';
+    resume.hidden = value.phase !== 'stopped' || !value.job || !value.canResume;
+    resume.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
     if (cancelJob && value.job !== cancelJob) {
       cancelJob = undefined;
       feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
@@ -116,6 +132,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   function reportUnavailable() {
     panel.hidden = false;
     panel.dataset.phase = 'unavailable';
+    resume.disabled = true;
     status.textContent = current ? 'Painel desconectado. O progresso abaixo é o último confirmado pelo leitor.' :
       'Aguardando conexão com o leitor para consultar a reconstrução.';
   }
@@ -160,6 +177,30 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   window.addEventListener('pageshow', reconnect);
   document.addEventListener('visibilitychange', reconnect);
 
+  resume.addEventListener('click', async () => {
+    const job = current?.job;
+    if (!job || resume.hidden || resume.disabled) return;
+    resumingRequest = true;
+    resume.disabled = cancel.disabled = true;
+    feedback.hidden = false;
+    feedback.textContent = 'Conferindo o registro e os tópicos do Telegram…';
+    try {
+      const response = await fetch(endpoint + '?op=rebuildresume', { method: 'POST', credentials: 'same-origin', redirect: 'error',
+        cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job, confirm: true }) });
+      const result = await response.json();
+      const reason = interruptionReason(result.issue, current?.backup !== undefined);
+      feedback.textContent = result.state === 'rebuild_resume_requested' ? 'Histórico conferido. A fila foi retomada.' :
+        result.state === 'rate_limited' && result.retryAfter ? 'O Telegram pediu uma pausa. Confira novamente em ' + formatWait(result.retryAfter) + '.' :
+          reason || 'O leitor não pôde retomar a reconstrução. O registro foi preservado.';
+    } catch {
+      feedback.textContent = 'A conexão caiu durante a conferência. A RHEA vai consultar o estado no servidor.';
+    } finally {
+      resumingRequest = false;
+      resume.disabled = cancel.disabled = Boolean(cancelJob);
+      if (enabled) void refresh();
+    }
+  });
+
   cancel.addEventListener('click', () => {
     if (!current?.job || cancel.disabled) return;
     confirmationJob = current.job;
@@ -175,7 +216,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     dialog.close();
     if (!job || job !== current?.job || cancellingRequest) return;
     cancellingRequest = true;
-    cancel.disabled = true;
+    resume.disabled = cancel.disabled = true;
     feedback.hidden = false;
     feedback.textContent = 'Solicitando o encerramento…';
     try {
@@ -193,7 +234,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       feedback.textContent = 'A conexão caiu durante o cancelamento. A RHEA vai conferir o estado no servidor.';
     } finally {
       cancellingRequest = false;
-      cancel.disabled = Boolean(cancelJob);
+      resume.disabled = cancel.disabled = Boolean(cancelJob);
       if (enabled) void refresh();
     }
   });

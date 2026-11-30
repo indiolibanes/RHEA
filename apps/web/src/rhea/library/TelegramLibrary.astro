@@ -64,7 +64,10 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
         </div>
       </figure>
     </div>
-    <button class="editorial-action library-activity-cancel" id="enrich-activity-cancel" type="button" hidden>Cancelar reconstrução</button>
+    <div class="library-activity-actions">
+      <button class="editorial-action library-activity-resume" id="enrich-activity-resume" type="button" hidden>Verificar e retomar</button>
+      <button class="editorial-action library-activity-cancel" id="enrich-activity-cancel" type="button" hidden>Cancelar reconstrução</button>
+    </div>
     <p id="enrich-activity-feedback" role="status" hidden></p>
   </section>
   <nav class="library-flow" id="library-flow" aria-label="Etapas da reconstrução" hidden>

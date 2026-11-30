@@ -97,6 +97,31 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
   }
 
+  async function resumeRebuild({ job }) {
+    if (!config.rebuildEnabled) return { state: 'mirror_disabled' };
+    if (queueLoading || cancellation) return { state: 'busy' };
+    const log = await rebuildRecord(config);
+    if (!log?.selection || job !== await rebuildJob(config) || await rebuildCancellationMarked(config, job) ||
+        rebuildActivity(log, Boolean(queuedPlan), now(), 0, false).phase !== 'stopped') {
+      return { state: 'rebuild_resume_conflict' };
+    }
+    const retryAt = Math.max(waitFor('read', 'write'), log.retryAt);
+    if (retryAt > now()) return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - now()) / 1000) };
+    const saved = await store.read();
+    if (!saved) return { state: 'disconnected' };
+    const plan = log.selection;
+    const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now);
+    const result = await withClient(saved, client => controller.handle('mirrorresume', {}, client), { deadline: rebuildDeadline });
+    if (result.state === 'mirror_changed') return { state: 'rebuild_resume_conflict', issue: result.issue };
+    if (result.state !== 'mirror_progress' || cancellation) return result;
+    queueEnabled = true;
+    queuedPlan = plan;
+    organization = measurements = confirmationStep = undefined;
+    failures = confirmationAttempts = 0;
+    scheduleRebuild(1000);
+    return { state: 'rebuild_resume_requested' };
+  }
+
   function scheduleRebuild(delay) {
     clearTimeout(queueTimer);
     if (!queueEnabled || (!queuedPlan && !cancellation)) return;
@@ -426,7 +451,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const input = inputFor(operation, value);
       if (!input) return mtprotoResult('invalid_request');
       if (operation === 'rebuildnext') executingRebuild = input;
-      const result = await operate(operation, input);
+      const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input);
       if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
       return mtprotoResult(result.state, result, operation);
     } catch (error) {

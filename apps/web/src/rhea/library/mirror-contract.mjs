@@ -6,7 +6,8 @@ const operations = new Set(['mirrorstatus', 'mirrorpreview', 'mirrorapprove', 'm
 const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_not_forum',
   'group_not_owned', 'group_protected', 'topic_missing', 'topic_name', 'dual_topic_name', 'topic_closed',
   'history_unverified', 'history_limit', 'unsupported_post', 'album_or_reply', 'insertion_splits_album', 'cover_order',
-  'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty', 'destination_not_empty', 'selection_changed', 'backup_unconfigured']);
+  'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty',
+  'destination_not_empty', 'destination_changed', 'selection_changed', 'backup_unconfigured']);
 
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
   'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
@@ -24,7 +25,7 @@ export function mirrorIssue(issue) {
   }
   if (!['source', 'destination', 'local'].includes(issue.side) ||
       (issue.code === 'source_empty' && issue.side !== 'source') ||
-      (issue.code === 'destination_not_empty' && issue.side === 'source') ||
+      (['destination_not_empty', 'destination_changed'].includes(issue.code) && issue.side === 'source') ||
       (issue.code === 'backup_unconfigured' && issue.side !== 'destination')) return undefined;
   const result = { side: issue.side, code: issue.code };
   if (issue.code === 'history_limit' && issue.side === 'source' && issue.detail === 'scan_budget') return { ...result, detail: issue.detail };

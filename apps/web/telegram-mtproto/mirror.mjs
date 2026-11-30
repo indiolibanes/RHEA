@@ -158,6 +158,7 @@ export function rebuildActivity(log, running, now, retryAt, reconciling) {
   const side = dual && log.step < log.units.length ? 'local' : 'destination';
   const issue = log.blocked?.issue ?? (checkingReceipt && phase === 'stopped' ? { side, code: 'receipt_unconfirmed' } : undefined);
   return { phase, letter: log.selection.letter, total: log.total, local: (localCopies ?? copies).length,
+    ...(phase === 'stopped' && { canResume: true }),
     ...(dual && { backup: copies.length }), ...(phase === 'waiting' && { retryAt: deadline }),
     ...(issue && { issue }) };
 }
@@ -180,7 +181,11 @@ function readLog(lines, scope, dual, ordered, limit) {
   let validated = 0;
   let blocked;
   for (const event of events) {
-    if (blocked) return null;
+    if (blocked) {
+      if (event?.type !== 'resumed' || event.step !== step) return null;
+      blocked = undefined;
+      continue;
+    }
     if (header.selection && event?.type === 'blocked' && event.step === step) {
       blocked = { state: 'mirror_changed', issue: event.issue };
       continue;
@@ -263,6 +268,14 @@ function verifyDestination(source, destination, mappings) {
     }
   }
   return new Set(groups.values()).size === groups.size;
+}
+
+function receivedAfterIntent(posts, history, mappings, unit) {
+  const suffix = history?.slice(mappings.length);
+  if (suffix?.length !== unit.length || !suffix.every(post => post.message?.out === true) ||
+      !verifyDestination(posts, history, [...mappings, ...suffix.map((post, index) =>
+        ({ sourceId: unit[index].id, destinationId: post.id }))])) return undefined;
+  return suffix.map(post => post.id);
 }
 
 export function mirrorControl(config, now = Date.now) {
@@ -418,6 +431,39 @@ export function mirrorControl(config, now = Date.now) {
       digest(transport.sourceRevision) === digest(revision);
   }
 
+  function matchesApproval(log, plan) {
+    return plan.evidence === log.evidence && digest(plan.units.map(idsOf)) === digest(log.units);
+  }
+
+  // Re-open a stopped run only after matching the saved plan and checking both destinations. Any
+  // unconfirmed send stays in the journal for normal reconciliation with the original random IDs.
+  async function verifyResume(log, client) {
+    const plan = await inspect(client);
+    if (!matchesApproval(log, plan)) return { state: 'mirror_changed', issue: { side: 'source', code: 'selection_changed' } };
+    const { transport, posts, units } = plan;
+    const onLocal = local && log.step < units.length;
+    const unit = units[local && !onLocal ? log.step - units.length : log.step];
+    const destinations = local ?
+      [['local', transport.local.read, log.localCopies], ['destination', transport.readDestination, log.copies]] :
+      [['destination', transport.readDestination, log.copies]];
+    for (const [side, read, copies] of destinations) {
+      const history = await read();
+      const hasPending = unit && side === (onLocal ? 'local' : 'destination');
+      const mappings = hasPending && log.receipt ?
+        [...copies, ...log.receipt.ids.map((id, i) => ({ sourceId: unit[i].id, destinationId: id }))] : copies;
+      if (!verifyDestination(posts, history, mappings) &&
+          !(hasPending && awaitingReceipt(log) && receivedAfterIntent(posts, history, mappings, unit))) {
+        return { state: 'mirror_changed', issue: { side, code: 'destination_changed' } };
+      }
+    }
+    if (log.blocked) {
+      const file = await openJournalAppend(journal, log);
+      try { await append(file, { type: 'resumed', step: log.step }); }
+      finally { await file.close(); }
+    }
+    return progress('mirror_progress', log);
+  }
+
   async function nextBatch(log, plan, batchSize = rebuildBatchSize, shouldStop) {
     const { posts, units, transport } = plan;
     const lastStep = units.length * (local ? 2 : 1);
@@ -427,8 +473,12 @@ export function mirrorControl(config, now = Date.now) {
       const writingLocal = local && log.step <= units.length && log.step < lastStep;
       const checkLocal = checked !== 'local' && local && (both || writingLocal);
       const checkBackup = checked !== 'destination' && (!local || both || !writingLocal);
-      return (!checkBackup || verifyDestination(posts, await transport.readDestination(), log.copies)) &&
-        (!checkLocal || verifyDestination(posts, await transport.local.read(), log.localCopies));
+      if (checkBackup && !verifyDestination(posts, await transport.readDestination(), log.copies)) {
+        throw new MirrorPreflightError('destination', 'destination_changed');
+      }
+      if (checkLocal && !verifyDestination(posts, await transport.local.read(), log.localCopies)) {
+        throw new MirrorPreflightError('local', 'destination_changed');
+      }
     };
     const file = await openJournalAppend(journal, log);
     try {
@@ -440,10 +490,8 @@ export function mirrorControl(config, now = Date.now) {
         const history = await (onLocal ? transport.local.read() : transport.readDestination());
         const suffix = history?.slice(mappings.length);
         if (suffix?.length) {
-          if (suffix.length !== unit.length || !suffix.every(post => post.message?.out === true) ||
-              !verifyDestination(posts, history, [...mappings, ...suffix.map((post, index) =>
-                ({ sourceId: unit[index].id, destinationId: post.id }))])) return status(log);
-          const ids = suffix.map(post => post.id);
+          const ids = receivedAfterIntent(posts, history, mappings, unit);
+          if (!ids) return status(log);
           await append(file, { type: 'receipt', step: log.step, ids });
           log.receipt = { ids };
         } else if (!verifyDestination(posts, history, mappings)) {
@@ -462,10 +510,12 @@ export function mirrorControl(config, now = Date.now) {
         log.intent = log.receipt = undefined;
       }
       const known = verified?.plan === plan && verified.step === log.step;
-      if (!known && !await matches(true, replay)) return { state: 'mirror_changed' };
+      if (!known) await matches(true, replay);
       if (log.step > log.validated) {
         // Recheck the source if the previous process stopped before final validation.
-        if (log.step === lastStep && !await sourceMatches(plan)) return { state: 'mirror_changed' };
+        if (log.step === lastStep && !await sourceMatches(plan)) {
+          throw new MirrorPreflightError('source', 'selection_changed');
+        }
         await append(file, { type: 'validated', step: log.step });
         log.validated = log.step;
       }
@@ -485,9 +535,11 @@ export function mirrorControl(config, now = Date.now) {
       }
       if (log.step === log.validated) return status(log);
       const boundary = log.step === lastStep || (local && log.step === units.length);
-      if (!await matches(boundary)) return { state: 'mirror_changed' };
+      await matches(boundary);
       verified = { plan, step: log.step };
-      if (log.step === lastStep && !await sourceMatches(plan)) return { state: 'mirror_changed' };
+      if (log.step === lastStep && !await sourceMatches(plan)) {
+        throw new MirrorPreflightError('source', 'selection_changed');
+      }
       await append(file, { type: 'validated', step: log.step });
       log.validated = log.step;
       return status(log);
@@ -558,6 +610,13 @@ export function mirrorControl(config, now = Date.now) {
       let result = status(previous);
       const retryAt = previous?.retryAt;
       const time = now();
+      if (operation === 'mirrorresume') {
+        if (!rebuild?.selection || !previous?.selection || previous.scope !== scope || result.state === 'mirror_done') {
+          return { state: 'mirror_changed', issue: { side: 'journal', code: 'rebuild_pending' } };
+        }
+        if (retryAt > time) return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
+        return await verifyResume(previous, client);
+      }
       if (['mirror_progress', 'mirror_recovery'].includes(result.state) &&
           (operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {
         return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
@@ -583,8 +642,9 @@ export function mirrorControl(config, now = Date.now) {
         advancing = Boolean(ordered);
         const reused = previous.batch ? reusablePlan(client, planReuseMs) : undefined;
         const plan = reused ?? await inspect(client);
-        if (plan.evidence !== previous.evidence ||
-            digest(plan.units.map(idsOf)) !== digest(previous.units)) return await block({ state: 'mirror_changed' });
+        if (!matchesApproval(previous, plan)) {
+          throw new MirrorPreflightError('source', 'selection_changed');
+        }
         if (!reused) cached = { client, plan, at: now() };
         const nextResult = await (previous.batch ? nextBatch(previous, plan, batchSize, shouldStop) : next(previous, plan, shouldStop));
         return nextResult.state === 'mirror_changed' ? await block(nextResult) : nextResult;
