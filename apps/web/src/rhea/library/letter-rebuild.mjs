@@ -179,15 +179,42 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     const initial = letterFor(workTitle(group));
     return group.origin === 'current' && initial !== letter && initial !== '#' && (group.referenceSeries || group.header?.trusted);
   };
-  const excluded = allGroups.filter(isForeign);
-  const groups = allGroups.filter(group => !isForeign(group));
+  const groupsByAlbum = new Map();
+  const albumsByGroup = new Map();
+  for (const group of allGroups) {
+    const albums = new Set(block(group).map(id => originals.get(id)?.albumId).filter(Boolean));
+    albumsByGroup.set(group, albums);
+    for (const album of albums) {
+      if (!groupsByAlbum.has(album)) groupsByAlbum.set(album, []);
+      groupsByAlbum.get(album).push(group);
+    }
+  }
+
+  const foreign = new Set(allGroups.filter(isForeign));
+  const excluded = new Set(foreign);
+  const retainedAlbums = new Set();
+  // Preserve albums that connect a different letter to one or more release blocks in the current topic.
+  for (const group of excluded) {
+    for (const album of albumsByGroup.get(group)) {
+      if (retainedAlbums.has(album)) continue;
+      retainedAlbums.add(album);
+      for (const related of groupsByAlbum.get(album)) excluded.add(related);
+    }
+  }
+
+  const groups = allGroups.filter(group => !excluded.has(group));
   const blocks = groups.map(block).filter(ids => ids.length);
-  const loose = remaining.filter(post => !anchored.has(post.id));
+  const unanchored = remaining.filter(post => !anchored.has(post.id));
+  const loose = unanchored.filter(post => !retainedAlbums.has(post.albumId));
   const order = [...blocks.flat(), ...loose.map(post => post.id)];
   const ids = groups.flatMap(group => [...(group.header?.origin === 'intake' ? [group.header.id] : []),
     ...(group.origin === 'intake' ? group.posts.map(post => post.id) : [])]);
-  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds: excluded.flatMap(block),
-    excluded: excluded.map(group => ({ title: group.title, letter: letterFor(workTitle(group)) })), checks: {
+  const excludeIds = [...allGroups.filter(group => excluded.has(group)).flatMap(block).filter(id => originals.has(id)),
+    ...unanchored.filter(post => retainedAlbums.has(post.albumId)).map(post => post.id)];
+  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds,
+    excluded: allGroups.filter(group => excluded.has(group)).map(group => ({
+      title: group.title, letter: letterFor(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),
+    })), checks: {
     incomplete: !complete,
     outOfLetter: groups.filter(group => letterFor(group.title) !== letter).length,
     unclassified: loose.length,

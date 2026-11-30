@@ -837,6 +837,28 @@ test('copies an album of corrected captions across a reader restart without send
   assert.deepEqual(w.sends, { 9: order, 18: order }, 'a finished run publishes nothing more');
 });
 
+test('a complete phone entity added on send survives restart without publishing twice', async t => {
+  const { w, order, plan } = await correctedWorld(t, { current: 2, album: true });
+  const token = '+55 (11) 00000-0000';
+  for (const post of w.store[8]) post.message += '\n' + token;
+  w.fault.entitiesFor = item => [new Api.MessageEntityPhone({ offset: item.message.lastIndexOf(token), length: token.length }), ...item.entities];
+  const result = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+});
+
+test('identifies a reply in the current letter whose target was excluded', async t => {
+  const { w, order, plan } = await correctedWorld(t);
+  w.store[8][1].replyTo = { replyToMsgId: order[0], replyToTopId: plan.currentTopicId, forumTopic: true };
+  const result = await w.call('preview', { ...plan, order: [order[1]], excludeIds: [order[0]] });
+  assert.equal(result.state, 'mirror_ineligible');
+  assert.deepEqual(result.issue, {
+    side: 'source', code: 'album_or_reply', detail: 'reply_target_missing',
+    postId: order[1], relatedPostId: order[0], sourceTopicId: plan.currentTopicId,
+  });
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
 test('a corrected-caption copy stops on a real formatting change, names it, and resumes without republishing', async t => {
   const { w, order, plan } = await correctedWorld(t, { current: 2, album: true });
   w.store[8][0].entities = [new Api.MessageEntityBold({ offset: 25, length: 7 })];

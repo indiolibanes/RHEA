@@ -12,6 +12,8 @@ const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_no
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
   'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
   'media_type', 'media_reference', 'filename', 'file_size', 'large_file_size']);
+const sourceLayoutDetails = new Set(['partial_album', 'album_order', 'invalid_album', 'invalid_selection',
+  'reply_target_missing', 'reply_order', 'reply_cycle']);
 const destinationDetails = new Set(['unreadable_history', 'different_ids', 'different_layout', 'different_post']);
 // What differs in one copied post: categories, positions and counts only. Never caption text, names or identifiers.
 const differenceFields = ['text', 'format', 'attachment', 'reply', 'album'];
@@ -48,6 +50,11 @@ export function mirrorIssue(issue) {
       (['destination_not_empty', 'destination_changed'].includes(issue.code) && issue.side === 'source') ||
       (issue.code === 'backup_unconfigured' && issue.side !== 'destination')) return undefined;
   const result = { side: issue.side, code: issue.code };
+  if (issue.code === 'album_or_reply' && issue.side === 'source' && sourceLayoutDetails.has(issue.detail)) {
+    return { ...result, detail: issue.detail, ...(forumId(issue.postId) && { postId: issue.postId }),
+      ...(forumId(issue.relatedPostId) && { relatedPostId: issue.relatedPostId }),
+      ...(forumId(issue.sourceTopicId) && { sourceTopicId: issue.sourceTopicId }) };
+  }
   if (issue.code === 'destination_changed' && destinationDetails.has(issue.detail)) {
     return { ...result, detail: issue.detail, ...(forumId(issue.postId) && { postId: issue.postId }),
       ...(['different_post', 'different_layout'].includes(issue.detail) && postDifference(issue)),

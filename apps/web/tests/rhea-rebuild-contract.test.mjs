@@ -49,6 +49,13 @@ test('exposes the backup configuration and scan budget issues without leaking de
   assert.deepEqual(mirrorIssue({ side: 'source', code: 'history_limit', detail: 'other' }), { side: 'source', code: 'history_limit' });
 });
 
+test('exposes only approved source conflict details and Telegram message IDs', () => {
+  const issue = { side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2070, relatedPostId: 2069, sourceTopicId: 1 };
+  assert.deepEqual(mirrorIssue({ ...issue, caption: 'Fixture' }), issue);
+  assert.deepEqual(mirrorIssue({ ...issue, relatedPostId: '2069', sourceTopicId: -1 }),
+    { side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2070 });
+});
+
 test('keeps the caption issue and post number without exposing the original caption', () => {
   for (const detail of ['text_length', 'text_bounds', 'text_mention', 'text_entity']) {
     const issue = { side: 'source', code: 'unsupported_post', postId: 1772, detail };

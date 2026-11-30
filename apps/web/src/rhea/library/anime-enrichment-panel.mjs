@@ -794,7 +794,7 @@ function renderRebuildPlan({ posts, complete }) {
   if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
     ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações') +
     (plan.excluded.length ? ' · permanecem na origem: ' +
-      plan.excluded.map(({ title, letter }) => title + ' (Letra ' + letter + ')').join(', ') : '');
+      plan.excluded.map(({ title, letter, sharesAlbum }) => title + (sharesAlbum ? ' (compartilha um álbum)' : ' (Letra ' + letter + ')')).join(', ') : '');
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else if (letterMetadata?.done) prepareReconstruction(plan);

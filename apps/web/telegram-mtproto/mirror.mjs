@@ -362,8 +362,10 @@ export function mirrorControl(config, now = Date.now) {
     const posts = await transport.readSource();
     if (!posts) throw new MirrorPreflightError('source', 'history_unverified');
     if (!posts.length) throw new MirrorPreflightError('source', 'source_empty');
-    const units = mirrorUnits(posts);
-    if (!units) throw new MirrorPreflightError('source', 'album_or_reply');
+    const units = mirrorUnits(posts, (detail, id, relatedPostId) => {
+      const sourceTopicId = rebuild?.ids.includes(id) ? intake.topicId : source.topicId;
+      throw new MirrorPreflightError('source', 'album_or_reply', id, detail, { relatedPostId, sourceTopicId });
+    });
     if (Boolean(transport.local) !== Boolean(local)) throw new MirrorPreflightError('local', 'history_unverified');
     const revision = transport.sourceRevision;
     const evidence = digest([scope, transport.sourceTitle, transport.destinationTitle,
