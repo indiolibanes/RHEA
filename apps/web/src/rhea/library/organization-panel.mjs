@@ -76,10 +76,14 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       if (dialog.open) dialog.close();
       status.textContent = 'Veja o painel Reconstrução no Telegram antes de iniciar outra cópia.';
       notify('activity');
-    } else if (approved && queued && activity.current?.letter === selection.letter) {
+    } else if (approved && queued && activity.current?.letter === selection.letter && activity.current.phase !== 'archived') {
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
       container.hidden = true;
+    } else if (approved && queued && ['idle', 'archived'].includes(activity.current?.phase) && !active) {
+      clearTimeout(pollTimer);
+      clearInterval(retryTimer);
+      void handle('status', true);
     } else if (previewDeferred && !active) {
       previewDeferred = false;
       void handle('preview', true);
@@ -401,9 +405,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         .toSorted((a, b) => (a === 'local' ? 0 : 1) - (b === 'local' ? 0 : 1));
       const names = occupied.map(side => side === 'local' || !hasBackup() ?
         'Letter ' + selection.letter + ' [NEW]' : 'Letter ' + selection.letter + ' do grupo de backup');
+      const archiveAvailable = result.issue.detail === 'archived_rebuild';
       status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
-        'O tópico ' + names[0] + ' já tem arquivos') + '. A RHEA não encontrou uma cópia que pudesse retomar para esses destinos.';
-      notify('occupied', { topics: names });
+        'O tópico ' + names[0] + ' já tem arquivos') + (archiveAvailable ?
+        '. A cópia arquivada pode ser retomada pelo painel Reconstrução no Telegram.' : '. Use tópicos vazios para iniciar uma nova cópia.');
+      notify('occupied', { topics: names, archiveAvailable });
       return;
     }
     const messages = {
@@ -435,7 +441,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   async function handle(action, automatic = false, previewRetries = 0) {
     if (!selection || active || recovery || Date.now() < retryUntil) return;
     if (rebuild && activity.blocks && ['preview', 'approve'].includes(action) && !approved) return;
-    if (action === 'status' && queued && activity.current?.letter === selection.letter) return;
+    if (action === 'status' && queued && activity.current?.letter === selection.letter && activity.current.phase !== 'archived') return;
     if (action === 'preview') approved = false;
     const controller = new AbortController();
     active = controller;
@@ -470,6 +476,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           nextAction = 'approve';
         } else {
           if (['mirror_done', 'mirror_recovery', 'mirror_changed', 'mirror_idle'].includes(result.state)) removeSavedCopy();
+          if (queued && result.state === 'mirror_idle') {
+            queued = approved = resumeAfterWait = false;
+            container.hidden = false;
+          }
           display(result);
         }
       } else if (action === 'next') {
@@ -552,6 +562,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
             if (action === 'preview' && result.issue?.code === 'rebuild_pending') {
               void restoreFromServer(selection, activity.refresh());
             }
+            if (action === 'preview' && result.issue?.detail === 'archived_rebuild') void activity.refresh();
             if (result.state === 'mirror_progress' && lastProgress) {
               approved = true;
               queued = result.queued === true;

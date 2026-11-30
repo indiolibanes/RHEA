@@ -59,6 +59,7 @@ export function mirrorIssue(issue) {
       (['destination_not_empty', 'destination_changed'].includes(issue.code) && issue.side === 'source') ||
       (issue.code === 'backup_unconfigured' && issue.side !== 'destination')) return undefined;
   const result = { side: issue.side, code: issue.code };
+  if (issue.code === 'destination_not_empty' && issue.detail === 'archived_rebuild') return { ...result, detail: issue.detail };
   if (issue.code === 'album_or_reply' && issue.side === 'source' && sourceLayoutDetails.has(issue.detail)) {
     return { ...result, detail: issue.detail, ...(forumId(issue.postId) && { postId: issue.postId }),
       ...(forumId(issue.relatedPostId) && { relatedPostId: issue.relatedPostId }),

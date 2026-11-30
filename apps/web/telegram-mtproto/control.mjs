@@ -66,7 +66,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     try {
       if (await archiveCancelledRebuild(config, job)) {
         clearTimeout(queueTimer);
-        queuedPlan = organization = confirmationStep = measurements = undefined;
+        queuedPlan = recoveryJob = organization = confirmationStep = measurements = undefined;
         failures = confirmationAttempts = 0;
       }
       cancellation = undefined;
@@ -385,7 +385,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           const archive = journal === null || isComplete(journal) ? await findArchivedRebuild(config, input) : null;
           if (archive) {
             recoveryJob = archive.job;
-            return { state: 'mirror_recovery', issue: { side: 'journal', code: 'rebuild_pending' } };
+            return { ...result, issue: { ...result.issue, detail: 'archived_rebuild' } };
           }
         }
       }
@@ -463,22 +463,23 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (request.body) return mtprotoResult('invalid_request');
       if (!config.rebuildEnabled) return mtprotoResult('mirror_disabled');
       // Read-only journal snapshot: available even during a long Telegram batch.
-      let job, log;
+      let job, log, archive;
       try {
         job = await rebuildJob(config);
         log = await rebuildRecord(config);
         if ((busy && !log) || job !== await rebuildJob(config)) return mtprotoResult('busy');
         if ((log === null || isComplete(log)) && recoveryJob) {
-          const archive = await archivedRebuild(config, recoveryJob);
+          archive = await archivedRebuild(config, recoveryJob);
           if (archive) ({ job, log } = { job: archive.job, log: archive.log });
         }
       } catch {
         return mtprotoResult('unavailable');
       }
-      const running = Boolean(log?.selection && [queuedPlan, executingRebuild]
+      const running = Boolean(!archive && log?.selection && [queuedPlan, executingRebuild]
         .some(plan => JSON.stringify(log.selection) === JSON.stringify(plan)));
       const reconciling = confirmationStep !== undefined && confirmationStep === log?.step;
       const activity = rebuildActivity(log, running, now(), waitFor('read', 'write'), reconciling);
+      if (archive) activity.phase = 'archived';
       if (job && !['done', 'idle'].includes(activity.phase)) activity.job = job;
       if (job && cancellation === job) activity.phase = 'cancelling';
       if (running && measurements) {

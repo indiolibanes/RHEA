@@ -1401,7 +1401,8 @@ function renderWriteActions() {
     const topics = detail.topics ?? [];
     alert.textContent = (topics.length > 1 ? 'Os tópicos ' + topics.join(' e ') + ' já têm arquivos.' :
       'O tópico ' + (topics[0] ?? 'de destino') + ' já tem arquivos.') +
-      ' Use Diagnosticar e procurar operação para consultar novamente o registro do leitor.';
+      (detail.archiveAvailable ? ' A fila está livre. Você pode verificar e retomar a cópia arquivada no painel Reconstrução no Telegram.' :
+        ' Use Diagnosticar e procurar operação para consultar novamente o registro do leitor.');
   }
 }
 get('write-authorize').addEventListener('click', () => publication.authorize());

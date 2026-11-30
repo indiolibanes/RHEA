@@ -233,7 +233,8 @@ def respond(route):
             return
         if state.get('occupied'):
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'occupied': state['occupied'],
-                'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty'}})
+                'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty',
+                          **({'detail': 'archived_rebuild'} if state.get('archived_copy') else {})}})
             return
         if state.get('recover_existing'):
             state['saved_plan'] = {**data, 'order': list(reversed(order))}
@@ -831,8 +832,17 @@ def scenario_occupied_topics(playwright):
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     snap_element(page, '#enrich-rebuild', 'mobile-10-occupied')
     state['occupied'] = ['local']
+    state['archived_copy'] = True
+    state['live_activity'] = {'phase': 'archived', 'letter': 'K', 'total': 243, 'local': 80, 'backup': 0,
+                              'job': 'a' * 64, 'canResume': True}
     page.get_by_role('button', name='Diagnosticar e procurar operação').click()
     expect(alert).to_contain_text('O tópico Letter K [NEW] já tem arquivos.')
+    expect(alert).to_contain_text('A fila está livre.')
+    panel = page.locator('#enrich-activity')
+    advance_until(page, lambda: panel.get_attribute('data-phase') == 'archived')
+    expect(panel.get_by_role('button', name='Cancelar reconstrução')).to_be_hidden()
+    expect(panel.get_by_role('button', name='Verificar e retomar')).to_be_enabled()
+    # Even while this snapshot is visible, the panel must allow a fresh review.
     state.pop('occupied')
     page.get_by_role('button', name='Diagnosticar e procurar operação').click()
     import_done(page)

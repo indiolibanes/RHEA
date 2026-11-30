@@ -844,10 +844,12 @@ test('cancelling a live reconstruction finishes only the current send, archives 
   const saved = await readFile(archive, 'utf8');
   assert.match(saved, /"type":"receipt"/);
   assert.equal((await w.cancel(job)).state, 'rebuild_cancel_requested');
-  assert.equal((await w.call('preview', plan)).issue?.code, 'rebuild_pending');
+  const occupied = { state: 'mirror_ineligible',
+    issue: { side: 'local', code: 'destination_not_empty', detail: 'archived_rebuild' }, occupied: ['local'] };
+  assert.deepEqual(await w.call('preview', plan), occupied);
   const found = (await w.queue()).activity;
   assert.equal(found.job, job);
-  assert.equal(found.phase, 'stopped');
+  assert.equal(found.phase, 'archived');
   assert.equal(found.canResume, true);
   w.names[19] = 'Letter K [NEW]';
   w.store[19] = [];
@@ -861,7 +863,7 @@ test('cancelling a live reconstruction finishes only the current send, archives 
   await w.cancel(newActivity.job);
 
   w.restart();
-  assert.equal((await w.call('preview', plan)).issue?.code, 'rebuild_pending');
+  assert.deepEqual(await w.call('preview', plan), occupied);
   assert.equal((await w.queue()).activity.job, job);
   const caption = w.store[9][0].message;
   w.store[9][0].message += ' edited';
