@@ -194,6 +194,10 @@ def respond(route):
         assert request.method == 'POST' and data == {'job': 'a' * 64, 'confirm': True}
         state['live_activity']['phase'] = 'cancelling'
         route.fulfill(status=202, json={'state': 'rebuild_cancel_requested'})
+    elif operation == 'rebuildresume':
+        assert request.method == 'POST' and data == {'job': 'a' * 64, 'confirm': True}
+        state['live_activity']['phase'] = 'running'
+        route.fulfill(status=202, json={'state': 'rebuild_resume_requested'})
     elif operation == 'rebuildqueue' and state.get('live_activity'):
         route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
     elif operation == 'catalogcaptions':
@@ -560,6 +564,25 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     browser.close()
 
 
+def scenario_resume_queue(playwright):
+    fresh_state(live_activity={'phase': 'stopped', 'letter': 'T', 'total': 413, 'local': 55, 'backup': 0,
+                               'job': 'a' * 64, 'canResume': True,
+                               'issue': {'side': 'local', 'code': 'destination_changed'}})
+    browser, page, errors = launch(playwright)
+    page.goto(base)
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    panel = page.locator('#enrich-activity')
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('O histórico no [NEW] diverge')
+    expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter T [NEW] · 55 de 413 verificadas')
+    panel.get_by_role('button', name='Verificar e retomar').click()
+    expect(panel.locator('#enrich-activity-feedback')).to_have_text('Histórico conferido. A fila foi retomada.')
+    expect(panel).to_have_attribute('data-phase', 'running')
+    expect(panel.get_by_role('button', name='Verificar e retomar')).to_be_hidden()
+    assert len(telegram(operation='rebuildresume')) == 1 and not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
 def scenario_context(playwright):
     # A held K read, then the operator switches to T: the late K answer must not touch the screen.
     fresh_state(hold={('forumpage', 30, None)})
@@ -867,6 +890,7 @@ if __name__ == '__main__':
             scenario_recover_existing(playwright)
             scenario_visible_queue(playwright)
             scenario_reconnect_queue(playwright)
+            scenario_resume_queue(playwright)
             scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_context(playwright)

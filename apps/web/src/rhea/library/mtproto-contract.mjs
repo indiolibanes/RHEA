@@ -10,7 +10,8 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   forumtopics: 'POST', forumpage: 'POST', catalogcaptions: 'POST',
   mirrorstatus: 'POST', mirrorpreview: 'POST', mirrorapprove: 'POST', mirrornext: 'POST',
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
-  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST', rebuildqueue: 'GET', rebuildcancel: 'POST' };
+  rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
+  rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
   access_required: 401, not_allowed: 403, invalid_request: 400, invalid_code: 409, invalid_password: 409,
@@ -22,6 +23,7 @@ const statusCodes = {
   forum_changed: 409, forum_cursor_invalid: 400, forum_general: 409,
   mirror_disabled: 409, mirror_ineligible: 409, mirror_changed: 409, mirror_recovery: 409,
   rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
+  rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
 
@@ -31,7 +33,7 @@ export function operationAllowed(operation, method) {
 
 export function acceptsInput(operation) {
   return isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'catalogcaptions'].includes(operation);
+    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -40,7 +42,7 @@ const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(val
 
 export function inputFor(operation, value) {
   if (operation === 'catalogcaptions') return catalogCaptionInput(value);
-  if (operation === 'rebuildcancel') {
+  if (operation === 'rebuildcancel' || operation === 'rebuildresume') {
     return value?.confirm === true && jobToken(value.job) && Object.keys(value).length === 2 ?
       { job: value.job, confirm: true } : null;
   }
@@ -109,6 +111,7 @@ function queueActivity(value) {
     { read: value.io.read, write: value.io.write } : undefined;
   const estimate = nonnegative(value.estimate) > 0 && value.estimate <= 604800 ? value.estimate : undefined;
   return { phase, ...job, letter: value.letter, total: value.total, local: value.local,
+    ...(phase === 'stopped' && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),
     ...(phase === 'waiting' && { retryAt: value.retryAt }), ...(issue && { issue }) };
@@ -142,7 +145,7 @@ export function mtprotoResult(state, extra = {}, operation) {
     body.forum = forumResponse(state, extra.forum);
     if (!body.forum) return mtprotoResult('unavailable');
   }
-  if (['mirror_ineligible', 'mirror_changed', 'mirror_recovery'].includes(state)) {
+  if (['mirror_ineligible', 'mirror_changed', 'mirror_recovery', 'rebuild_resume_conflict'].includes(state)) {
     const issue = mirrorIssue(extra.issue);
     if (issue) body.issue = issue;
   }

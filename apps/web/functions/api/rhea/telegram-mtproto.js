@@ -33,13 +33,14 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const rebuild = isRebuildOperation(operation);
   const queue = operation === 'rebuildqueue';
   const cancel = operation === 'rebuildcancel';
+  const resume = operation === 'rebuildresume';
   const captions = operation === 'catalogcaptions';
-  if (staging || forum || mirror || organize || queue || cancel || captions) {
+  if (staging || forum || mirror || organize || queue || cancel || resume || captions) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
     if (!sameOrigin) return mtprotoResult('not_allowed');
-    if ((operation === 'stagecopy' || forum || organize || cancel || captions || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    if ((operation === 'stagecopy' || forum || organize || cancel || resume || captions || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
       return mtprotoResult('invalid_request');
     }
   }
@@ -67,7 +68,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   if (!input) return mtprotoResult('invalid_request');
   try {
     const result = await fetcher(config.origin + '/v1/' + operation, {
-      method: request.method, redirect: 'manual', signal: AbortSignal.timeout(rebuild ? rebuildDeadline + 5000 : 26_000),
+      method: request.method, redirect: 'manual', signal: AbortSignal.timeout(rebuild || resume ? rebuildDeadline + 5000 : 26_000),
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': actor,
         'CF-Access-Client-Id': config.clientId, 'CF-Access-Client-Secret': config.clientSecret,
         ...(acceptsBody ? { 'Content-Type': 'application/json' } : {}) },
@@ -83,11 +84,12 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
       return mtprotoResult('unavailable');
     }
     if ((typeof payload?.state === 'string' && payload.state.startsWith('mirror_') && !mirror && !organize &&
-          !((queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state)) || (cancel && payload.state === 'mirror_disabled'))) ||
+          !((queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state)) || ((cancel || resume) && payload.state === 'mirror_disabled'))) ||
         (payload?.state === 'mirror_preview' && !['mirrorpreview', 'organizepreview', 'rebuildpreview'].includes(operation))) return mtprotoResult('unavailable');
     if (payload?.state === 'inventory' && operation !== 'inventory') return mtprotoResult('unavailable');
     if ((payload?.state === 'rebuild_queue') !== (queue && payload?.state === 'rebuild_queue')) return mtprotoResult('unavailable');
     if (['rebuild_cancel_requested', 'rebuild_cancel_conflict'].includes(payload?.state) && !cancel) return mtprotoResult('unavailable');
+    if (['rebuild_resume_requested', 'rebuild_resume_conflict'].includes(payload?.state) && !resume) return mtprotoResult('unavailable');
     if (payload?.state === 'catalog_captions' && (!captions || !Array.isArray(payload.results) ||
         payload.results.length !== input.posts.length || payload.results.some((row, index) => row?.id !== input.posts[index].id))) {
       return mtprotoResult('unavailable');

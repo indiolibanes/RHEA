@@ -56,7 +56,8 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         if (fault.readFlood) { const seconds = fault.readFlood; fault.readFlood = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
         const backup = query.peer.channelId.toString() === '22222';
         const all = store[backup ? 18 : query.msgId];
-        if (!backup && query.msgId === 9 && all.length && fault.hidePublicationReads > 0) {
+        if (!backup && query.msgId === 9 && all.length >= (fault.hidePublicationReadsAfter ?? 1) &&
+            fault.hidePublicationReads > 0) {
           fault.hidePublicationReads--;
           return { className: 'messages.ChannelMessages', count: 0, messages: [] };
         }
@@ -393,6 +394,61 @@ test('a lost send receipt is reconciled against matching outgoing history withou
   assert.equal((await w.call('status', plan)).state, 'mirror_recovery');
   assert.equal((await w.call('next', plan)).state, 'mirror_progress');
   assert.equal((await w.call('next', plan)).state, 'mirror_done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('rechecks a stopped queue and resumes only after the saved source and both destinations match', async t => {
+  const w = await world(t, { current: 75, selected: 0, requests: 0 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: w.store[8].map(post => post.id) };
+  const preview = await w.call('preview', plan);
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  const waitFor = async predicate => {
+    for (let i = 0; i < 160; i++) {
+      const { activity } = await w.queue();
+      if (activity && predicate(activity)) return activity;
+      await delay(30);
+    }
+    assert.fail('The queue did not reach the expected state');
+  };
+  await waitFor(activity => activity.local === 48);
+  w.fault.hidePublicationReads = 1;
+  w.fault.hidePublicationReadsAfter = 72;
+  const stopped = await waitFor(activity => activity.phase === 'stopped');
+  assert.equal(stopped.local, 48);
+  assert.equal(stopped.canResume, true);
+  assert.deepEqual(stopped.issue, { side: 'local', code: 'destination_changed' });
+  assert.equal(w.sends[9].length, 72, 'the last batch has receipts but is not verified yet');
+  w.restart();
+  const { job } = stopped;
+  // Older readers stopped at this same boundary without recording the cause.
+  const events = (await readFile(w.journal, 'utf8')).trimEnd().split('\n');
+  const { issue, ...olderStop } = JSON.parse(events.at(-1));
+  assert.equal(olderStop.type, 'blocked');
+  events[events.length - 1] = JSON.stringify(olderStop);
+  await writeFile(w.journal, events.join('\n') + '\n');
+  assert.equal((await w.queue()).activity.issue, undefined);
+  assert.equal((await w.call('resume', { job: '0'.repeat(64), confirm: true })).state, 'rebuild_resume_conflict');
+  assert.equal((await w.call('resume', { job, confirm: false })).state, 'invalid_request');
+  const first = w.store[8][0];
+  const originalCaption = first.message;
+  first.message += ' changed';
+  assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
+    issue: { side: 'source', code: 'selection_changed' } });
+  first.message = originalCaption;
+  const removed = w.store[9].pop();
+  assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
+    issue: { side: 'local', code: 'destination_changed' } });
+  assert.equal(w.sends[9].length, 72);
+  w.store[9].push(removed);
+  assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_requested');
+  assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_conflict');
+  await waitFor(activity => activity.local === 75);
+  await waitFor(activity => activity.backup >= 24);
+  w.restart();
+  await w.enableQueue();
+  const done = await waitFor(activity => activity.phase === 'done');
+  assert.deepEqual([done.local, done.backup], [75, 75]);
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
 });
 
