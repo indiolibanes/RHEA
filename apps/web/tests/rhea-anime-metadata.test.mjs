@@ -11,6 +11,21 @@ function call(body, fetcher, { origin = url, authorized = true, site, env } = {}
     data: authorized ? { cloudflareAccess: { JWT: { payload: { sub: 'operator' } } } } : {} }, fetcher);
 }
 
+test('requests and filters MAL work relations on detail lookup', async () => {
+  const response = await call({ malId: 75 }, endpoint => {
+    assert.match(new URL(endpoint).searchParams.get('fields'), /(?:^|,)related_anime(?:,|$)/u);
+    return Response.json({ id: 75, title: 'Fixture', related_anime: [
+      { node: { id: 76 }, relation_type: 'sequel' },
+      { node: { id: 77 }, relation_type: 'side_story' },
+      { node: { id: 78 }, relation_type: 'untrusted' },
+      { node: {}, relation_type: 'prequel' },
+    ] });
+  }, { env: { RHEA_MAL_CLIENT_ID: 'c'.repeat(32) } });
+  assert.deepEqual((await response.json()).candidates[0].relations, [
+    { id: 76, type: 'sequel' }, { id: 77, type: 'side_story' },
+  ]);
+});
+
 test('queries an exact AniList anime by numeric ID against the fixed official API', async () => {
   const result = await call({ aniListId: 98202 }, (target, init) => {
     assert.equal(target, 'https://graphql.anilist.co');
