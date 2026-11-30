@@ -78,8 +78,12 @@ function addedPlainLink(entity, text, original, entities) {
   const conflicts = other => !linkStyles.has(other.className) &&
     other.offset < end && other.offset + other.length > offset;
 
-  if (className === 'MessageEntityPhone') {
-    return text === approvedText && wholePhoneAt(text, offset, end) &&
+  if (className === 'MessageEntityPhone' || className === 'MessageEntityMention') {
+    const wholeToken = className === 'MessageEntityPhone' ? wholePhoneAt(text, offset, end) :
+      /^@[A-Za-z][A-Za-z0-9_]{4,31}$/u.test(text.slice(offset, end)) &&
+      (offset === 0 || /[\s([{]/u.test(text[offset - 1])) &&
+      (end === text.length || /[\s)\]}]/u.test(text[end]));
+    return text === approvedText && wholeToken &&
       !(original.message?.entities ?? []).some(conflicts) && !entities.some(other => other !== entity && conflicts(other));
   }
   if (className !== 'MessageEntityHashtag') return false;

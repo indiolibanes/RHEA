@@ -517,6 +517,8 @@ test('resumes an existing album copy with Telegram hashtag entities in the corre
   const media = first.media;
   first.media = { ...media, document: { ...media.document, id: 444n } };
   assert.deepEqual(await resume(), conflictOf({ fields: ['attachment'] }));
+  w.restart();
+  assert.deepEqual((await w.queue()).activity.issue, conflictOf({ fields: ['attachment'] }).issue);
   first.media = media;
   changedBold = false;
   assert.equal((await resume()).state, 'rebuild_resume_requested');
