@@ -251,23 +251,50 @@ async function openJournalAppend(journal, log) {
   }
 }
 
-function verifyDestination(source, destination, mappings) {
-  if (!destination || destination.length !== mappings.length || !mirrorUnits(destination)) return false;
+function destinationDifference(source, destination, mappings) {
+  if (!destination) return { detail: 'unreadable_history' };
+  if (destination.length !== mappings.length || destination.some((post, i) => post.id !== mappings[i].destinationId)) {
+    const recorded = new Set(mappings.map(copy => copy.destinationId));
+    const present = new Set(destination.map(post => post.id));
+    const unexpected = destination.filter(post => !recorded.has(post.id));
+    const missing = mappings.filter(copy => !present.has(copy.destinationId));
+    const postId = unexpected[0]?.id ?? missing[0]?.destinationId;
+    return { detail: 'different_ids', ...(postId && { postId }),
+      ...(unexpected.length && { unexpectedCount: unexpected.length }), ...(missing.length && { missingCount: missing.length }) };
+  }
+  if (!mirrorUnits(destination)) return { detail: 'different_layout' };
   const parents = new Map(mappings.map(copy => [copy.sourceId, copy.destinationId]));
   const groups = new Map();
+  const usedAlbums = new Set();
   for (let i = 0; i < mappings.length; i++) {
     const original = source[i];
     const copy = destination[i];
-    if (!original || original.id !== mappings[i].sourceId || copy.id !== mappings[i].destinationId ||
+    if (!original || original.id !== mappings[i].sourceId ||
         copy.parent !== (original.parent === null ? null : parents.get(original.parent)) ||
         digest(original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents) !== digest(original.contents) ||
-        (original.album === null) !== (copy.album === null)) return false;
+        (original.album === null) !== (copy.album === null)) return { detail: 'different_post', postId: copy.id };
     if (original.album !== null) {
-      if (!groups.has(original.album)) groups.set(original.album, copy.album);
-      if (groups.get(original.album) !== copy.album) return false;
+      if (!groups.has(original.album)) {
+        if (usedAlbums.has(copy.album)) return { detail: 'different_layout', postId: copy.id };
+        groups.set(original.album, copy.album);
+        usedAlbums.add(copy.album);
+      }
+      if (groups.get(original.album) !== copy.album) return { detail: 'different_layout', postId: copy.id };
     }
   }
-  return new Set(groups.values()).size === groups.size;
+}
+
+function verifyDestination(source, destination, mappings) {
+  return !destinationDifference(source, destination, mappings);
+}
+
+function checkDestination(source, destination, mappings, side) {
+  const difference = destinationDifference(source, destination, mappings);
+  if (difference) {
+    const error = new MirrorPreflightError(side, 'destination_changed');
+    Object.assign(error.issue, difference);
+    throw error;
+  }
 }
 
 function receivedAfterIntent(posts, history, mappings, unit) {
@@ -451,9 +478,10 @@ export function mirrorControl(config, now = Date.now) {
       const hasPending = unit && side === (onLocal ? 'local' : 'destination');
       const mappings = hasPending && log.receipt ?
         [...copies, ...log.receipt.ids.map((id, i) => ({ sourceId: unit[i].id, destinationId: id }))] : copies;
-      if (!verifyDestination(posts, history, mappings) &&
+      const difference = destinationDifference(posts, history, mappings);
+      if (difference &&
           !(hasPending && awaitingReceipt(log) && receivedAfterIntent(posts, history, mappings, unit))) {
-        return { state: 'mirror_changed', issue: { side, code: 'destination_changed' } };
+        return { state: 'mirror_changed', issue: { side, code: 'destination_changed', ...difference } };
       }
     }
     if (log.blocked) {
@@ -473,12 +501,8 @@ export function mirrorControl(config, now = Date.now) {
       const writingLocal = local && log.step <= units.length && log.step < lastStep;
       const checkLocal = checked !== 'local' && local && (both || writingLocal);
       const checkBackup = checked !== 'destination' && (!local || both || !writingLocal);
-      if (checkBackup && !verifyDestination(posts, await transport.readDestination(), log.copies)) {
-        throw new MirrorPreflightError('destination', 'destination_changed');
-      }
-      if (checkLocal && !verifyDestination(posts, await transport.local.read(), log.localCopies)) {
-        throw new MirrorPreflightError('local', 'destination_changed');
-      }
+      if (checkBackup) checkDestination(posts, await transport.readDestination(), log.copies, 'destination');
+      if (checkLocal) checkDestination(posts, await transport.local.read(), log.localCopies, 'local');
     };
     const file = await openJournalAppend(journal, log);
     try {

@@ -417,7 +417,8 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
   const stopped = await waitFor(activity => activity.phase === 'stopped');
   assert.equal(stopped.local, 48);
   assert.equal(stopped.canResume, true);
-  assert.deepEqual(stopped.issue, { side: 'local', code: 'destination_changed' });
+  assert.deepEqual(stopped.issue, { side: 'local', code: 'destination_changed', detail: 'different_ids',
+    missingCount: 72, postId: w.store[9][0].id });
   assert.equal(w.sends[9].length, 72, 'the last batch has receipts but is not verified yet');
   w.restart();
   const { job } = stopped;
@@ -438,9 +439,20 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
   first.message = originalCaption;
   const removed = w.store[9].pop();
   assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
-    issue: { side: 'local', code: 'destination_changed' } });
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_ids', missingCount: 1, postId: removed.id } });
   assert.equal(w.sends[9].length, 72);
   w.store[9].push(removed);
+  const imported = { ...removed, id: 900 };
+  w.store[9].push(imported);
+  assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_ids', unexpectedCount: 1, postId: imported.id } });
+  assert.equal(w.sends[9].length, 72);
+  w.store[9].pop();
+  const savedCaption = removed.message;
+  removed.message += ' edited';
+  assert.deepEqual(await w.call('resume', { job, confirm: true }), { state: 'rebuild_resume_conflict',
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: removed.id } });
+  removed.message = savedCaption;
   assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_requested');
   assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_conflict');
   await waitFor(activity => activity.local === 75);

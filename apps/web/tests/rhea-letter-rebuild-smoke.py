@@ -567,12 +567,13 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
 def scenario_resume_queue(playwright):
     fresh_state(live_activity={'phase': 'stopped', 'letter': 'T', 'total': 413, 'local': 55, 'backup': 0,
                                'job': 'a' * 64, 'canResume': True,
-                               'issue': {'side': 'local', 'code': 'destination_changed'}})
+                               'issue': {'side': 'local', 'code': 'destination_changed', 'detail': 'different_ids',
+                                         'unexpectedCount': 2, 'postId': 777}})
     browser, page, errors = launch(playwright)
     page.goto(base)
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     panel = page.locator('#enrich-activity')
-    expect(panel.locator('#enrich-activity-status')).to_contain_text('O histórico no [NEW] diverge')
+    expect(panel.locator('#enrich-activity-status')).to_contain_text('2 publicações fora do registro desta cópia no [NEW] (publicação #777)')
     expect(panel.locator('#enrich-activity-local-text')).to_have_text('Letter T [NEW] · 55 de 413 verificadas')
     panel.get_by_role('button', name='Verificar e retomar').click()
     expect(panel.locator('#enrich-activity-feedback')).to_have_text('Histórico conferido. A fila foi retomada.')
