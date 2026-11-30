@@ -92,7 +92,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         const parent = query.replyTo.replyToMsgId === topic ? null : query.replyTo.replyToMsgId;
         const id = 300 + store[topic].length + (backup ? 5000 : 0);
         store[topic].push({ ...original, id, message: item.message, out: true, peerId: { channelId: BigInt(query.peer.channelId) }, replyTo: { replyToMsgId: parent ?? topic },
-          groupedId: targetAlbum, entities: item.entities });
+          groupedId: targetAlbum, entities: fault.entitiesFor ? fault.entitiesFor(item, topic) : item.entities });
         sends[topic].push(original.id);
         updates.push({ className: 'UpdateMessageID', randomId: item.randomId, id });
       }
@@ -462,6 +462,64 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
   const done = await waitFor(activity => activity.phase === 'done');
   assert.deepEqual([done.local, done.backup], [75, 75]);
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('resumes an existing album copy with Telegram hashtag entities in the corrected release names', async t => {
+  const w = await world(t, { current: 2, selected: 0, requests: 0 });
+  const order = w.store[8].map(post => post.id);
+  for (const post of w.store[8]) post.groupedId = 55n;
+  w.store[8][0].entities = [new Api.MessageEntityBold({ offset: 0, length: 7 })];
+  const names = order.map((id, index) => ({ id, kind: 'name', text: '[#AnimeNSK]_Fixture_-_0' + (index + 1) }));
+  const plan = { ...w.plan, order, publications: names };
+  const hashtag = new Api.MessageEntityHashtag({ offset: 1, length: '#AnimeNSK'.length });
+  let changedBold = true;
+  w.fault.entitiesFor = (item, topic) => {
+    const received = [hashtag, ...item.entities];
+    if (changedBold && topic === 9 && item.entities.length) {
+      received[1] = new Api.MessageEntityBold({ offset: item.entities[0].offset, length: 3 });
+    }
+    return received;
+  };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  const waitFor = async phase => {
+    for (let i = 0; i < 80; i++) {
+      const { activity } = await w.queue();
+      if (activity?.phase === phase) return activity;
+      await delay(50);
+    }
+    assert.fail('The queue did not reach ' + phase);
+  };
+  const stopped = await waitFor('stopped');
+  const [first] = w.store[9];
+  const conflict = { state: 'rebuild_resume_conflict',
+    issue: { side: 'local', code: 'destination_changed', detail: 'different_post', postId: first.id } };
+  assert.deepEqual(stopped.issue, conflict.issue);
+  assert.deepEqual([stopped.local, stopped.backup], [0, 0]);
+  assert.deepEqual(w.sends, { 9: order, 18: [] });
+  w.restart();
+  const resume = () => w.call('resume', { job: stopped.job, confirm: true });
+  assert.deepEqual(await resume(), conflict);
+  first.entities[1] = new Api.MessageEntityBold({ offset: names[0].text.length + 1, length: 7 });
+  first.entities[0] = new Api.MessageEntityHashtag({ offset: 1, length: 6 });
+  assert.deepEqual(await resume(), conflict, 'a range that covers only part of the hashtag is rejected');
+  first.entities[0] = hashtag;
+  const caption = first.message;
+  first.message += ' edited';
+  assert.deepEqual(await resume(), conflict);
+  first.message = caption;
+  const media = first.media;
+  first.media = { ...media, document: { ...media.document, id: 444n } };
+  assert.deepEqual(await resume(), conflict);
+  first.media = media;
+  changedBold = false;
+  assert.equal((await resume()).state, 'rebuild_resume_requested');
+  const done = await waitFor('done');
+  assert.deepEqual([done.local, done.backup], [2, 2]);
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  assert.equal(w.store[8][0].message, 'Caption 1000');
 });
 
 test('the cloud queue resumes a torn checkpoint and replays the unsent unit with the original IDs', async t => {

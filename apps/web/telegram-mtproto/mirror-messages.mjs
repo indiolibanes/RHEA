@@ -47,6 +47,18 @@ function entitySignature(text, entities, reject) {
   return signature;
 }
 
+export function destinationContents(original, copy) {
+  const contents = original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents;
+  if (!original.releaseNameLength || contents.text !== original.contents.text ||
+      contents.entities.length <= original.contents.entities.length) return contents;
+  // Telegram can auto-link hashtags in a new release name. Keep the approved source fingerprint
+  // stable and allow only the corresponding literal ranges when reading a copy back.
+  const name = contents.text.slice(0, original.releaseNameLength);
+  const autoHashtags = new Set([...name.matchAll(/#[\p{L}\p{M}\p{N}_]+/gu)].map(match =>
+    Buffer.from(new Api.MessageEntityHashtag({ offset: match.index, length: match[0].length }).getBytes()).toString('hex')));
+  return { ...contents, entities: contents.entities.filter(signature => !autoHashtags.delete(signature)) };
+}
+
 function describeDocument(media, reject, byteLimit) {
   const { document } = media;
   if (media.voice || media.round || document?.className !== 'Document') return reject('media_type');
@@ -256,7 +268,7 @@ function enrichTimeline(timeline, { order, excludeIds, publications }) {
       const offset = text.length - post.contents.text.length;
       const entities = (post.message.entities ?? []).map(entity =>
         Object.assign(Object.create(Object.getPrototypeOf(entity)), entity, { offset: entity.offset + offset }));
-      result.push(withCaption(post, text, entities));
+      result.push(withCaption({ ...post, releaseNameLength: name.text.length }, text, entities));
     } else result.push(post);
     return result;
   });

@@ -5,7 +5,7 @@ import { FloodWaitError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
 import { organizationInput, rebuildJournalLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
-import { MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
+import { destinationContents, MirrorPreflightError, mirrorUnits } from './mirror-messages.mjs';
 
 const approvalTtl = 5 * 60_000;
 const rebuildBatchSize = 8;
@@ -271,7 +271,7 @@ function destinationDifference(source, destination, mappings) {
     const copy = destination[i];
     if (!original || original.id !== mappings[i].sourceId ||
         copy.parent !== (original.parent === null ? null : parents.get(original.parent)) ||
-        digest(original.coverUrl ? { ...copy.contents, mediaId: undefined } : copy.contents) !== digest(original.contents) ||
+        digest(destinationContents(original, copy)) !== digest(original.contents) ||
         (original.album === null) !== (copy.album === null)) return { detail: 'different_post', postId: copy.id };
     if (original.album !== null) {
       if (!groups.has(original.album)) {
