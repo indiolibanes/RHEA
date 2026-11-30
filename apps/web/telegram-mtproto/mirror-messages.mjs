@@ -307,8 +307,9 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
   };
   const visiting = new Set();
   const done = new Set();
+  const scheduledBy = new Map();
   const timeline = [];
-  function append(unit) {
+  function append(unit, requestedId, replyId) {
     if (done.has(unit)) return;
     visiting.add(unit);
     for (const post of unit) {
@@ -316,25 +317,27 @@ function rebuildTimeline(current, incoming, { order, coverIds = [], blockIds, ex
       const target = units.get(post.parent);
       if (!target) conflict(post, 'reply_target_missing', post.parent);
       if (visiting.has(target)) conflict(post, target === unit ? 'invalid_album' : 'reply_cycle', post.parent);
-      append(target);
+      append(target, post.parent, post.id);
     }
     visiting.delete(unit);
     done.add(unit);
+    scheduledBy.set(unit, { requestedId, replyId });
     timeline.push(...unit);
   }
-  for (const id of order) append(units.get(id));
+  for (const id of order) append(units.get(id), id);
   const positions = new Map(timeline.map((post, index) => [post.id, index]));
   for (const coverId of coverIds) {
     const planned = order.indexOf(coverId);
     const actual = positions.get(coverId);
-    const before = id => order.indexOf(id) < planned;
-    const moved = order.find(id => before(id) !== (positions.get(id) < actual));
-    if (moved === undefined) continue;
-    // The first post to cross was planned after the cover and pulled in front of it by a reply or an album
-    // sibling planned at or before the cover. Name both so the plan can be corrected.
-    const links = [...posts.filter(item => item.parent === moved).map(item => [item.id, 'reply']),
-      ...units.get(moved).filter(item => item.id !== moved).map(item => [item.id, 'album'])];
-    const [relatedPostId, detail] = links.find(([id]) => order.indexOf(id) <= planned) ?? [];
+    const pulledForward = order.find((id, index) => index > planned && positions.get(id) < actual);
+    const coverPulledForward = order.some((id, index) => index < planned && positions.get(id) > actual);
+    if (pulledForward === undefined && !coverPulledForward) continue;
+
+    // Report the dependency the traversal actually followed, even if that reply was itself pulled forward.
+    const moved = pulledForward ?? coverId;
+    const { requestedId, replyId } = scheduledBy.get(units.get(moved));
+    const detail = requestedId !== moved ? 'album' : replyId !== undefined ? 'reply' : undefined;
+    const relatedPostId = detail === 'album' ? requestedId : replyId;
     throw new MirrorPreflightError('source', 'cover_order', coverId, detail,
       detail && { relatedPostId, movedPostId: moved, sourceTopicId: intakeIds.has(moved) ? sourceTopicId : currentTopicId });
   }

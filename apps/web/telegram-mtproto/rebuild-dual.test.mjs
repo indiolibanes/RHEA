@@ -308,11 +308,37 @@ test('names the post and the reply that pull an earlier message in front of a la
   assert.deepEqual(w.sends, { 9: [], 18: [] });
 });
 
+test('names the direct reply when a chain pulls its parent across a cover', async t => {
+  const w = await world(t, { current: 4, selected: 1, requests: 1 });
+  w.store[8][2].replyTo = { replyToTopId: 8, replyToMsgId: 1000 };
+  w.store[8][3].replyTo = { replyToTopId: 8, replyToMsgId: 1002 };
+  const result = await w.call('preview', { ...w.plan, ids: [], order: [1003, 1001, 1000, 1002], coverIds: [1001] });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001, detail: 'reply',
+    relatedPostId: 1002, movedPostId: 1000, sourceTopicId: 8 });
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
+test('identifies the cover itself when a reply pulls the cover ahead of its planned position', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 1 });
+  w.store[8][2].replyTo = { replyToTopId: 8, replyToMsgId: 1000 };
+  const result = await w.call('preview', { ...w.plan, ids: [], order: [1002, 1001, 1000], coverIds: [1000] });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1000, detail: 'reply',
+    relatedPostId: 1002, movedPostId: 1000, sourceTopicId: 8 });
+});
+
+test('names the member that pulls an album across a cover', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 1 });
+  w.store[8][0].groupedId = w.store[8][2].groupedId = 77n;
+  const result = await w.call('preview', { ...w.plan, ids: [], order: [1000, 1001, 1002], coverIds: [1001] });
+  assert.deepEqual(result.issue, { side: 'source', code: 'cover_order', postId: 1001, detail: 'album',
+    relatedPostId: 1000, movedPostId: 1002, sourceTopicId: 8 });
+});
+
 test('does not report a cover conflict when each reply already follows its parent', async t => {
   const w = await world(t, { current: 3, selected: 1, requests: 1 });
   Object.assign(w.store[8][2], { replyTo: { replyToTopId: 8, replyToMsgId: 1000 } });
   const result = await w.call('preview', { ...w.plan, ids: [], order: [1000, 1001, 1002], coverIds: [1001] });
-  assert.notEqual(result.issue?.code, 'cover_order', JSON.stringify(result.issue));
+  assert.equal(result.state, 'mirror_preview', JSON.stringify(result.issue));
 });
 
 test('keeps work blocks distinct, preserves the fansub spoiler, and leaves foreign posts in the origin', async t => {

@@ -7,11 +7,12 @@ const previewRetryLimit = 2;
 // Name the post that crosses the cover and what ties it to the other side, when the reader could tell.
 function coverOrderReason({ postId, detail, movedPostId, relatedPostId } = {}) {
   const cover = postId ? ' da capa #' + postId : ' da capa';
+  const moved = movedPostId === postId ? 'a própria capa' : 'a publicação #' + movedPostId;
   const link = {
-    reply: 'a publicação #' + relatedPostId + ' responde à #' + movedPostId + ', mas o plano coloca a #' + movedPostId + ' depois da capa.',
-    album: 'a publicação #' + movedPostId + ' é do mesmo álbum da #' + relatedPostId + ', mas o plano as separa pela capa.',
+    reply: 'a resposta #' + relatedPostId + ' exige antecipar ' + moved + '.',
+    album: 'manter o álbum da publicação #' + relatedPostId + ' junto exige antecipar ' + moved + '.',
   }[detail];
-  return link ? 'o bloco' + cover + ' não pode manter a ordem aprovada: ' + link + ' A cópia não começou.' :
+  return link ? 'o plano não consegue preservar a ordem do bloco' + cover + ' porque ' + link + ' A cópia não começou.' :
     'um álbum ou uma resposta impede a ordem do bloco' + cover + '. A cópia não começou.';
 }
 
@@ -422,8 +423,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (result.state === 'mirror_recovery' && details?.copies && (!hasBackup() || details.localCopies)) {
       renderProgress(details, 'recovery');
     }
-    const issuePlace = result.issue?.code === 'album_or_reply' && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
-    status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + (result.issue.postId ? ' Post #' + result.issue.postId + '.' : '') :
+    const issuePlace = ['album_or_reply', 'cover_order'].includes(result.issue?.code) && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
+    const postSuffix = result.issue?.postId && result.issue.code !== 'cover_order' ? ' Post #' + result.issue.postId + '.' : '';
+    status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + postSuffix :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
     if (isAutomaticRebuild() && result.state !== 'rate_limited') notify('error', { message: status.textContent });
   }
