@@ -408,7 +408,9 @@ function enrichTimeline(timeline, { order, excludeIds, publications }) {
 
 // `paged` histories were read newest-first across several verified pages and stop shortly after the oldest
 // selected file, so they cannot be compared with the topic's total count. Single-page reads keep the old rules.
-function organizedSource(result, channelId, topicId, orderedIds, reject, paged = false, coverIds = []) {
+function organizedSource(result, channelId, topicId, orderedIds, reject, {
+  paged = false, coverIds = [], completeRebuildHistory = false,
+} = {}) {
   const history = result?.messages;
   const count = result?.className === 'messages.Messages' ? history?.length : result?.count;
   if (result?.inexact || result?.offsetIdOffset > 0 || !Number.isInteger(count) || count < 0 ||
@@ -438,7 +440,14 @@ function organizedSource(result, channelId, topicId, orderedIds, reject, paged =
     posts.set(id, post);
   }
   if (posts.size !== selected.size) return reject('selection_changed');
-  const ordered = orderedIds.map(id => posts.get(id));
+  const ordered = orderedIds.map(id => {
+    const post = posts.get(id);
+    // Telegram can keep the group ID on the last surviving document of an album.
+    if (completeRebuildHistory && post.album !== null && albums.get(post.album).length === 1) {
+      return { ...post, album: null };
+    }
+    return post;
+  });
   for (const post of ordered) {
     if (post.album === null) continue;
     const omitted = albums.get(post.album).find(id => !selected.has(id));
@@ -567,12 +576,30 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
         if (ordered && (rebuild ?? organization).ids.length) {
           // Selected files can sit anywhere in a long Requests history. Read newest-first until the oldest
           // selected file plus a margin for an album that starts below it, within an explicit scan budget.
-          const floor = Math.min(...(rebuild ?? organization).ids);
-          const stop = rows => rows.filter(item => item.id < floor).length > albumMargin;
+          const selection = (rebuild ?? organization).ids;
+          const floor = Math.min(...selection);
+          const selected = new Set(selection);
+          const stop = rows => {
+            if (rows.filter(item => item.id < floor).length <= albumMargin) return false;
+            if (!rebuild) return true;
+            const selectedAlbums = new Set();
+            const counts = new Map();
+            for (const item of rows) {
+              if (item.groupedId == null) continue;
+              const album = item.groupedId.toString();
+              counts.set(album, (counts.get(album) ?? 0) + 1);
+              if (selected.has(item.id)) selectedAlbums.add(album);
+            }
+            // A lone member may have another file earlier in the history. Keep reading until confirmed.
+            return [...selectedAlbums].every(album => counts.get(album) > 1);
+          };
           const { rows, count, complete } = await verifiedPages(page, topicId, { budget: rebuildIntakeScan, stop }, reject);
-          const ids = rebuild?.order ? [...rebuild.ids].sort((a, b) => a - b) : (rebuild ?? organization).ids;
+          const ids = rebuild?.order ? [...selection].sort((a, b) => a - b) : selection;
           const snapshot = organizedSource({ className: 'messages.ChannelMessages', count: count ?? rows.length, messages: rows },
-            scope.channelId, topicId, ids, reject, !complete || rows.length > forumPageSize, rebuild?.coverIds);
+            scope.channelId, topicId, ids, reject, {
+              paged: !complete || rows.length > forumPageSize, coverIds: rebuild?.coverIds,
+              completeRebuildHistory: Boolean(rebuild && complete),
+            });
           sourceRevision = snapshot.revision;
           return snapshot.posts;
         }

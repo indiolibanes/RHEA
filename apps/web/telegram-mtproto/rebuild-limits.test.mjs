@@ -117,6 +117,15 @@ test('an album that starts below the oldest selected file is detected across a p
   });
 });
 
+test('searches the full Requests history before treating a grouped document as a standalone file', async t => {
+  const { preview, old, picked } = await caseK(t, { current: 1, selected: 1, requests: 180, pickedAt: [2150],
+    mutate: ({ intake }) => { intake[0].groupedId = intake[150].groupedId = 91n; } });
+  const result = await preview({ order: [old[0].id, ...picked] });
+  assert.deepEqual(result.issue, {
+    side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2150, relatedPostId: 2000, sourceTopicId: 1,
+  });
+});
+
 test('page offsets that disagree with what was read are refused as unverified history', async t => {
   const { preview } = await caseK(t, { current: 10, selected: 1, requests: 150, pickedAt: [2000], intakeGap: 5 });
   const result = await preview();

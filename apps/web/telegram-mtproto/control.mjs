@@ -4,7 +4,7 @@ import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/
 import { stagingControl } from './staging.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
-import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
+import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
 import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
   rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
@@ -355,6 +355,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
           rebuild ? { deadline: rebuildDeadline } : undefined);
       if (rebuild && action === 'mirrorpreview') {
+        const issue = mirrorIssue(result.issue);
+        if (['album_or_reply', 'cover_order'].includes(issue?.code)) {
+          console.info('[rhea-telegram] rebuild selection blocked', issue);
+        }
         recoveryJob = undefined;
         if (result.issue?.code === 'destination_not_empty') {
           const journal = await rebuildRecord(config);
