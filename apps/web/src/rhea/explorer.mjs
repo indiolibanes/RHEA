@@ -1,4 +1,4 @@
-import { driveAccount, enqueueFiles, json, openOnDrive, submitDrive } from './tools.mjs';
+import { driveAccount, enqueueFiles, json, openOnDrive, setUploadDestination, submitDrive } from './tools.mjs';
 import { apiPath, headerName } from './host.mjs';
 const folderType = 'application/vnd.google-apps.folder';
 
@@ -155,6 +155,7 @@ export function mountExplorer(openPreview) {
     more.disabled = true;
     loaded = false;
     byId('explorer-upload').disabled = true;
+    byId('explorer-default-destination').disabled = true;
     if (!append) {
       known = new Set();
       list.replaceChildren();
@@ -182,6 +183,7 @@ export function mountExplorer(openPreview) {
       loadedFolder = folderChain.at(-1)?.id ?? null;
       loaded = true;
       byId('explorer-upload').disabled = false;
+      byId('explorer-default-destination').disabled = !loadedFolder;
       breadcrumb(folderChain);
       controls.hidden = !root;
       create.disabled = !root;
@@ -314,6 +316,13 @@ export function mountExplorer(openPreview) {
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => void load(), 250); });
   byId('explorer-view').addEventListener('change', event => { list.dataset.view = event.currentTarget.value; });
   byId('explorer-upload').addEventListener('click', () => pick.click());
+  byId('explorer-default-destination').addEventListener('click', () => {
+    const current = folderChain.at(-1);
+    if (loaded && current && driveAccount() === selectedAccount) {
+      setStatus(setUploadDestination(current) ? 'Pasta definida como destino dos próximos envios.' :
+        'O navegador não salvou o destino.');
+    }
+  });
   pick.addEventListener('change', () => {
     const files = [...pick.files];
     pick.value = '';

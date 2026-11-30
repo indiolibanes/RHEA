@@ -3,7 +3,7 @@ import { driveStatusMessage } from './oauth-status.mjs';
 import { createDriveSmokeFile } from './drive-smoke.mjs';
 import { mountUploadPanel } from './upload-panel.mjs';
 import { watchOAuthTabReturn } from './oauth-tab-sync.mjs';
-import { apiPath, headerName } from './host.mjs';
+import { apiPath, headerName, host } from './host.mjs';
 
 const byId = id => document.getElementById(id);
 const driveUrl = 'https://drive.google.com';
@@ -75,6 +75,8 @@ async function fetchDriveStatus() {
 async function loadStatus() {
   try {
     const status = await fetchDriveStatus();
+    const imageCatalogLink = byId('image-catalog-link');
+    if (imageCatalogLink) imageCatalogLink.hidden = status.imageCatalog !== true;
     lastStatusAt = Date.now();
     const changed = !statusLoaded || accountId !== status.accountId || queueOwner !== status.queueOwner ||
       persistentSession !== Boolean(status.persistentSession);
@@ -84,6 +86,7 @@ async function loadStatus() {
     accountId = status.accountId;
     queueOwner = status.queueOwner;
     await uploadPanel.setContext(queueOwner, accountId);
+    renderUploadDestination();
     byId('drive-connect').hidden = !status.drive;
     byId('drive-connect').textContent = !account ? 'Conectar ao Google Drive' :
       status.persistentDrive && !status.persistentSession ? 'Manter o Drive conectado' : 'Trocar conta';
@@ -111,8 +114,11 @@ async function loadStatus() {
       accountId = null;
       queueOwner = null;
       await uploadPanel.setContext(null, null);
+      renderUploadDestination();
       byId('drive-smoke-upload').hidden = true;
       byId('drive-disconnect').hidden = true;
+      const imageCatalogLink = byId('image-catalog-link');
+      if (imageCatalogLink) imageCatalogLink.hidden = true;
       window.dispatchEvent(new Event('rhea-drive-changed'));
     }
     driveMessage(error.message);
@@ -123,7 +129,38 @@ async function loadStatus() {
 export const submitDrive = (endpoint, body, extra = {}) =>
   json(endpoint, { ...submit(body), headers: { 'Content-Type': 'application/json', [headerName('Account')]: accountId ?? '', ...extra } });
 export const driveAccount = () => accountId;
-export function enqueueFiles(files, parent = null) {
+const destinationKey = () => queueOwner && accountId ?
+  [host.storage, 'upload-destination', queueOwner, accountId].map(encodeURIComponent).join(':') : null;
+
+function uploadDestination() {
+  const key = destinationKey();
+  try {
+    const value = key && JSON.parse(localStorage.getItem(key));
+    if (value && typeof value.id === 'string' && /^[A-Za-z0-9_-]{5,200}$/.test(value.id) &&
+        typeof value.name === 'string') return value;
+  } catch { /* The workspace root is the default without a browser preference. */ }
+  return null;
+}
+
+function renderUploadDestination() {
+  const destination = uploadDestination();
+  byId('upload-destination').textContent = destination ? 'Destino dos próximos envios · ' + destination.name :
+    'Destino dos próximos envios · Pasta de trabalho da RHEA';
+  byId('upload-destination-reset').hidden = !destination;
+}
+
+export function setUploadDestination(folder) {
+  const key = destinationKey();
+  if (!key) return false;
+  try {
+    if (folder) localStorage.setItem(key, JSON.stringify({ id: folder.id, name: folder.name }));
+    else localStorage.removeItem(key);
+  } catch { return false; }
+  renderUploadDestination();
+  return true;
+}
+
+export function enqueueFiles(files, parent = uploadDestination()?.id ?? null) {
   return uploadPanel.add(files, parent);
 }
 const uploadApi = {
@@ -198,6 +235,7 @@ export async function showMediaPreview(container, file) {
 }
 
 export function setUpTools() {
+  byId('upload-destination-reset').addEventListener('click', () => setUploadDestination(null));
   uploadPanel = mountUploadPanel({ api: uploadApi, openOnDrive,
     complete: () => {
       clearTimeout(refreshAfterUpload);

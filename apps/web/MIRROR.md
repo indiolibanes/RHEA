@@ -16,6 +16,11 @@ a portfolio subdomain later — serve an exact copy.
   builds (the Private also builds share.horologiarius.com) turns the RHEA pages off there.
 - Server modules (`access-gate.mjs`, `deployment.mjs`, `drive-files.mjs`, `mcp/`): each host
   keeps its own authentication, bindings and Drive root.
+- The Drive catalog uses `@mediapipe/tasks-vision@0.10.32` and `onnxruntime-web@1.23.2` at build time. Install them in the
+  host before updating the interface. To enable the catalog, the host provides the `image-catalog-*` routes under its
+  API prefix and returns `imageCatalog: true` from `status` for the configured owner only. The backend modules
+  `image-catalog-drive.mjs` and `character-reference.mjs` are host-owned. See
+  [the catalog setup](../../docs/drive-explorer.md#catálogo-do-drive).
 
 ## Mirroring
 

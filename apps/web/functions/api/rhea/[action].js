@@ -4,6 +4,8 @@ import { driveLinks } from '../../../src/rhea/mcp/drive-link.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
+import { imageCatalogAccess, imageCatalogDrive } from '../../../src/rhea/image-catalog-drive.mjs';
+import { canSearchByTraits, findCharacterReferences, loadCharacterReference } from '../../../src/rhea/character-reference.mjs';
 import { previewType } from '../../../src/rhea/preview-types.mjs';
 import { readTelegramReference } from '../../../src/rhea/telegram-reference.mjs';
 import { driveStatusMessage } from '../../../src/rhea/oauth-status.mjs';
@@ -350,6 +352,8 @@ async function download(url, service) {
 }
 
 const methods = { status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
+  'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
+  'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
   files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', 'telegram-reference': 'GET', bootstrap: 'POST', reserve: 'POST',
   start: 'POST', chunk: 'PUT', 'mcp-grants': 'GET', 'mcp-review': 'GET', 'mcp-approve': 'POST', 'mcp-unlink': 'POST', 'mcp-start': 'POST', 'mcp-revoke-all': 'POST', 'mcp-invite': 'POST', 'mcp-plans': 'GET', 'mcp-plan-review': 'POST', 'mcp-plan-execute': 'POST', folder: 'POST', rename: 'POST', move: 'POST', trash: 'POST' };
 
@@ -360,6 +364,29 @@ export async function onRequest({ request, env, data, params }) {
   if (!Object.hasOwn(methods, action) || request.method !== methods[action]) return json({ error: 'Operação indisponível.' }, 405);
   const url = new URL(request.url);
   try {
+    const collections = imageCatalogAccess(env, sub);
+    if (action.startsWith('image-catalog-')) {
+      if (!collections) throw new RheaError(404, 'O catálogo está indisponível para esta sessão.');
+      if (action === 'image-catalog-characters') return json(await findCharacterReferences(url.searchParams.get('q'), {
+        env, mode: url.searchParams.get('mode') ?? 'name',
+      }));
+      if (action === 'image-catalog-reference') return await loadCharacterReference(
+        url.searchParams.get('provider'), url.searchParams.get('id'), { env, community: url.searchParams.get('community') });
+      const key = url.searchParams.get('collection');
+      const collection = key === null ? collections[0] : collections.find(item => item.key === key);
+      if (!collection) throw new RheaError(404, 'Coleção indisponível.');
+      const catalog = imageCatalogDrive(env, collection, collections);
+      if (action === 'image-catalog-image') return await catalog.preview(
+        url.searchParams.get('id'), url.searchParams.get('quality') === 'analysis');
+      if (action === 'image-catalog-document') return json(await catalog.document(url.searchParams.get('id')));
+      if (action === 'image-catalog-rename') {
+        if (key === null) throw new RheaError(400, 'Selecione a coleção antes de renomear.');
+        return json({ file: await catalog.rename(await bodyJson(request) ?? {}) });
+      }
+      return json({ ...await catalog.listing(url.searchParams.get('folder'), url.searchParams.get('page') ?? ''),
+        collection: collection.key, collections: collections.map(({ key, name, mode }) => ({ key, name, mode })),
+        traitsSearch: canSearchByTraits(env) });
+    }
     const driveIssue = driveSetupIssue(env);
     if (action === 'status') {
       const sessionCookiePresent = Boolean(readCookie(request, sessionCookie));
@@ -373,7 +400,7 @@ export async function onRequest({ request, env, data, params }) {
         await crypto.subtle.importKey('raw', encoder.encode(env.RHEA_COOKIE_KEY),
           { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), encoder.encode('rhea-queue:' + sub))));
       return json({ queueOwner, persistentDrive: Boolean(persistentDrive(env)), persistentSession: Boolean(session?.linkId), drive: !driveIssue, driveIssue, account: session?.name ?? null, accountId: session?.account ?? null,
-        sessionState, oauthStateCookiePresent });
+        sessionState, oauthStateCookiePresent, imageCatalog: Boolean(collections) });
     }
     if (action.startsWith('mcp-')) {
       const mcp = privateMcp(env, url.origin);
