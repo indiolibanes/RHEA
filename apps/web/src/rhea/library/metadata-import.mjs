@@ -184,7 +184,22 @@ export async function importMetadata(groups, { lookup, sleep, cached, remember, 
       candidates = result.candidates;
       queries.set(query, candidates);
     }
-    const choice = chooseCandidate(group, candidates);
+    let choice = chooseCandidate(group, candidates);
+    // MAL truncates long searches, so a franchise name can hide a specific subtitled entry.
+    // Search the distinctive subtitle as well, but still match against the full original title.
+    const subtitle = query.length > 64 ? query.split(/[:꞉]\s*/u).slice(1).join(' ').replace(/\s*\([^)]*\)\s*$/u, '').trim() : '';
+    if (!choice && subtitle.length >= 4 && subtitle.length <= 120) {
+      await sleep(spacingMs);
+      if (signal?.aborted) break;
+      requests++;
+      const alternate = await lookup(subtitle);
+      if (signal?.aborted) break;
+      if (fatalLookup.has(alternate.state)) { fatal = alternate; break; }
+      if (alternate.state === 'candidates') {
+        candidates = [...new Map([...candidates, ...alternate.candidates].map(item => [item.id, item])).values()];
+        choice = chooseCandidate(group, candidates);
+      }
+    }
     if (choice) {
       imported.set(group.key, choice);
       remember?.(query, choice);
