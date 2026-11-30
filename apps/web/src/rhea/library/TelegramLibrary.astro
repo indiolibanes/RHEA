@@ -24,15 +24,29 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
     <section class="library-earth" id="enrich-activity-counts" aria-label="Progresso da reconstrução" hidden>
       <figure class="library-earth-figure" id="enrich-activity-earth">
         <div class="library-earth-sky" aria-hidden="true">
-          <canvas width="416" height="320"></canvas>
+          <canvas width="416" height="320" aria-hidden="true"></canvas>
         </div>
-        <figcaption class="library-earth-caption">
-          <span>
-            <strong>Sol–Terra</strong>
-            <small data-solar-scale>Astros ampliados</small>
-            <small>Fundo inspirado na RCFM</small>
-          </span>
-          <button type="button" aria-pressed="false" title="Alternar entre astros ampliados e escala real">Escala real</button>
+        <figcaption>
+          <div class="library-earth-caption">
+            <span>
+              <strong>Sol–Terra</strong>
+              <small data-solar-scale>Astros e excentricidade ampliados</small>
+              <small>Fundo inspirado na RCFM</small>
+            </span>
+            <button type="button" data-solar-toggle aria-pressed="false">Escala real</button>
+          </div>
+          <div class="library-earth-controls" data-solar-controls hidden>
+            <div role="group" aria-label="Enquadramento">
+              <button type="button" data-solar-view="system" aria-pressed="true">Sistema</button>
+              <button type="button" data-solar-view="sun" aria-pressed="false">Sol</button>
+              <button type="button" data-solar-view="earth" aria-pressed="false">Terra</button>
+            </div>
+            <div role="group" aria-label="Zoom">
+              <button type="button" data-solar-zoom="out" aria-label="Afastar">−</button>
+              <button type="button" data-solar-zoom="in" aria-label="Aproximar">+</button>
+            </div>
+            <small id="enrich-activity-earth-help">Arraste ou use as setas para girar · role ou pince para aproximar</small>
+          </div>
         </figcaption>
       </figure>
       <div class="library-earth-reading">

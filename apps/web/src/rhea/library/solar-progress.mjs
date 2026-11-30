@@ -3,7 +3,7 @@ export const tilt = 23.44 * Math.PI / 180;
 const globeSize = 96;
 
 // Scene coordinates are fractions of the viewport width.
-export const proportions = Object.freeze({ sun: .114, earth: .027, orbit: .405, eccentricity: .0167, view: .62 });
+export const proportions = Object.freeze({ sun: .114, earth: .027, orbit: .405, eccentricity: .18, view: .62 });
 const astronomicalUnitKm = 149_597_870.7;
 const sunRadiusKm = 695_700;
 const earthRadiusKm = 6371;
@@ -11,21 +11,22 @@ export const trueRadii = Object.freeze({
   sun: proportions.orbit * sunRadiusKm / astronomicalUnitKm,
   earth: proportions.orbit * earthRadiusKm / astronomicalUnitKm,
 });
-export const sunX = proportions.orbit * proportions.eccentricity;
+export const realEccentricity = .0167;
+export const solarFocus = trueScale => proportions.orbit * (trueScale ? realEccentricity : proportions.eccentricity);
 export const aspect = 416 / 320;
 export const orbitSegments = 240;
 export const earthMap = '/rhea-ui/earth/blue-marble.webp';
-// Seconds of one orbit and of one turn on its axis (about ten days per year; the real ratio is 366).
-export const year = 24;
-export const day = 2.5;
+// Presentation speeds; axial rotation is independent of the reconstruction.
+export const spinSeconds = { earth: 7, sun: 13 };
+const orbitTransitionMs = 900;
+const fallbackSunspots = [[-.2, -.27, .05], [-.31, -.24, .025], [2.5, .32, .045], [4.6, -.14, .038]];
 
 // Earth relative to the Sun in the orbital plane, in units of the semi-major axis: x to the right, y positive
 // toward the viewer (negative on the far side). Kepler's equation gives the faster pass near the Sun, and the
 // orbit runs counter-clockwise seen from the north, as the Earth does.
-export function solarFrame(seconds) {
-  const { eccentricity: e } = proportions;
+export function solarFrame(fraction, e = realEccentricity) {
   // Start with a lit face, including when the panel shows a still frame for reduced motion.
-  const mean = seconds * turn / year + Math.PI / 8;
+  const mean = fraction * turn + Math.PI / 8;
   let anomaly = mean + e * Math.sin(mean);
   for (let i = 0; i < 8; i++) {
     anomaly -= (anomaly - e * Math.sin(anomaly) - mean) / (1 - e * Math.cos(anomaly));
@@ -33,7 +34,6 @@ export function solarFrame(seconds) {
   return {
     x: Math.cos(anomaly) - e,
     y: -Math.sqrt(1 - e * e) * Math.sin(anomaly),
-    rotation: (seconds / day) % 1,
   };
 }
 
@@ -41,10 +41,10 @@ export function solarFrame(seconds) {
 // the visible face as the rotation grows.
 export const surfaceLongitude = (u, rotation) => (((u - rotation) % 1) + 1) % 1;
 
-export function orbitPoint(fraction) {
-  const { orbit, view } = proportions;
-  const { x, y } = solarFrame(fraction * year);
-  return [sunX + x * orbit, -y * orbit * view, y * orbit * Math.sqrt(1 - view * view)];
+export function orbitPoint(fraction, trueScale) {
+  const { orbit, view, eccentricity } = proportions;
+  const { x, y } = solarFrame(fraction, trueScale ? realEccentricity : eccentricity);
+  return [solarFocus(trueScale) + x * orbit, -y * orbit * view, y * orbit * Math.sqrt(1 - view * view)];
 }
 
 function canvasScene(canvas, invalidate) {
@@ -53,7 +53,6 @@ function canvasScene(canvas, invalidate) {
   const { width, height } = canvas;
   const cx = width / 2;
   const cy = height / 2;
-  const sx = cx + sunX * width;
   const globe = document.createElement('canvas');
   globe.width = globe.height = globeSize;
   const surface = globe.getContext('2d');
@@ -92,25 +91,27 @@ function canvasScene(canvas, invalidate) {
     context.fill();
   }
 
-  function trace(fraction) {
+  function trace(fraction, trueScale) {
     context.beginPath();
     const length = Math.ceil(fraction * orbitSegments);
     for (let i = 0; i <= length; i++) {
-      const [x, y] = orbitPoint(Math.min(fraction, i / orbitSegments));
+      const [x, y] = orbitPoint(Math.min(fraction, i / orbitSegments), trueScale);
       context.lineTo(cx + x * width, cy - y * width);
     }
     context.stroke();
   }
 
-  return ({ fraction, rotation, trueScale }) => {
-    const [x, y, z] = orbitPoint(fraction);
+  return ({ fraction, spin, trueScale }) => {
+    const sunX = solarFocus(trueScale);
+    const sx = cx + sunX * width;
+    const [x, y, z] = orbitPoint(fraction, trueScale);
     const ex = cx + x * width;
     const ey = cy - y * width;
     context.clearRect(0, 0, width, height);
     context.strokeStyle = '#becee980';
-    trace(1);
+    trace(1, trueScale);
     context.strokeStyle = '#7dd7ff';
-    trace(fraction);
+    trace(fraction, trueScale);
 
     const radii = trueScale ? trueRadii : proportions;
     const r = radii.sun * width;
@@ -136,7 +137,18 @@ function canvasScene(canvas, invalidate) {
     photosphere.addColorStop(.7, '#ffbf69');
     photosphere.addColorStop(1, '#d26637');
     dot(sx, cy, r, photosphere);
+    const phase = ((spin % spinSeconds.sun) / spinSeconds.sun) * turn;
+    for (const [offset, latitude, size] of fallbackSunspots) {
+      const longitude = phase + offset;
+      const facing = Math.cos(longitude);
+      if (facing > .08) {
+        const alpha = .6 * Math.min(1, facing * 3);
+        dot(sx + r * Math.sin(longitude) * Math.sqrt(1 - latitude ** 2), cy + r * latitude,
+          r * size * Math.sqrt(facing), 'rgba(90, 30, 16, ' + alpha + ')');
+      }
+    }
 
+    const rotation = (spin % spinSeconds.earth) / spinSeconds.earth;
     const lx = sunX - x;
     const lightLength = Math.hypot(lx, y, z);
     for (const { offset, nx, ny, nz, u, v } of pixels) {
@@ -157,10 +169,14 @@ function canvasScene(canvas, invalidate) {
 export function watchSolarProgress(figure) {
   const fallback = figure.querySelector('canvas');
   const sky = fallback.parentElement;
-  const toggle = figure.querySelector('button');
+  const toggle = figure.querySelector('[data-solar-toggle]');
   const scale = figure.querySelector('[data-solar-scale]');
+  const tools = figure.querySelector('[data-solar-controls]');
+  const views = tools.querySelectorAll('[data-solar-view]');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const state = { fraction: 0, rotation: 0, trueScale: false };
+  const state = { fraction: 0, spin: 0, trueScale: false, view: 'system' };
+  let verified;
+  let transition;
   let inView = false;
   let running = false;
   let pending = false;
@@ -179,21 +195,45 @@ export function watchSolarProgress(figure) {
   }
 
   function tick(now) {
-    if (previous === undefined) previous = now;
+    previous ??= now;
     if (now - previous >= 32) {
-      state.rotation = (state.rotation + (now - previous) / (1000 * day)) % 1;
+      if (running) state.spin += (now - previous) / 1000;
       previous = now;
+      if (transition) {
+        transition.started ??= now;
+        const amount = Math.min(1, (now - transition.started) / orbitTransitionMs);
+        const eased = amount * amount * (3 - 2 * amount);
+        state.fraction = transition.from + (verified - transition.from) * eased;
+        if (amount === 1) transition = undefined;
+      }
       draw();
     }
-    animation = requestAnimationFrame(tick);
+    if (canAnimate()) animation = requestAnimationFrame(tick);
+  }
+
+  function canAnimate() {
+    return inView && !document.hidden && !motion.matches &&
+      (transition || (running && (!state.trueScale || state.view !== 'system')));
   }
 
   function schedule() {
     cancelAnimationFrame(animation);
     previous = undefined;
+    if (!inView || motion.matches || document.hidden) {
+      state.fraction = verified ?? 0;
+      transition = undefined;
+    }
     draw();
-    if (running && inView && !document.hidden && !motion.matches && !state.trueScale) {
-      animation = requestAnimationFrame(tick);
+    if (canAnimate()) animation = requestAnimationFrame(tick);
+  }
+
+  function showControls(enabled) {
+    tools.hidden = !enabled;
+    if (enabled) sky.removeAttribute('aria-hidden');
+    if (!enabled) {
+      sky.setAttribute('aria-hidden', 'true');
+      state.view = 'system';
+      for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.solarView === state.view));
     }
   }
 
@@ -206,11 +246,14 @@ export function watchSolarProgress(figure) {
       const { solarScene } = await import('./solar-scene.mjs');
       webgl = solarScene(canvas, context, draw);
       sky.append(canvas);
+      showControls(true);
       canvas.addEventListener('webglcontextlost', () => {
+        if (canvas === document.activeElement || tools.contains(document.activeElement)) toggle.focus();
         webgl?.dispose();
         webgl = undefined;
         canvas.remove();
         fallback.hidden = false;
+        showControls(false);
         schedule();
       }, { once: true });
       fallback.hidden = true;
@@ -220,7 +263,8 @@ export function watchSolarProgress(figure) {
       webgl = undefined;
       canvas.remove();
       fallback.hidden = false;
-      draw();
+      showControls(false);
+      schedule();
     }
   }
 
@@ -233,16 +277,36 @@ export function watchSolarProgress(figure) {
   toggle.addEventListener('click', () => {
     state.trueScale = !state.trueScale;
     toggle.setAttribute('aria-pressed', String(state.trueScale));
-    scale.textContent = state.trueScale ? 'Raios e distância à mesma escala' : 'Astros ampliados';
+    scale.textContent = state.trueScale ? 'Raios e distância à mesma escala' : 'Astros e excentricidade ampliados';
     schedule();
+  });
+  tools.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || !webgl) return;
+    if (button.dataset.solarView) {
+      state.view = button.dataset.solarView;
+      for (const view of views) view.setAttribute('aria-pressed', String(view === button));
+      webgl.resetView();
+      schedule();
+    } else if (button.dataset.solarZoom) {
+      webgl.zoom(button.dataset.solarZoom === 'in');
+    }
   });
   motion.addEventListener('change', schedule);
   document.addEventListener('visibilitychange', schedule);
 
-  return (fraction = state.fraction, moving) => {
-    const verified = Math.max(0, Math.min(1, fraction));
-    if (verified === state.fraction && moving === running) return;
-    state.fraction = verified;
+  return (fraction = verified ?? 0, phase) => {
+    const moving = phase === 'running';
+    const next = Math.max(0, Math.min(1, fraction));
+    if (next === verified && moving === running) return;
+    const advancing = moving || (phase === 'done' && next === 1);
+    if (next > state.fraction && verified !== undefined && advancing && inView && !motion.matches) {
+      transition = { from: state.fraction };
+    } else {
+      state.fraction = next;
+      transition = undefined;
+    }
+    verified = next;
     running = moving;
     schedule();
   };

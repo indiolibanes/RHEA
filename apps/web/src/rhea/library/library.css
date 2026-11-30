@@ -85,6 +85,9 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   width: 100%;
   height: 100%;
 }
+.library .library-earth-sky canvas[tabindex] { cursor: grab; }
+.library .library-earth-sky canvas[tabindex]:active { cursor: grabbing; }
+.library .library-earth-sky canvas[tabindex]:focus-visible { outline: 2px solid #d0eaff; outline-offset: -3px; }
 .library .library-earth-sky::after {
   position: absolute;
   inset: .4rem;
@@ -109,7 +112,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-earth-caption small { display: block; }
 .library .library-earth-caption strong { font-size: .85rem; }
 .library .library-earth-caption small { color: #afc6d8; font-size: .75rem; }
-.library .library-earth-caption button {
+.library .library-earth-figure button {
   flex-shrink: 0;
   min-height: 2.25rem;
   padding: .25rem .55rem;
@@ -120,8 +123,22 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   font: 600 .75rem/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
-.library .library-earth-caption button[aria-pressed="true"] { background: #d0eaff; color: #122639; }
-.library .library-earth-caption button:focus-visible { outline: 2px solid #d0eaff; outline-offset: 2px; }
+.library .library-earth-figure button[aria-pressed="true"] { background: #d0eaff; color: #122639; }
+.library .library-earth-figure button:focus-visible { outline: 2px solid #d0eaff; outline-offset: 2px; }
+.library .library-earth-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin: .4rem .25rem .15rem;
+  padding-block-start: .45rem;
+  border-block-start: 1px solid #6685a161;
+}
+.library .library-earth-controls [role="group"] { display: flex; gap: .25rem; }
+.library .library-earth-controls button { min-height: 2.75rem; }
+.library .library-earth-controls [data-solar-zoom] { min-width: 2.75rem; font-size: 1rem; }
+.library .library-earth-controls small { flex-basis: 100%; color: #afc6d8; font-size: .75rem; }
 .library .library-earth-reading { min-width: 0; }
 .library .library-earth-reading p { color: var(--activity-muted); margin: .35rem 0 0; }
 .library .library-earth-total {
