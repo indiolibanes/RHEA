@@ -58,6 +58,12 @@ function malCandidate(entry) {
     startSeason: season && number(node.start_season?.year) ? season + ' ' + node.start_season.year : undefined,
     source: text(node.source) || undefined, rating: text(node.rating) || undefined };
   const synopsis = typeof node.synopsis === 'string' ? node.synopsis.trim().slice(0, 1600) : '';
+  const relations = Array.isArray(node.related_anime) ? node.related_anime.slice(0, 100).flatMap(item => {
+    const id = number(item?.node?.id);
+    const type = item?.relation_type;
+    return id && ['prequel', 'sequel', 'side_story', 'spin_off', 'parent_story', 'full_story', 'alternative_setting',
+      'alternative_version', 'summary', 'other', 'character', 'adaptation'].includes(type) ? [{ id, type }] : [];
+  }) : undefined;
   return { id, titles: [...new Set(titles)], url: 'https://myanimelist.net/anime/' + id, provider: 'mal',
     cover,
     format: Object.hasOwn(malFormats, node.media_type) ? malFormats[node.media_type] : undefined,
@@ -66,7 +72,8 @@ function malCandidate(entry) {
     episodes: number(node.num_episodes), duration: number(Math.round(node.average_episode_duration / 60)),
     genres: names(Array.isArray(node.genres) ? node.genres.map(item => item?.name) : []),
     studios: names(Array.isArray(node.studios) ? node.studios.map(item => item?.name) : []),
-    ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)), ...(synopsis && { synopsis }) };
+    ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)), ...(synopsis && { synopsis }),
+    ...(relations && { relations }) };
 }
 
 function json(body, status = 200) {
@@ -83,7 +90,7 @@ const malSearch = (rawTitle, limit = '6', fields = 'id,title,alternative_titles,
 };
 const malEntry = id => {
   const url = new URL('https://api.myanimelist.net/v2/anime/' + id);
-  url.search = new URLSearchParams({ nsfw: 'false', fields: new URL(malSearch('x')).searchParams.get('fields') });
+  url.search = new URLSearchParams({ nsfw: 'false', fields: new URL(malSearch('x')).searchParams.get('fields') + ',related_anime' });
   return url.href;
 };
 const malRequest = clientId => ({ headers: { 'X-MAL-Client-ID': clientId, Accept: 'application/json' } });
