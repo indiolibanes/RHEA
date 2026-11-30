@@ -25,7 +25,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
-  <title>{pageTitle('Catálogo de imagens')}</title>
+  <title>{pageTitle('Catálogo do Drive')}</title>
   <script is:inline src="/rhea-ui/settings.js"></script>
   <script>
     import '../../../rhea/image-catalog-panel.mjs';
@@ -36,12 +36,16 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
   <main class="image-catalog-page" id="conteudo" tabindex="-1">
     <a href="/rhea/arquivos" class="editorial-action image-catalog-back"><RheaFace rows={5} /> Arquivos do Drive</a>
     <header class="image-catalog-header">
-      <h1>Catálogo de imagens</h1>
-      <p class="meta">Somente leitura</p>
+      <h1>Catálogo do Drive</h1>
     </header>
     <p id="image-catalog-status" role="status">Abrindo a pasta do catálogo…</p>
     <button class="editorial-action" id="image-catalog-retry" type="button" hidden>Tentar novamente</button>
-    <section id="image-catalog-catalog" aria-label="Catálogo de ilustrações" hidden>
+    <div class="rhea-controls" id="image-catalog-collections" hidden>
+      <label for="image-catalog-collection">Coleção</label>
+      <select id="image-catalog-collection"></select>
+      <span class="meta" id="image-catalog-access"></span>
+    </div>
+    <section id="image-catalog-catalog" aria-label="Catálogo do Drive" hidden>
       <nav class="rhea-controls" id="image-catalog-breadcrumbs" aria-label="Pasta atual"></nav>
       <div class="image-catalog-controls prism-surface">
         <label>Mostrar
@@ -63,7 +67,19 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
             aria-describedby="image-catalog-search-hint" multiple>
           <button class="editorial-action" type="submit" id="image-catalog-compare" disabled>Comparar imagens</button>
           <p class="meta" id="image-catalog-search-hint">Escolha até três referências. A busca compara as imagens carregadas nesta pasta, no seu navegador.</p>
+          <p class="meta" id="image-catalog-online-reference" hidden></p>
         </form>
+        <details class="image-catalog-analysis" id="image-catalog-online">
+          <summary>Encontrar personagem online</summary>
+          <form id="image-catalog-online-search">
+            <label for="image-catalog-online-query">Nome ou nomes alternativos do personagem</label>
+            <input id="image-catalog-online-query" type="search" maxlength="160" required>
+            <button class="editorial-action" type="submit">Buscar referências</button>
+            <p class="meta">A consulta envia os nomes ao AniList e à Wikipédia. As imagens da coleção são comparadas no navegador.</p>
+          </form>
+          <p class="meta" id="image-catalog-online-status" role="status"></p>
+          <ul class="file-list" id="image-catalog-online-results" aria-label="Resultados das fontes públicas"></ul>
+        </details>
         <details class="image-catalog-analysis">
           <summary>Analisar personagens e conteúdo</summary>
           <form id="image-catalog-analysis">
@@ -86,9 +102,19 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
       <nav class="rhea-controls image-catalog-folders" id="image-catalog-folders" aria-label="Subpastas" hidden></nav>
       <p class="meta" id="image-catalog-count">0 ilustrações</p>
       <ul class="image-catalog-grid" id="image-catalog-grid" aria-label="Ilustrações"></ul>
+      <section id="image-catalog-documents" hidden aria-labelledby="image-catalog-documents-title">
+        <h2 id="image-catalog-documents-title">Outros arquivos</h2>
+        <ul class="file-list" id="image-catalog-document-list"></ul>
+      </section>
       <button class="editorial-action" id="image-catalog-more" type="button" hidden>Carregar mais desta pasta</button>
     </section>
     <noscript><p>Ative o JavaScript para usar o catálogo.</p></noscript>
   </main>
+  <dialog id="image-catalog-document-dialog" aria-labelledby="image-catalog-document-title">
+    <h2 id="image-catalog-document-title"></h2>
+    <p id="image-catalog-document-status" role="status"></p>
+    <pre class="image-catalog-document-text" id="image-catalog-document-text"></pre>
+    <form method="dialog"><button class="editorial-action">Fechar</button></form>
+  </dialog>
 </body>
 </html>

@@ -2,6 +2,7 @@ import { apiPath } from './host.mjs';
 import { json, openOnDrive, request } from './tools.mjs';
 import { comparisonLimit, duplicateGroups, isLowResolution, rankImages } from './image-catalog.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
+import { mountCharacterReferences } from './character-reference-panel.mjs';
 
 const byId = id => document.getElementById('image-catalog-' + id);
 const status = byId('status');
@@ -23,10 +24,13 @@ const analyze = byId('analyze');
 const characterInput = byId('character');
 const more = byId('more');
 const retry = byId('retry');
+const collectionSelect = byId('collection');
+const dialog = byId('document-dialog');
 const folderType = 'application/vnd.google-apps.folder';
-const previewPath = (id, analysis = false) => 'image-catalog-image?' + new URLSearchParams({
-  id, ...(analysis && { quality: 'analysis' }),
+const catalogPath = (action, params = {}) => 'image-catalog-' + action + '?' + new URLSearchParams({
+  ...(collection && { collection }), ...params,
 });
+const previewPath = (id, analysis = false) => catalogPath('image', { id, ...(analysis && { quality: 'analysis' }) });
 const ratingLabels = { general: 'Geral', sensitive: 'Sensível', questionable: 'Limítrofe',
   explicit: 'Explícita provável', uncertain: 'Classificação incerta' };
 
@@ -44,8 +48,13 @@ let retryListing;
 let tagger;
 let analyzed = new Map();
 let sequenceId;
+let collection = '';
+let collectionMode = 'read';
+let publicReference;
+let documentRequest;
 
-const images = () => [...files.values()].filter(file => file.mimeType !== folderType);
+const isImage = file => file.image ?? file.mimeType.startsWith('image/');
+const images = () => [...files.values()].filter(isImage);
 const candidates = () => images().filter(file => file.preview && !attempted.has(file.id));
 const toAnalyze = () => images().filter(file => file.preview && !analyzed.has(file.id));
 
@@ -56,6 +65,21 @@ function button(label, action) {
   node.textContent = label;
   node.addEventListener('click', action);
   return node;
+}
+
+function renderCollections(data) {
+  if (!data.collections?.length) return;
+  collection = data.collection;
+  collectionMode = data.collections.find(item => item.key === collection)?.mode ?? 'read';
+  collectionSelect.replaceChildren(...data.collections.map(item => {
+    const option = document.createElement('option');
+    option.value = item.key;
+    option.textContent = item.name;
+    return option;
+  }));
+  collectionSelect.value = collection;
+  byId('access').textContent = collectionMode === 'rw' ? 'Renomear habilitado' : 'Somente leitura';
+  byId('collections').hidden = false;
 }
 
 function renderFolders(breadcrumbs) {
@@ -116,8 +140,13 @@ function createCard(file) {
     renderImages();
     filter.focus();
   });
-  node.append(figure, link, meta, sequence, review);
-  return { node, meta, sequence };
+  const lookup = button('Consultar sugestão online', () => {
+    const names = analyzed.get(file.id)?.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' '));
+    if (names?.length) setLookupQuery(names.join(' | '));
+  });
+  node.append(figure, link, meta, sequence, lookup, review);
+  if (collectionMode === 'rw') node.append(button('Renomear', () => void renameFile(file)));
+  return { node, meta, sequence, lookup };
 }
 
 function renderImages() {
@@ -141,7 +170,7 @@ function renderImages() {
   if (filter.value === 'sequence') visible = (sequences.get(sequenceId)?.sequence ?? []).map(frame => files.get(frame.id));
   byId('grid').replaceChildren(...visible.map(file => {
     if (!cards.has(file.id)) cards.set(file.id, createCard(file));
-    const { node, meta, sequence } = cards.get(file.id);
+    const { node, meta, sequence, lookup } = cards.get(file.id);
     const labels = [];
     if (file.width && file.height) labels.push(file.width + ' × ' + file.height + ' px');
     if (groups.has(file.id)) labels.push('Duplicata · grupo ' + groups.get(file.id));
@@ -150,6 +179,7 @@ function renderImages() {
     if (frame) labels.push('Quadro ' + frame.index + ' · ' + frame.sequence.length + ' na sequência');
     sequence.hidden = !frame || filter.value === 'sequence';
     const result = analyzed.get(file.id);
+    lookup.hidden = !result?.characters.length;
     if (result?.rating) labels.push(ratingLabels[result.rating]);
     if (result?.characters.length) labels.push('Sugestão: ' +
       result.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' ')).join(', '));
@@ -158,6 +188,62 @@ function renderImages() {
     return node;
   }));
   byId('count').textContent = visible.length + ' de ' + all.length + ' ilustrações carregadas';
+}
+
+function renderDocuments() {
+  const other = [...files.values()].filter(file => file.mimeType !== folderType && !isImage(file));
+  const list = byId('document-list');
+  list.replaceChildren(...other.map(file => {
+    const row = document.createElement('li');
+    const link = openOnDrive(file);
+    link.textContent = file.name;
+    const mime = document.createElement('p');
+    mime.className = 'meta';
+    mime.textContent = file.mimeType;
+    row.append(link, mime);
+    if (file.document) row.append(button('Ler prévia', () => void openDocument(file)));
+    if (collectionMode === 'rw') row.append(button('Renomear', () => void renameFile(file)));
+    return row;
+  }));
+  byId('documents').hidden = !other.length;
+}
+
+async function openDocument(file) {
+  documentRequest?.abort();
+  const task = new AbortController();
+  documentRequest = task;
+  byId('document-title').textContent = file.name;
+  byId('document-text').textContent = '';
+  byId('document-status').textContent = 'Carregando prévia…';
+  if (!dialog.open) dialog.showModal();
+  try {
+    const result = await json(catalogPath('document', { id: file.id }), { signal: task.signal });
+    if (task.signal.aborted) return;
+    byId('document-text').textContent = result.text;
+    byId('document-status').textContent = result.truncated ? 'Prévia limitada aos primeiros 64 KiB.' : '';
+  } catch (error) {
+    if (!task.signal.aborted) byId('document-status').textContent = error.message;
+  }
+}
+
+async function renameFile(file) {
+  const name = window.prompt('Novo nome no Google Drive', file.name);
+  if (!name || name === file.name) return;
+  const current = files;
+  try {
+    const updated = await json(catalogPath('rename'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: file.id, name, previousName: file.name }),
+    });
+    if (current !== files) return;
+    files.set(file.id, updated.file);
+    cards.delete(file.id);
+    renderImages();
+    renderDocuments();
+    status.textContent = 'Nome atualizado no Drive.';
+  } catch (error) {
+    if (current === files) status.textContent = error.message;
+  }
 }
 
 function renderCharacterNames() {
@@ -178,7 +264,7 @@ function controls() {
   input.disabled = Boolean(listing || search);
   filter.disabled = Boolean(search);
   visualOption.disabled = !vectors.size;
-  compare.disabled = Boolean(listing || search) || !input.files.length || !candidates().length;
+  compare.disabled = Boolean(listing || search) || (!input.files.length && !publicReference) || !candidates().length;
   const available = [...analyzed.values()].some(result => result !== null);
   explicitOption.disabled = !available;
   contentOption.disabled = !available;
@@ -196,17 +282,17 @@ async function load(id, page, focusFolder = false) {
   retryListing = () => load(id, page, focusFolder);
   controls();
   status.textContent = page ? 'Carregando mais itens…' : 'Abrindo a pasta do catálogo…';
-  const params = new URLSearchParams();
-  if (id) params.set('folder', id);
-  if (page) params.set('page', page);
+  const params = { ...(id && { folder: id }), ...(page && { page }) };
   try {
-    const data = await json('image-catalog-files?' + params, { signal: task.signal });
+    const data = await json(catalogPath('files', params), { signal: task.signal });
     if (listing !== task) return;
+    renderCollections(data);
     folder = data.breadcrumbs.at(-1).id;
     nextPage = data.page;
     for (const file of data.files) files.set(file.id, file);
     renderFolders(data.breadcrumbs);
     renderImages();
+    renderDocuments();
     byId('catalog').hidden = false;
     status.textContent = '';
     if (focusFolder) filter.focus();
@@ -246,6 +332,7 @@ function openFolder(id) {
   filter.value = 'all';
   byId('catalog').hidden = true;
   byId('grid').replaceChildren();
+  byId('document-list').replaceChildren();
   return load(id, '', Boolean(id));
 }
 
@@ -313,7 +400,14 @@ async function compareImages() {
     const { visualEmbedder } = await import('./image-catalog-embedding.mjs');
     const embed = await visualEmbedder();
     if (search !== task) return;
-    const referenceVectors = references ?? await Promise.all(source.map(embed));
+    let referenceImages = source;
+    if (!references && publicReference) {
+      const { provider, id } = publicReference;
+      const response = await request('image-catalog-reference?' + new URLSearchParams({ provider, id }),
+        { signal: task.signal, headers: { Accept: 'image/*' } });
+      referenceImages = [await response.blob()];
+    }
+    const referenceVectors = references ?? await Promise.all(referenceImages.map(embed));
     if (search !== task) return;
     references = referenceVectors;
     let done = 0;
@@ -350,10 +444,29 @@ async function compareImages() {
 }
 
 input.addEventListener('change', () => {
+  publicReference = undefined;
+  byId('online-reference').hidden = true;
   resetComparison();
   controls();
   renderImages();
 });
+const setLookupQuery = mountCharacterReferences(byId, candidate => {
+  if (search) return;
+  publicReference = candidate;
+  input.value = '';
+  const text = byId('online-reference');
+  text.textContent = 'Referência online selecionada · ' + candidate.title;
+  text.hidden = false;
+  resetComparison();
+  controls();
+  renderImages();
+  void compareImages();
+});
+collectionSelect.addEventListener('change', () => {
+  collection = collectionSelect.value;
+  void openFolder();
+});
+dialog.addEventListener('close', () => documentRequest?.abort());
 filter.addEventListener('change', renderImages);
 characterInput.addEventListener('input', () => {
   controls();

@@ -17,6 +17,7 @@
     "src/rhea/deployment.mjs",
     "src/rhea/drive-files.mjs",
     "src/rhea/image-catalog-drive.mjs",
+    "src/rhea/character-reference.mjs",
     "src/rhea/mcp/"
   ],
   "stamp": "rhea-mirror.json",

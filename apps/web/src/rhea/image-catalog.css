@@ -79,3 +79,13 @@
   gap: .35rem;
   padding-block: .4rem;
 }
+
+.image-catalog-document-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+#image-catalog-document-dialog { width: min(48rem, 94vw); }
+#image-catalog-documents { margin-block: 1rem; }

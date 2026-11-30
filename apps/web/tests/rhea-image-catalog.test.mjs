@@ -4,6 +4,7 @@ import { onRequest } from '../functions/api/rhea/[action].js';
 import { folderType } from '../src/rhea/drive-files.mjs';
 import { duplicateGroups, isLowResolution, rankImages } from '../src/rhea/image-catalog.mjs';
 import { characterScore, imageSequences, parseTagList, summarizeTags } from '../src/rhea/image-catalog-analysis.mjs';
+import { findCharacterReferences, loadCharacterReference } from '../src/rhea/character-reference.mjs';
 
 const root = 'image-catalog-root';
 const bundle = 'image-catalog-bundle';
@@ -14,8 +15,10 @@ const tokenEndpoint = 'https://oauth2.googleapis.com/token';
 const base = 'https://rhea.test/api/rhea/';
 const thumbnail = 'https://lh3.googleusercontent.com/drive-storage/thumb=s220';
 
-function call(env, action, query = '', { sub = owner, method = 'GET' } = {}) {
-  return onRequest({ env, params: { action }, request: new Request(base + action + query, { method }),
+function call(env, action, query = '', { sub = owner, method = 'GET', body } = {}) {
+  return onRequest({ env, params: { action }, request: new Request(base + action + query, {
+    method, ...(body && { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+  }),
     data: { cloudflareAccess: { JWT: { payload: { sub } } } } });
 }
 
@@ -50,6 +53,7 @@ async function fixture(t) {
     ['blocked-image', make('blocked-image', bundle, { ...photo, capabilities: { canDownload: false } })],
   ]);
   const calls = [];
+  const writes = [];
   const state = { moveDuringList: false };
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input);
@@ -63,13 +67,28 @@ async function fixture(t) {
       assert.deepEqual(decode(header), { alg: 'RS256', typ: 'JWT' });
       const { iat, exp, ...claims } = decode(payload);
       assert.equal(exp - iat, 300);
-      assert.deepEqual(claims, { iss: email, aud: tokenEndpoint, scope: 'https://www.googleapis.com/auth/drive.readonly' });
+      const write = claims.scope === 'https://www.googleapis.com/auth/drive';
+      assert.deepEqual(claims, { iss: email, aud: tokenEndpoint, scope: 'https://www.googleapis.com/auth/drive' +
+        (write ? '' : '.readonly') });
+      if (write) assert.ok(env.RHEA_IMAGE_CATALOG_WRITE_SERVICE_ACCOUNT);
       assert.ok(await crypto.subtle.verify(algorithm, publicKey, Buffer.from(signature, 'base64url'),
         Buffer.from(header + '.' + payload)));
-      return Response.json({ access_token: 'synthetic-token', expires_in: 3600, token_type: 'Bearer' });
+      return Response.json({ access_token: write ? 'synthetic-writer' : 'synthetic-token', expires_in: 3600, token_type: 'Bearer' });
+    }
+    if (options.method === 'PATCH') {
+      assert.equal(options.headers.Authorization, 'Bearer synthetic-writer');
+      const file = items.get(url.pathname.split('/').at(-1));
+      assert.ok(file);
+      file.name = JSON.parse(options.body).name;
+      writes.push(file.id);
+      return Response.json({ id: file.id });
     }
     assert.equal(options.method, undefined);
-    assert.equal(options.headers.Authorization, 'Bearer synthetic-token');
+    assert.match(options.headers.Authorization, /^Bearer synthetic-(token|writer)$/);
+    if (url.pathname.endsWith('/export')) {
+      assert.equal(url.searchParams.get('mimeType'), 'text/plain');
+      return new Response('<b>texto sem HTML ativo</b>' + 'x'.repeat(65_536));
+    }
     if (url.href === thumbnail || url.searchParams.get('alt') === 'media') {
       return new Response('simulated PNG', { headers: { 'Content-Type': 'image/png' } });
     }
@@ -82,7 +101,7 @@ async function fixture(t) {
     }
     return items.has(id) ? Response.json(items.get(id)) : Response.json({}, { status: 404 });
   });
-  return { env, calls, state, items };
+  return { env, calls, state, items, writes, make };
 }
 
 test('Image catalog routes require the configured Access owner and expose no write method', async t => {
@@ -140,6 +159,78 @@ test('image previews enforce ancestry and download rights and restrict upstream 
   assert.ok(calls.every(url => url.hostname !== 'untrusted.example'));
   items.get(original).size = String(20 * 1024 ** 2);
   assert.equal((await call(env, 'image-catalog-image', '?id=' + original)).status, 415);
+});
+
+test('collections isolate nested roots, use a separate writer, and export documents under the read grant', async t => {
+  const { env, calls, items, writes, make } = await fixture(t);
+  env.RHEA_IMAGE_CATALOG_WRITE_SERVICE_ACCOUNT = env.RHEA_IMAGE_CATALOG_SERVICE_ACCOUNT;
+  env.RHEA_IMAGE_CATALOG_COLLECTIONS = JSON.stringify([
+    { key: 'work', folderId: root, name: 'Work', mode: 'rw' },
+    { key: 'archive', folderId: bundle, name: 'Archive', mode: 'read' },
+  ]);
+  const doc = make('native-doc', bundle, { mimeType: 'application/vnd.google-apps.document',
+    capabilities: { canDownload: true, canRename: true } });
+  const asset = make('other-asset', root, { mimeType: 'model/gltf-binary', capabilities: { canRename: true } });
+  items.set(doc.id, doc);
+  items.set(asset.id, asset);
+  const reply = await (await call(env, 'image-catalog-files')).json();
+  assert.deepEqual(reply.collections, [{ key: 'work', name: 'Work', mode: 'rw' }, { key: 'archive', name: 'Archive', mode: 'read' }]);
+  assert.deepEqual(reply.files.map(file => file.id), [asset.id]);
+  assert.equal((await call(env, 'image-catalog-files', '?collection=missing')).status, 404);
+  assert.equal((await call(env, 'image-catalog-document', '?collection=work&id=' + doc.id)).status, 404);
+  assert.equal((await call(env, 'image-catalog-image', '?collection=archive&id=' + doc.id)).status, 404);
+  const exported = await (await call(env, 'image-catalog-document', '?collection=archive&id=' + doc.id)).json();
+  assert.equal(exported.text.length, 65_536);
+  assert.ok(exported.text.startsWith('<b>texto'));
+  assert.equal(exported.truncated, true);
+  const rename = (key, id, previousName = id) => call(env, 'image-catalog-rename',
+    key ? '?collection=' + key : '', { method: 'POST', body: { id, name: 'changed.glb', previousName } });
+  assert.equal((await rename(null, asset.id)).status, 400);
+  const previousRequests = calls.length;
+  assert.equal((await rename('archive', doc.id)).status, 403);
+  assert.equal(calls.length, previousRequests);
+  assert.equal((await rename('work', doc.id)).status, 404);
+  assert.equal((await rename('work', root)).status, 403);
+  assert.equal((await rename('work', asset.id, 'stale-name')).status, 409);
+  assert.equal((await rename('work', asset.id)).status, 200);
+  assert.equal((await rename('work', asset.id)).status, 200);
+  assert.deepEqual(writes, [asset.id]);
+});
+
+test('character lookups query public catalogs by name and only fetch approved reference images', async () => {
+  const requests = [];
+  const allowed = 'https://s4.anilist.co/file/anilistcdn/character/large/7.png';
+  let sourceUrl = allowed;
+  const fetcher = async (input, options) => {
+    const url = new URL(input);
+    requests.push(url);
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers.Authorization, undefined);
+    if (url.origin === 'https://graphql.anilist.co') {
+      const variables = JSON.parse(options.body).variables;
+      if (Object.hasOwn(variables, 'search')) {
+        assert.ok(['Known Hero', 'Alternate Name'].includes(variables.search));
+        assert.deepEqual(Object.keys(variables), ['search']);
+        return Response.json({ data: { Page: { characters: [{ id: 7,
+          name: { full: 'Known Hero', alternative: ['Alternate Name'] }, image: { large: sourceUrl } }] } } });
+      }
+      assert.deepEqual(variables, { id: 7 });
+      return Response.json({ data: { Character: { id: 7, image: { large: sourceUrl } } } });
+    }
+    if (url.origin === 'https://en.wikipedia.org') return new Response(null, { status: 429 });
+    assert.equal(url.href, allowed);
+    return new Response('synthetic PNG', { headers: { 'Content-Type': 'image/png' } });
+  };
+  const matches = await findCharacterReferences('Known Hero | Alternate Name', fetcher);
+  assert.equal(matches.partial, true);
+  assert.equal(matches.matches.length, 1);
+  assert.equal(matches.matches[0].reference, true);
+  assert.ok(!JSON.stringify(matches).includes(allowed));
+  assert.equal((await loadCharacterReference('anilist', '7', fetcher)).status, 200);
+  sourceUrl = 'https://untrusted.invalid/private.png';
+  await assert.rejects(loadCharacterReference('anilist', '7', fetcher), { status: 404 });
+  assert.ok(requests.every(url => url.hostname !== 'untrusted.invalid'));
+  await assert.rejects(findCharacterReferences('A | B | CC | DD | EE | FF', fetcher), { status: 400 });
 });
 
 test('sequence frames stay ordered and receive independent content and character classifications', () => {

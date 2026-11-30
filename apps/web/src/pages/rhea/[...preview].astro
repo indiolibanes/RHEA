@@ -122,6 +122,8 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
               </button>
               <input type="file" multiple id="file-input" hidden>
               <p id="pick-hint" class="muted meta">Ao escolher ou soltar arquivos, você autoriza o envio automático para a conta Google conectada. Até 512 MiB por arquivo.</p>
+              <p id="upload-destination" class="meta" role="status"></p>
+              <button class="editorial-action" id="upload-destination-reset" type="button" hidden>Voltar à pasta de trabalho</button>
             </div>
           </div>
           <div id="upload-panel" hidden>
@@ -140,9 +142,10 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar nesta pasta</button>
             <input id="explorer-pick" type="file" multiple hidden>
             <a class="editorial-action" id="explorer-queue-link" href="#enviar">Ver fila</a>
-            <a class="editorial-action" id="image-catalog-link" href="/rhea/image-catalog" hidden>Catálogo de imagens</a>
+            <a class="editorial-action" id="image-catalog-link" href="/rhea/image-catalog" hidden>Catálogo do Drive</a>
           </div>
           <div id="explorer-tools" hidden>
+            <button class="editorial-action" id="explorer-default-destination" type="button" disabled>Usar esta pasta nos próximos envios</button>
             <div class="rhea-controls explorer-filters">
               <label>Nome <input type="search" id="explorer-search" maxlength="120" placeholder="Buscar nesta pasta"></label>
               <label>Filtro <select id="explorer-filter"><option value="">Todos</option><option value="folder">Pastas</option><option value="file">Arquivos</option><option value="image">Imagens</option><option value="video">Vídeos</option></select></label>
