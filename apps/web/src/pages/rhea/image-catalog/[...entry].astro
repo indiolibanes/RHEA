@@ -71,11 +71,12 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
         </form>
         <details class="image-catalog-analysis" id="image-catalog-online">
           <summary>Encontrar personagem online</summary>
+          <p>Procure personagens por nome ou pelos traços de uma imagem analisada. Compare candidatos e abra as fichas nas fontes de referência.</p>
           <form id="image-catalog-online-search">
             <label for="image-catalog-online-query">Nome ou nomes alternativos do personagem</label>
             <input id="image-catalog-online-query" type="search" maxlength="160" required>
             <button class="editorial-action" type="submit">Buscar referências</button>
-            <p class="meta">A consulta envia os nomes ao AniList e à Wikipédia. As imagens da coleção são comparadas no navegador.</p>
+            <p class="meta">A consulta usa MyAnimeList e wikis de fãs, com um atalho de conferência no IMDb. Os provedores recebem apenas os termos da busca.</p>
           </form>
           <p class="meta" id="image-catalog-online-status" role="status"></p>
           <ul class="file-list" id="image-catalog-online-results" aria-label="Resultados das fontes públicas"></ul>

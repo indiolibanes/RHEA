@@ -197,40 +197,86 @@ test('collections isolate nested roots, use a separate writer, and export docume
   assert.deepEqual(writes, [asset.id]);
 });
 
-test('character lookups query public catalogs by name and only fetch approved reference images', async () => {
+test('named lookups use MAL and approved wiki references, with IMDb as an external link', async () => {
   const requests = [];
-  const allowed = 'https://s4.anilist.co/file/anilistcdn/character/large/7.png';
+  const allowed = 'https://cdn.myanimelist.net/images/characters/7.png';
   let sourceUrl = allowed;
   const fetcher = async (input, options) => {
     const url = new URL(input);
     requests.push(url);
     assert.equal(options.redirect, 'manual');
     assert.equal(options.headers.Authorization, undefined);
-    if (url.origin === 'https://graphql.anilist.co') {
-      const variables = JSON.parse(options.body).variables;
-      if (Object.hasOwn(variables, 'search')) {
-        assert.ok(['Known Hero', 'Alternate Name'].includes(variables.search));
-        assert.deepEqual(Object.keys(variables), ['search']);
-        return Response.json({ data: { Page: { characters: [{ id: 7,
-          name: { full: 'Known Hero', alternative: ['Alternate Name'] }, image: { large: sourceUrl } }] } } });
-      }
-      assert.deepEqual(variables, { id: 7 });
-      return Response.json({ data: { Character: { id: 7, image: { large: sourceUrl } } } });
+    if (url.origin === 'https://api.jikan.moe') {
+      const row = { mal_id: 7, name: 'Known Hero', nicknames: ['Alternate Name'], images: { jpg: { image_url: sourceUrl } } };
+      const lookup = url.pathname.endsWith('/characters');
+      if (lookup) assert.ok(['Known Hero', 'Alternate Name'].includes(url.searchParams.get('q')));
+      return Response.json({ data: lookup ? [row] : row });
     }
-    if (url.origin === 'https://en.wikipedia.org') return new Response(null, { status: 429 });
+    if (url.origin === 'https://fixture-wiki.fandom.com') return new Response(null, { status: 429 });
     assert.equal(url.href, allowed);
     return new Response('synthetic PNG', { headers: { 'Content-Type': 'image/png' } });
   };
-  const matches = await findCharacterReferences('Known Hero | Alternate Name', fetcher);
+  const env = { RHEA_CHARACTER_FANDOM_WIKIS: 'fixture-wiki' };
+  const matches = await findCharacterReferences('Known Hero | Alternate Name', { env, fetcher });
   assert.equal(matches.partial, true);
   assert.equal(matches.matches.length, 1);
   assert.equal(matches.matches[0].reference, true);
   assert.ok(!JSON.stringify(matches).includes(allowed));
-  assert.equal((await loadCharacterReference('anilist', '7', fetcher)).status, 200);
+  assert.equal(new URL(matches.imdbUrl).origin, 'https://www.imdb.com');
+  assert.ok(!requests.some(url => url.hostname.endsWith('imdb.com') || url.hostname.endsWith('wikipedia.org')));
+  assert.equal((await loadCharacterReference('mal', '7', { fetcher })).status, 200);
   sourceUrl = 'https://untrusted.invalid/private.png';
-  await assert.rejects(loadCharacterReference('anilist', '7', fetcher), { status: 404 });
+  await assert.rejects(loadCharacterReference('mal', '7', { fetcher }), { status: 404 });
   assert.ok(requests.every(url => url.hostname !== 'untrusted.invalid'));
-  await assert.rejects(findCharacterReferences('A | B | CC | DD | EE | FF', fetcher), { status: 400 });
+  await assert.rejects(findCharacterReferences('AA | BB | CC | DD', { fetcher }), { status: 400 });
+});
+
+test('blind lookups send only allowed visual traits, retry with fewer terms, and recover a wiki image', async () => {
+  const requests = [];
+  const image = 'https://static.wikia.nocookie.net/fixture/images/7.png';
+  const env = { RHEA_CHARACTER_SEARCH_KEY: 'fixture-key' };
+  const fetcher = async (input, options) => {
+    const url = new URL(input);
+    requests.push(url);
+    if (url.hostname === 'api.search.brave.com') {
+      assert.equal(options.headers['X-Subscription-Token'], 'fixture-key');
+      const query = url.searchParams.get('q');
+      assert.match(query, /^"white hair" "pointed ears"/);
+      assert.ok(query.endsWith('site:fandom.com'));
+      if (query.includes('blue eyes')) return Response.json({ web: { results: [] } });
+      return Response.json({ web: { results: [
+        { url: 'https://fixture-wiki.fandom.com/wiki/Uncatalogued_Hero', description: 'Known for his <strong>white hair</strong>.' },
+        { url: 'https://fixture-wiki.fandom.com.evil.example/wiki/Uncatalogued_Hero' },
+      ] } });
+    }
+    assert.equal(options.headers['X-Subscription-Token'], undefined);
+    if (url.hostname === 'fixture-wiki.fandom.com') {
+      assert.equal(url.searchParams.get('titles'), 'Uncatalogued Hero');
+      return Response.json({ query: { pages: [{ title: 'Uncatalogued Hero', thumbnail: { source: image } }] } });
+    }
+    assert.equal(url.href, image);
+    return new Response('synthetic PNG', { headers: { 'Content-Type': 'image/png' } });
+  };
+  const result = await findCharacterReferences('white hair | pointed ears | blue eyes', { env, fetcher, mode: 'traits' });
+  assert.equal(result.matches.length, 1);
+  assert.equal(result.matches[0].id, 'Uncatalogued Hero');
+  assert.deepEqual(result.matches[0].evidence, ['white hair']);
+  assert.equal(result.imdbUrl, null);
+  assert.equal(requests.length, 2);
+  assert.equal((await loadCharacterReference('fandom', result.matches[0].id, { community: 'fixture-wiki', env, fetcher })).status, 200);
+  await assert.rejects(findCharacterReferences('white hair | private asset name', { env, fetcher, mode: 'traits' }), { status: 400 });
+  await assert.rejects(loadCharacterReference('fandom', 'Uncatalogued Hero', { community: 'evil.example', env, fetcher }), { status: 400 });
+});
+
+test('visual traits can be produced when no character label is recognized', () => {
+  const tags = parseTagList('tag_id,name,category,count\n' +
+    '1,general,9,3\n2,sensitive,9,3\n3,questionable,9,3\n4,explicit,9,3\n5,a_hero,4,3\n' +
+    '6,white_hair,0,2\n7,black_hair,0,2\n8,pointy_ears,0,2\n9,2girls,0,2');
+  const blind = summarizeTags(tags, [0.92, 0, 0, 0, 0, 0.95, 0, 0.85, 0]);
+  assert.deepEqual(blind.characters, []);
+  assert.deepEqual(blind.traits, ['white hair', 'pointed ears']);
+  assert.deepEqual(summarizeTags(tags, [0.92, 0, 0, 0, 0, 0.95, 0.92, 0.85, 0]).traits, ['pointed ears']);
+  assert.deepEqual(summarizeTags(tags, [0.92, 0, 0, 0, 0, 0.95, 0, 0.85, 0.65]).traits, []);
 });
 
 test('sequence frames stay ordered and receive independent content and character classifications', () => {

@@ -1,3 +1,5 @@
+import { selectCharacterTraits } from './character-traits.mjs';
+
 const ratings = ['general', 'sensitive', 'questionable', 'explicit'];
 const words = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -20,18 +22,21 @@ export function summarizeTags(tags, scores) {
   if (scores.length !== tags.length) throw new Error('A quantidade de etiquetas difere da saída do modelo.');
   const content = [];
   const characters = [];
+  const general = new Map();
   for (let index = 0; index < tags.length; index++) {
     const { name, category } = tags[index];
     const score = scores[index];
     if (!Number.isFinite(score) || score < 0 || score > 1) throw new Error('O modelo retornou uma pontuação inesperada.');
     if (category === 9) content.push({ name, score });
     if (category === 4 && score >= 0.25) characters.push({ name, score });
+    if (category === 0 && score >= 0.5) general.set(name, score);
   }
   const [top, second] = content.sort((left, right) => right.score - left.score);
   const uncertain = top.score < 0.55 || top.score - second.score < 0.15;
   return {
     rating: uncertain ? 'uncertain' : top.name,
     characters: characters.sort((left, right) => right.score - left.score).slice(0, 12),
+    traits: selectCharacterTraits(general),
   };
 }
 

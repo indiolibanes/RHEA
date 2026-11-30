@@ -5,7 +5,7 @@ import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
 import { imageCatalogAccess, imageCatalogDrive } from '../../../src/rhea/image-catalog-drive.mjs';
-import { findCharacterReferences, loadCharacterReference } from '../../../src/rhea/character-reference.mjs';
+import { canSearchByTraits, findCharacterReferences, loadCharacterReference } from '../../../src/rhea/character-reference.mjs';
 import { previewType } from '../../../src/rhea/preview-types.mjs';
 import { readTelegramReference } from '../../../src/rhea/telegram-reference.mjs';
 import { driveStatusMessage } from '../../../src/rhea/oauth-status.mjs';
@@ -367,9 +367,11 @@ export async function onRequest({ request, env, data, params }) {
     const collections = imageCatalogAccess(env, sub);
     if (action.startsWith('image-catalog-')) {
       if (!collections) throw new RheaError(404, 'O catálogo está indisponível para esta sessão.');
-      if (action === 'image-catalog-characters') return json(await findCharacterReferences(url.searchParams.get('q')));
+      if (action === 'image-catalog-characters') return json(await findCharacterReferences(url.searchParams.get('q'), {
+        env, mode: url.searchParams.get('mode') ?? 'name',
+      }));
       if (action === 'image-catalog-reference') return await loadCharacterReference(
-        url.searchParams.get('provider'), url.searchParams.get('id'));
+        url.searchParams.get('provider'), url.searchParams.get('id'), { env, community: url.searchParams.get('community') });
       const key = url.searchParams.get('collection');
       const collection = key === null ? collections[0] : collections.find(item => item.key === key);
       if (!collection) throw new RheaError(404, 'Coleção indisponível.');
@@ -382,7 +384,8 @@ export async function onRequest({ request, env, data, params }) {
         return json({ file: await catalog.rename(await bodyJson(request) ?? {}) });
       }
       return json({ ...await catalog.listing(url.searchParams.get('folder'), url.searchParams.get('page') ?? ''),
-        collection: collection.key, collections: collections.map(({ key, name, mode }) => ({ key, name, mode })) });
+        collection: collection.key, collections: collections.map(({ key, name, mode }) => ({ key, name, mode })),
+        traitsSearch: canSearchByTraits(env) });
     }
     const driveIssue = driveSetupIssue(env);
     if (action === 'status') {

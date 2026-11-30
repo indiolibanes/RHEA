@@ -2,7 +2,7 @@ import { apiPath } from './host.mjs';
 import { json, openOnDrive, request } from './tools.mjs';
 import { comparisonLimit, duplicateGroups, isLowResolution, rankImages } from './image-catalog.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
-import { mountCharacterReferences } from './character-reference-panel.mjs';
+import { mountCharacterReferences, publicReferenceImage } from './character-reference-panel.mjs';
 
 const byId = id => document.getElementById('image-catalog-' + id);
 const status = byId('status');
@@ -51,6 +51,7 @@ let sequenceId;
 let collection = '';
 let collectionMode = 'read';
 let publicReference;
+let traitsSearch = false;
 let documentRequest;
 
 const isImage = file => file.image ?? file.mimeType.startsWith('image/');
@@ -142,11 +143,15 @@ function createCard(file) {
   });
   const lookup = button('Consultar sugestão online', () => {
     const names = analyzed.get(file.id)?.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' '));
-    if (names?.length) setLookupQuery(names.join(' | '));
+    if (names?.length) online.fill(names.join(' | '));
   });
-  node.append(figure, link, meta, sequence, lookup, review);
+  const byTraits = button('Buscar personagem pelos traços', () => {
+    const traits = analyzed.get(file.id)?.traits;
+    if (traits?.length >= 2) online.findByTraits(traits, previewPath(file.id, true));
+  });
+  node.append(figure, link, meta, sequence, lookup, byTraits, review);
   if (collectionMode === 'rw') node.append(button('Renomear', () => void renameFile(file)));
-  return { node, meta, sequence, lookup };
+  return { node, meta, sequence, lookup, byTraits };
 }
 
 function renderImages() {
@@ -170,7 +175,7 @@ function renderImages() {
   if (filter.value === 'sequence') visible = (sequences.get(sequenceId)?.sequence ?? []).map(frame => files.get(frame.id));
   byId('grid').replaceChildren(...visible.map(file => {
     if (!cards.has(file.id)) cards.set(file.id, createCard(file));
-    const { node, meta, sequence, lookup } = cards.get(file.id);
+    const { node, meta, sequence, lookup, byTraits } = cards.get(file.id);
     const labels = [];
     if (file.width && file.height) labels.push(file.width + ' × ' + file.height + ' px');
     if (groups.has(file.id)) labels.push('Duplicata · grupo ' + groups.get(file.id));
@@ -180,7 +185,9 @@ function renderImages() {
     sequence.hidden = !frame || filter.value === 'sequence';
     const result = analyzed.get(file.id);
     lookup.hidden = !result?.characters.length;
+    byTraits.hidden = !traitsSearch || !(result?.traits.length >= 2);
     if (result?.rating) labels.push(ratingLabels[result.rating]);
+    if (result?.traits.length) labels.push('Traços: ' + result.traits.join(', '));
     if (result?.characters.length) labels.push('Sugestão: ' +
       result.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' ')).join(', '));
     meta.textContent = labels.join(' · ');
@@ -287,6 +294,7 @@ async function load(id, page, focusFolder = false) {
     const data = await json(catalogPath('files', params), { signal: task.signal });
     if (listing !== task) return;
     renderCollections(data);
+    traitsSearch = data.traitsSearch === true;
     folder = data.breadcrumbs.at(-1).id;
     nextPage = data.page;
     for (const file of data.files) files.set(file.id, file);
@@ -317,6 +325,7 @@ function resetComparison() {
 }
 
 function openFolder(id) {
+  online.reset();
   listing?.abort();
   search?.abort();
   search = undefined;
@@ -402,10 +411,7 @@ async function compareImages() {
     if (search !== task) return;
     let referenceImages = source;
     if (!references && publicReference) {
-      const { provider, id } = publicReference;
-      const response = await request('image-catalog-reference?' + new URLSearchParams({ provider, id }),
-        { signal: task.signal, headers: { Accept: 'image/*' } });
-      referenceImages = [await response.blob()];
+      referenceImages = [await publicReferenceImage(publicReference, task.signal)];
     }
     const referenceVectors = references ?? await Promise.all(referenceImages.map(embed));
     if (search !== task) return;
@@ -450,7 +456,7 @@ input.addEventListener('change', () => {
   controls();
   renderImages();
 });
-const setLookupQuery = mountCharacterReferences(byId, candidate => {
+const online = mountCharacterReferences(byId, candidate => {
   if (search) return;
   publicReference = candidate;
   input.value = '';
@@ -489,6 +495,7 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) {
     listing?.abort();
     search?.abort();
+    online.reset();
   }
 });
 void openFolder();
