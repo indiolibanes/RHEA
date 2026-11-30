@@ -7,6 +7,7 @@ import '../../rhea/autoral.css';
 import '../../rhea/lamps.css';
 import '../../rhea/ui.css';
 import RheaFace from '../../rhea/RheaFace.astro';
+import BrandIcon from '../../rhea/BrandIcon.astro';
 import { apiPath, host, pageTitle } from '../../rhea/host.mjs';
 import { rheaPages } from '../../rhea/host-site';
 
@@ -53,11 +54,11 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
       <a class="brand" href={host.home} aria-label={host.homeLabel}><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
         <a href="#enviar" aria-current="location">Enviar</a>
-        <a href="#explorador">Arquivos do Drive</a>
-        <a href="#armazenamento">Drive</a>
-        <a href="/rhea/mega">MEGA</a>
-        <a href="#assistente">Assistente</a>
-        <a href="/rhea/library">Telegram</a>
+        <a href="#explorador"><BrandIcon provider="drive" />Arquivos do Drive</a>
+        <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
+        <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
+        <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
+        <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
       </nav>
       <div class="side-bottom">
         <p class="overline">Aparência</p>
@@ -75,11 +76,11 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         </div>
         <nav class="section-nav" aria-label="Navegação da RHEA">
           <a href="#enviar" aria-current="location">Enviar</a>
-          <a href="#explorador">Arquivos</a>
-          <a href="#armazenamento">Drive</a>
-          <a href="/rhea/mega">MEGA</a>
-          <a href="#assistente">Assistente</a>
-          <a href="/rhea/library">Telegram</a>
+          <a href="#explorador"><BrandIcon provider="drive" />Arquivos</a>
+          <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
+          <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
+          <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
+          <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
         </nav>
       </header>
       <main id="conteudo" tabindex="-1">
@@ -97,7 +98,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         </header>
         <div id="armazenamento" class="drive-connection" aria-labelledby="h-drive">
           <div class="drive-context">
-            <h2 id="h-drive">Google Drive</h2>
+            <h2 id="h-drive" class="rhea-branded-heading"><BrandIcon provider="drive" />Google Drive</h2>
             <p id="drive-status" role="status">Verificando a conexão.</p>
           </div>
           <div class="drive-actions rhea-controls">
@@ -134,7 +135,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         </section>
         <section id="explorador" hidden={!initialExplorer} data-rhea-view aria-labelledby="explorer-title">
           <div class="section-line">
-            <h2 id="explorer-title">Arquivos do Drive</h2>
+            <h2 id="explorer-title" class="rhea-branded-heading"><BrandIcon provider="drive" />Arquivos do Drive</h2>
             <button class="editorial-action" id="explorer-refresh" type="button">Atualizar</button>
           </div>
           <nav id="explorer-breadcrumbs" class="rhea-controls" aria-label="Pasta atual"></nav>
@@ -216,12 +217,16 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <p class="meta" id="mcp-proposal-status" role="status"></p>
             <ul id="mcp-proposal-list" class="file-list" aria-label="Propostas dos assistentes"></ul>
           </div>
-          <label for="assistant-provider">Assistente</label>
+          <label for="assistant-provider" id="assistant-provider-label">Assistente</label>
+          <div id="assistant-brand-tabs" class="rhea-provider-tabs" role="group" aria-label="Selecionar assistente" hidden>
+            {[['gpt', 'ChatGPT'], ['claude', 'Claude'], ['gemini', 'Gemini']].map(([provider, label]) => <button type="button" class="editorial-action rhea-provider-tab" data-provider={provider} aria-pressed={provider === 'gpt' ? 'true' : 'false'}><BrandIcon provider={provider} />{label}</button>)}
+          </div>
           <select id="assistant-provider">
             <option value="gpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option>
           </select>
           <div class="assistant-modes">
             <div class="assistant-onboarding">
+              <h3 class="rhea-branded-heading" id="assistant-brand-title" aria-live="polite"><img class="rhea-brand-icon" id="assistant-brand-logo" src="/rhea-ui/brands/gpt.svg" alt="" width="24" height="24" /><span id="assistant-brand-name">ChatGPT</span></h3>
               <p id="assistant-mcp-state" class="meta" role="status">Consultando as autorizações MCP.</p>
               <label for="mcp-endpoint">URL do MCP</label>
               <div class="mcp-address">

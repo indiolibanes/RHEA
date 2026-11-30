@@ -9,6 +9,7 @@ import '../../../rhea/ui.css';
 import '../../../rhea/views.css';
 import '../../../rhea/mega/styles.css';
 import RheaFace from '../../../rhea/RheaFace.astro';
+import BrandIcon from '../../../rhea/BrandIcon.astro';
 import { host, pageTitle } from '../../../rhea/host.mjs';
 import { rheaPages } from '../../../rhea/host-site';
 
@@ -39,7 +40,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
     <aside class="sidebar prism-surface">
       <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
-        {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label}</a>)}
+        {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
       </nav>
     </aside>
     <div class="workspace">
@@ -48,13 +49,13 @@ Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
           <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
         </div>
         <nav class="section-nav" aria-label="Navegação da RHEA">
-          {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label}</a>)}
+          {links.map(([href, label]) => <a href={href} aria-current={label === 'MEGA' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
         </nav>
       </header>
       <main class="mega-main" id="conteudo" tabindex="-1">
         <header class="mega-hero">
           <p class="overline">Pasta compartilhada</p>
-          <h1>MEGA</h1>
+          <h1 class="rhea-branded-heading"><BrandIcon provider="mega" />MEGA</h1>
           <p>Explore uma pasta compartilhada e abra seus arquivos no MEGA.</p>
         </header>
         <section class="mega-panel prism-surface" aria-label="Explorador do MEGA">

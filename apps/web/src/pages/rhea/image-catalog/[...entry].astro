@@ -8,6 +8,7 @@ import '../../../rhea/ui.css';
 import '../../../rhea/views.css';
 import '../../../rhea/image-catalog.css';
 import RheaFace from '../../../rhea/RheaFace.astro';
+import BrandIcon from '../../../rhea/BrandIcon.astro';
 import { pageTitle } from '../../../rhea/host.mjs';
 import { rheaPages } from '../../../rhea/host-site';
 import { modelUrl } from '../../../rhea/image-catalog.mjs';
@@ -36,7 +37,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
   <main class="image-catalog-page" id="conteudo" tabindex="-1">
     <a href="/rhea/arquivos" class="editorial-action image-catalog-back"><RheaFace rows={5} /> Arquivos do Drive</a>
     <header class="image-catalog-header">
-      <h1>Catálogo do Drive</h1>
+      <h1 class="rhea-branded-heading"><BrandIcon provider="drive" />Catálogo do Drive</h1>
     </header>
     <p id="image-catalog-status" role="status">Abrindo a pasta do catálogo…</p>
     <button class="editorial-action" id="image-catalog-retry" type="button" hidden>Tentar novamente</button>

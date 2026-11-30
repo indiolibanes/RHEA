@@ -27,6 +27,8 @@ const instructions = {
 export function mountAssistantConnect() {
   const selector = byId('assistant-provider');
   const endpoint = byId('mcp-endpoint');
+  const tabs = byId('assistant-brand-tabs');
+  const buttons = [...(tabs?.querySelectorAll('button[data-provider]') ?? [])];
   const steps = byId('mcp-steps');
   const message = byId('mcp-message-text');
   const cli = byId('mcp-cli-json');
@@ -34,6 +36,10 @@ export function mountAssistantConnect() {
   const copy = byId('mcp-copy-prompt');
   function render() {
     const provider = instructions[selector.value];
+    if (!provider) return;
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.provider === selector.value));
+    byId('assistant-brand-logo').src = '/rhea-ui/brands/' + selector.value + '.svg';
+    byId('assistant-brand-name').textContent = provider.name;
     const url = endpoint.value;
     const namespace = endpoint.dataset.namespace || host.tools || 'rhea';
     const tool = name => namespace + '_' + name;
@@ -70,6 +76,16 @@ export function mountAssistantConnect() {
   }
 
   selector.addEventListener('change', render);
+  for (const button of buttons) button.addEventListener('click', () => {
+    if (selector.value === button.dataset.provider) return;
+    selector.value = button.dataset.provider;
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  if (tabs && buttons.length === 3) {
+    tabs.hidden = false;
+    selector.hidden = true;
+    byId('assistant-provider-label').hidden = true;
+  }
   endpoint.addEventListener('change', render);
   copy.addEventListener('click', () => void copyPrompt());
   render();
