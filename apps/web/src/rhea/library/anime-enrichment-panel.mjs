@@ -1381,18 +1381,18 @@ function renderWriteActions() {
   actions.hidden = !rebuildSelection || state === 'idle';
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
   redo.disabled = ['checking', 'writing', 'activity'].includes(state);
-  redo.textContent = state === 'occupied' ? 'Tentar novamente' : 'Refazer escrita';
+  redo.textContent = state === 'occupied' ? 'Diagnosticar e procurar operação' : 'Refazer escrita';
   const message = detail.message || (state === 'ready' ? gate.message : '');
   hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || message);
   hint.dataset.tone = detail.message || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
-  hint.textContent = state === 'checking' ? 'Conferindo se os dois tópicos de destino estão vazios…' :
+  hint.textContent = state === 'checking' ? 'Procurando uma execução registrada e conferindo os destinos…' :
     state === 'activity' ? 'Confira a operação pendente no painel Reconstrução no Telegram.' : message;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
     const topics = detail.topics ?? [];
     alert.textContent = (topics.length > 1 ? 'Os tópicos ' + topics.join(' e ') + ' já têm arquivos.' :
       'O tópico ' + (topics[0] ?? 'de destino') + ' já tem arquivos.') +
-      ' A escrita sempre começa com os tópicos vazios: apague esses arquivos no Telegram e toque em Tentar novamente.';
+      ' Use Diagnosticar e procurar operação para consultar novamente o registro do leitor.';
   }
 }
 get('write-authorize').addEventListener('click', () => publication.authorize());

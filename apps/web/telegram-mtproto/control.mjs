@@ -5,7 +5,7 @@ import { stagingControl } from './staging.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
-import { archiveCancelledRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
+import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
   rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
   rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
@@ -43,6 +43,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let queueEnabled = false;
   let queueLoading = false;
   let queuedPlan;
+  let recoveryJob;
   let executingRebuild;
   let queueTimer;
   let restoreRetry;
@@ -53,6 +54,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let rebuildGeneration = 0;
   let cancellationRequest = false;
   let measurements;
+  const isComplete = log => rebuildActivity(log, false, now(), 0, false).phase === 'done';
   const countVerified = result => (result.mirror?.copies?.length ?? 0) + (result.mirror?.localCopies?.length ?? 0);
 
   async function finishCancellation() {
@@ -81,6 +83,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     cancellationRequest = true;
     try {
       if (job !== await rebuildJob(config)) {
+        if (job === recoveryJob) recoveryJob = undefined;
         return { state: await rebuildCancellationMarked(config, job) ? 'rebuild_cancel_requested' : 'rebuild_cancel_conflict' };
       }
       const log = await rebuildRecord(config);
@@ -100,8 +103,11 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   async function resumeRebuild({ job }) {
     if (!config.rebuildEnabled) return { state: 'mirror_disabled' };
     if (queueLoading || cancellation) return { state: 'busy' };
-    const log = await rebuildRecord(config);
-    if (!log?.selection || job !== await rebuildJob(config) || await rebuildCancellationMarked(config, job) ||
+    const active = await rebuildRecord(config);
+    const completed = isComplete(active) ? active : null;
+    const archive = (active === null || completed) && recoveryJob === job ? await archivedRebuild(config, job) : null;
+    const log = archive?.log ?? active;
+    if (!log?.selection || (!archive && (job !== await rebuildJob(config) || await rebuildCancellationMarked(config, job))) ||
         rebuildActivity(log, Boolean(queuedPlan), now(), 0, false).phase !== 'stopped') {
       return { state: 'rebuild_resume_conflict' };
     }
@@ -110,10 +116,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     const saved = await store.read();
     if (!saved) return { state: 'disconnected' };
     const plan = log.selection;
-    const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now);
+    const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now, archive?.path);
     const result = await withClient(saved, client => controller.handle('mirrorresume', {}, client), { deadline: rebuildDeadline });
     if (result.state === 'mirror_changed') return { state: 'rebuild_resume_conflict', issue: result.issue };
-    if (result.state !== 'mirror_progress' || cancellation) return result;
+    if (result.state !== 'mirror_progress' || cancellation || (archive && recoveryJob !== job)) return result;
+    if (archive) await activateArchivedRebuild(config, archive.path, completed);
+    recoveryJob = undefined;
     queueEnabled = true;
     queuedPlan = plan;
     organization = measurements = confirmationStep = undefined;
@@ -346,6 +354,17 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () => Boolean(cancellation) || generation !== rebuildGeneration }) }),
         background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
           rebuild ? { deadline: rebuildDeadline } : undefined);
+      if (rebuild && action === 'mirrorpreview') {
+        recoveryJob = undefined;
+        if (result.issue?.code === 'destination_not_empty') {
+          const journal = await rebuildRecord(config);
+          const archive = journal === null || isComplete(journal) ? await findArchivedRebuild(config, input) : null;
+          if (archive) {
+            recoveryJob = archive.job;
+            return { state: 'mirror_recovery', issue: { side: 'journal', code: 'rebuild_pending' } };
+          }
+        }
+      }
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
         measurements = undefined;
@@ -425,6 +444,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         job = await rebuildJob(config);
         log = await rebuildRecord(config);
         if ((busy && !log) || job !== await rebuildJob(config)) return mtprotoResult('busy');
+        if ((log === null || isComplete(log)) && recoveryJob) {
+          const archive = await archivedRebuild(config, recoveryJob);
+          if (archive) ({ job, log } = { job: archive.job, log: archive.log });
+        }
       } catch {
         return mtprotoResult('unavailable');
       }

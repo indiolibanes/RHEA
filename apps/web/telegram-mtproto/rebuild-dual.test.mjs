@@ -702,7 +702,11 @@ test('cancelling a live reconstruction finishes only the current send, archives 
   const saved = await readFile(archive, 'utf8');
   assert.match(saved, /"type":"receipt"/);
   assert.equal((await w.cancel(job)).state, 'rebuild_cancel_requested');
-  assert.equal((await w.call('preview', plan)).issue?.code, 'destination_not_empty');
+  assert.equal((await w.call('preview', plan)).issue?.code, 'rebuild_pending');
+  const found = (await w.queue()).activity;
+  assert.equal(found.job, job);
+  assert.equal(found.phase, 'stopped');
+  assert.equal(found.canResume, true);
   w.names[19] = 'Letter K [NEW]';
   w.store[19] = [];
   const fresh = { ...plan, replacementTopicId: 19 };
@@ -713,6 +717,20 @@ test('cancelling a live reconstruction finishes only the current send, archives 
   const newActivity = (await w.queue()).activity;
   assert.notEqual(newActivity.job, job);
   await w.cancel(newActivity.job);
+
+  w.restart();
+  assert.equal((await w.call('preview', plan)).issue?.code, 'rebuild_pending');
+  assert.equal((await w.queue()).activity.job, job);
+  const caption = w.store[9][0].message;
+  w.store[9][0].message += ' edited';
+  assert.equal((await w.call('resume', { job, confirm: true })).issue?.detail, 'different_post');
+  assert.deepEqual(w.sends, { 9: plan.order.slice(0, 1), 18: [] });
+  w.store[9][0].message = caption;
+  assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_requested');
+  for (let i = 0; i < 160 && (await w.queue()).activity?.phase !== 'done'; i++) await delay(30);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+  assert.equal(await readFile(archive, 'utf8'), saved);
 });
 
 test('a durable archive request is honoured after restart, including for a damaged legacy record', async t => {
@@ -742,11 +760,10 @@ test('a finished letter runs again once both destinations were emptied, and stay
   };
   await finish();
   assert.equal(w.store[9].length, 16);
-  // Reopening the letter never starts from the finished 100%: both destinations hold posts and both are named.
   const reopened = await w.call('preview', plan);
-  assert.equal(reopened.state, 'mirror_ineligible', JSON.stringify(reopened));
-  assert.deepEqual(reopened.issue, { side: 'destination', code: 'destination_not_empty' });
-  assert.deepEqual(reopened.occupied, ['destination', 'local']);
+  assert.equal(reopened.state, 'mirror_done', JSON.stringify(reopened));
+  assert.equal(reopened.mirror.copies.length, 16);
+  assert.equal(reopened.mirror.localCopies.length, 16);
   // Only [NEW] was cleared: the backup is named.
   w.store[9].length = 0;
   const partial = await w.call('preview', plan);
