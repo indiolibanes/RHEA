@@ -393,7 +393,7 @@ function enrichTimeline(timeline, { order, excludeIds, publications }) {
     const cover = covers.get(post.id);
     if (cover) {
       const contents = cover.url ? { text: '', entities: [], kind: 'photo', spoiler: false } : { text: '', entities: [], kind: 'text' };
-      result.push(withCaption({ id: cover.id, album: null, parent: null, contents, message: {},
+      result.push(withCaption({ id: cover.id, coverBefore: post.id, album: null, parent: null, contents, message: {},
         ...(cover.url && { coverUrl: cover.url }) }, cover.text, sheetEntities(cover)));
     }
     const sheet = sheets.get(post.id);
