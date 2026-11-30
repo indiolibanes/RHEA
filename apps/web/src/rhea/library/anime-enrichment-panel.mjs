@@ -6,7 +6,8 @@ import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
 import { letterFor } from './catalog.mjs';
-import { rebuildLimit } from './organization-contract.mjs';
+import { rebuildIntakeScan, rebuildLetterPageLimit, rebuildLimit } from './organization-contract.mjs';
+import { forumPageSize } from './forum-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
@@ -577,7 +578,7 @@ async function readCurrentLetter(selection, signal, onPage) {
   const { channelId, current } = selection;
   const read = selection.letterRead ??= { posts: new Map(), cursor: null, pages: 0, complete: false };
   if (telegramWait()) return { state: 'rate_limited', retryAfter: telegramWait() };
-  while (read.pages < 20) {
+  while (read.pages < rebuildLetterPageLimit && read.posts.size <= rebuildLimit) {
     const response = await fetch(root.dataset.telegramEndpoint + '?op=forumpage', {
       method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
       headers: { 'Content-Type': 'application/json' },
@@ -647,7 +648,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   if (result.posts) {
     rebuildInventory = { posts: result.posts, complete: result.complete };
     feedback.textContent = label + ' · ' + result.posts.length + ' publicações lidas' + (result.complete ? '.' :
-      ' · leitura parcial: o tópico passa do limite de páginas desta revisão.');
+      ' · leitura parcial.');
     renderRebuildPlan(rebuildInventory);
     return;
   }
@@ -675,7 +676,7 @@ get('rebuild-review').addEventListener('click', () => {
 
 // Requests is read to the end while a letter is under review, so the preview can become complete by itself.
 let requestsRead;
-const requestsPageLimit = 60;
+const requestsPageLimit = rebuildIntakeScan / forumPageSize;
 async function continueRequests() {
   const context = rebuildSelection;
   const status = get('rebuild-requests');
@@ -772,14 +773,17 @@ function renderRebuildPlan({ posts, complete }) {
   const intakeWorks = groups.map(group => group.key === selection.confirmed?.group.key ?
     { ...group, title: selection.confirmed.preview.title } : group).filter(group => letterFor(group.title) === selection.letter);
   const partial = !complete || !source.complete;
-  const plan = partial ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
+  const exceedsLimit = posts.length > rebuildLimit;
+  const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
+  const plan = partial || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     intakePosts: source.posts, reference: source.reference, complete: true });
   const backupState = selection.backup?.state ?? 'checking';
   const blocker = !selection.current || !selection.target ? 'A letra precisa do tópico atual e de um tópico [NEW] aberto.' :
+    exceedsLimit ? limitMessage :
     partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
     !plan.order.length ? 'Nenhuma publicação encontrada para esta letra.' :
-    plan.order.length + plan.excludeIds.length > rebuildLimit ? 'O leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.' :
+    plan.order.length + plan.excludeIds.length > rebuildLimit ? limitMessage :
     plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' :
     // Without the Markdown the copy would keep the names Telegram shows: wait for it instead of copying.
     !source.reference ? (referenceStatus().loading ? 'Carregando o Markdown de referência do Google Drive…' :
@@ -1427,7 +1431,7 @@ async function completeIntake() {
   intakeReading = true;
   const topic = source;
   try {
-    for (let page = 0; page < 60 && source && !source.complete && !rebuildSelection; page++) {
+    for (let page = 0; page < requestsPageLimit && source && !source.complete && !rebuildSelection; page++) {
       if (source.topicId !== topic.topicId || source.channelId !== topic.channelId) return;
       const result = await inLane(() => readSourcePage(source.topicId, source.channelId));
       if (result.state !== 'ok') {

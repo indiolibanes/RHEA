@@ -7,7 +7,8 @@ import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation } from '../src/rhea/library/mirror-contract.mjs';
 import { archiveCancelledRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
   rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, telegramWaitSeconds } from './mirror.mjs';
-import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
+import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
+  rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
 const enrollmentTtl = 5 * 60_000;
 // The background queue is not bound to an HTTP request: it may use a longer deadline and larger batches, which
@@ -308,7 +309,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
           { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () => Boolean(cancellation) || generation !== rebuildGeneration }) }),
-        background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } : undefined);
+        background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
+          rebuild ? { deadline: rebuildDeadline } : undefined);
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
         measurements = undefined;

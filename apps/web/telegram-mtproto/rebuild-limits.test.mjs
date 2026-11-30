@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { Api } from 'teleproto';
 import { mtprotoControl } from './control.mjs';
 import { telegramClient } from './telegram.mjs';
-import { rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLimit } from '../src/rhea/library/organization-contract.mjs';
+import { rebuildDeadline, rebuildIntakeLimit, rebuildIntakeScan, rebuildJournalLimit, rebuildLimit,
+  rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 
 // Synthetic case K: a long current letter topic plus selected files inside a longer Requests history.
 const scope = { actor: 'test-access-subject', ownerId: '700', key: 'x'.repeat(43),
@@ -20,7 +21,7 @@ async function caseK(t, { current, selected, requests, pageGap = 0, intakeGap = 
   const directory = await mkdtemp(join(tmpdir(), 'rhea-k-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const config = { ...scope, file: join(directory, 'session.enc') };
-  const old = Array.from({ length: current }, (_, i) => post(1000 + i, '[Fixture] Kestrel ' + String(i).padStart(3, '0') + '.mkv', 8));
+  const old = Array.from({ length: current }, (_, i) => post(100 + i, '[Fixture] Kestrel ' + String(i).padStart(3, '0') + '.mkv', 8));
   const intake = Array.from({ length: requests }, (_, i) => post(2000 + i, '[Fixture] Kumo Archive - ' + String(i).padStart(3, '0') + '.mkv', 1));
   // Spread the selected ids through the Requests history, oldest first, like real scattered uploads.
   const picked = pickedAt ?? Array.from({ length: selected }, (_, i) => intake[Math.floor(i * requests / selected)].id);
@@ -44,12 +45,26 @@ async function caseK(t, { current, selected, requests, pageGap = 0, intakeGap = 
         offsetIdOffset: all.length - sorted.length + (query.msgId === 8 ? pageGap : query.msgId === 1 && query.offsetId ? intakeGap : 0), messages: sorted.slice(0, query.limit) };
     } });
   const transport = telegramClient(config, provider);
-  const adapter = mtprotoControl(config, { read: async () => 'test' }, (_session, fn) => transport(null, fn));
-  const preview = async () => (await adapter(new Request('https://adapter.example/v1/rebuildpreview', { method: 'POST',
+  const adapter = mtprotoControl(config, { read: async () => 'test' }, (_session, fn, options) => {
+    assert.equal(options.deadline, rebuildDeadline);
+    return transport(null, fn, options);
+  });
+  const preview = async (extra) => (await adapter(new Request('https://adapter.example/v1/rebuildpreview', { method: 'POST',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor },
-    body: JSON.stringify({ sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, beforeId: null, letter: 'K', ids: picked }) }))).json();
-  return { preview, reads, picked };
+    body: JSON.stringify({ sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, beforeId: null, letter: 'K', ids: picked, ...extra }) }))).json();
+  return { preview, reads, picked, old };
 }
+
+test('previews a full letter and its generated covers across the old pagination boundary', async t => {
+  const { preview, old } = await caseK(t, { current: rebuildLimit, selected: 0, requests: 0 });
+  const order = old.map(item => item.id);
+  const publications = order.map(id => ({ id, kind: 'insert', text: 'Anime [1 GiB]', bold: 5,
+    url: 'https://cdn.myanimelist.net/images/anime/1/2.jpg' }));
+  const result = await preview({ order, publications });
+  assert.equal(result.state, 'mirror_preview', JSON.stringify(result.issue));
+  assert.equal(result.mirror.total, rebuildPublicationLimit);
+  assert.deepEqual(result.mirror.posts.slice(0, 2).map(post => post.kind), ['photo', 'document']);
+});
 
 
 test('case K: 206 current + 37 selected (23 + 14) form one 243-post preview from a long, paginated Requests topic', async t => {
@@ -110,7 +125,7 @@ test('page offsets that disagree with what was read are refused as unverified hi
 test('a full dual-destination journal fits the derived journal budget with headroom', () => {
   const unit = JSON.stringify({ type: 'intent', step: 959, ids: ['9223372036854775807'] }) + '\n' +
     JSON.stringify({ type: 'receipt', step: 959, ids: [987654321] }) + '\n' + JSON.stringify({ type: 'verified', step: 959 }) + '\n';
-  const header = JSON.stringify({ type: 'approved', scope: 'a'.repeat(64), evidence: 'b'.repeat(64), units: Array.from({ length: rebuildLimit }, (_, i) => [987654321 + i]), at: 1_800_000_000_000, approval: 'c'.repeat(64) });
-  const bytes = header.length + 2 * rebuildLimit * unit.length;
+  const header = JSON.stringify({ type: 'approved', scope: 'a'.repeat(64), evidence: 'b'.repeat(64), units: Array.from({ length: rebuildPublicationLimit }, (_, i) => [987654321 + i]), at: 1_800_000_000_000, approval: 'c'.repeat(64) });
+  const bytes = header.length + 2 * rebuildPublicationLimit * unit.length;
   assert.ok(bytes * 1.5 < rebuildJournalLimit, bytes + ' bytes against ' + rebuildJournalLimit);
 });

@@ -339,8 +339,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       group_not_owned: 'a conta conectada precisa ser proprietária do grupo.',
       backup_unconfigured: 'o grupo de backup não está configurado no Railway. É preciso configurar o grupo para publicar.',
       history_limit: rebuild ? (result.issue?.detail === 'scan_budget' ?
-        'há um arquivo da letra além das últimas ' + rebuildIntakeScan + ' mensagens de Requests.' :
-        'o leitor aceita até ' + rebuildLimit + ' publicações por reconstrução.') :
+        'há um arquivo da letra além das últimas ' + rebuildIntakeScan.toLocaleString('pt-BR') + ' mensagens de Requests.' :
+        'o leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.') :
         'o tópico de origem precisa ter até 60 publicações neste piloto.',
       selection_changed: 'um arquivo aprovado mudou ou saiu do tópico.',
       topic_name: 'o tópico deixou de corresponder à letra esperada.',

@@ -166,6 +166,36 @@ test('case K, 243 publications: one approval and one run complete both destinati
   console.log('# measured: ' + steps + ' next calls, ' + w.reads.count + ' topic reads (' + (w.reads.count / steps).toFixed(1) + ' per call), journal ' + size + ' bytes');
 });
 
+test('resumes a 721-publication reconstruction past the old limit and verifies both destinations', async t => {
+  const w = await world(t, { current: 720, selected: 0, requests: 0 });
+  const order = w.store[8].map(post => post.id);
+  const text = 'Kestrel [1 GiB]';
+  const plan = { ...w.plan, order, publications: [{ id: order[0], kind: 'insert', text, bold: 'Kestrel'.length,
+    url: 'https://cdn.myanimelist.net/images/anime/1/2.jpg' }] };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview.issue));
+  assert.equal(preview.mirror.total, 721);
+  let result = await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  let restarted = false;
+  for (let step = 0; result.state === 'mirror_progress' && step < 200; step++) {
+    if (!restarted && result.mirror.localCopies.length > 480) {
+      w.restart();
+      const restored = await w.call('status', plan);
+      assert.equal(restored.state, 'mirror_progress', JSON.stringify(restored.issue));
+      assert.equal(restored.mirror.localCopies.length, result.mirror.localCopies.length);
+      restarted = true;
+    }
+    result = await w.call('next', plan);
+  }
+  assert.ok(restarted);
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  const sequence = preview.mirror.posts.map(post => post.id);
+  for (const topic of [9, 18]) {
+    assert.deepEqual(w.sends[topic], sequence);
+    assert.equal(w.store[topic][0].message, text);
+  }
+});
+
 test('the preview verifies both destinations without writing and reports each blocker on its own side', async t => {
   const w = await world(t, { current: 20, selected: 3, requests: 20 });
   const ok = await w.call('preview', w.plan);

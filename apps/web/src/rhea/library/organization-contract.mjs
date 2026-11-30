@@ -1,4 +1,4 @@
-import { forumId } from './forum-contract.mjs';
+import { forumId, forumPageSize } from './forum-contract.mjs';
 import { mirrorLimit, mirrorInput } from './mirror-contract.mjs';
 import { validMalCover } from './catalog-caption-contract.mjs';
 
@@ -12,14 +12,18 @@ export const organizationOperations = Object.freeze({
 export const isOrganizationOperation = operation => Object.hasOwn(organizationOperations, operation);
 export const isRebuildOperation = operation => isOrganizationOperation(operation) && operation.startsWith('rebuild');
 // Technical bounds of one reconstruction plan. Every layer (client, bridge, adapter, journal) derives from these.
-// rebuildLimit: combined publications (current letter + selected Requests files) in a single plan. It was 240.
+// rebuildLimit: combined publications (current letter + selected Requests files) in a single plan.
 // rebuildIntakeLimit: Requests files in a legacy insertion plan. rebuildIntakeScan: Requests messages read, newest first,
 // to reach the oldest selected file; a deeper file is refused with an explicit scan-budget message.
-export const rebuildLimit = 480;
+export const rebuildLimit = 1800;
+export const rebuildLetterPageLimit = Math.ceil(rebuildLimit / forumPageSize) + 1;
 export const rebuildIntakeLimit = 60;
-export const rebuildIntakeScan = 1200;
+export const rebuildIntakeScan = forumPageSize * 60;
 export const rebuildPublicationLimit = rebuildLimit * 2;
-export const rebuildRequestLimit = 1_900_000;
+// Each source post can contribute a file name and a sheet with an image URL, plus space for the plan IDs.
+export const rebuildRequestLimit = rebuildLimit * 5600 + 16_384;
+export const rebuildResponseLimit = rebuildRequestLimit + 16_384;
+export const rebuildDeadline = 90_000;
 // Journal budget: a plan with two destinations records at most two copies per publication. Measured at about
 // 136 bytes per copy on the 243-publication fixture; 320 leaves room for retries, deferrals and cooldown records.
 export const rebuildJournalBytesPerCopy = 320;
@@ -43,7 +47,7 @@ function validPublications(items, included) {
   const used = new Set();
   for (const item of items) {
     if (!item || !included.has(item.id) || typeof item.text !== 'string' || !item.text.trim()) return false;
-    const key = item.id + ':' + item.kind;
+    const key = item.id + ':' + (item.kind === 'name' ? 'name' : 'sheet');
     if (used.has(key)) return false;
     used.add(key);
     if (item.kind === 'name') {
