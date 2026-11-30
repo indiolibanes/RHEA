@@ -1,6 +1,8 @@
 import { json, request } from './tools.mjs';
 
-const hasScope = (item, scope) => item.scope.split(' ').includes(scope);
+// The Private keeps `relay:*` grants and `relay_*` actions; RHEA uses `rhea:*`. Match the name after the prefix.
+const hasScope = (item, scope) => item.scope.split(' ').some(value => value === 'rhea:' + scope || value === 'relay:' + scope);
+const actionName = action => String(action).replace(/^(?:rhea|relay)_/, '');
 
 const idPattern = /^[A-Za-z0-9_-]{43}$/;
 const byId = id => document.getElementById(id);
@@ -53,7 +55,9 @@ export function mountMcpPanel() {
     byId('mcp-security-details').hidden = false;
     byId('mcp-identities').textContent = ['Sua identidade Access: ' + result.subject,
       result.identities.length ? 'Identidades na configuração: ' + result.identities.join(', ') : ''].filter(Boolean).join(' · ');
-    byId('mcp-events').replaceChildren(...result.events.map(event => item(
+    byId('mcp-events').replaceChildren(
+      ...(result.recentConnections ?? []).map(time => item(date(time) + ' · Nova conexão MCP na instância')),
+      ...result.events.map(event => item(
       [date(event.created), event.client, events[event.action] ?? event.action, outcomes[event.result]].filter(Boolean).join(' · '))));
     byId('mcp-revoke-all').hidden = !result.grants.length && !result.clients.length;
     byId('mcp-revoke-global').hidden = !result.owner;
@@ -127,15 +131,15 @@ export function mountMcpPanel() {
   function updateProvider() {
     const selected = grants?.filter(item => item.active && item.provider === provider.value) ?? [];
     state.textContent = !grants ? 'A autorização MCP pela RHEA ainda está indisponível.' : !selected.length ? 'Sem autorização MCP nesta sessão.' :
-      selected.some(item => hasScope(item, 'rhea:organize')) ? 'MCP autorizado · leitura e organização até revogação.' :
-      selected.some(item => hasScope(item, 'rhea:propose')) ? 'MCP autorizado · leitura e propostas sujeitas à sua confirmação.' :
+      selected.some(item => hasScope(item, 'organize')) ? 'MCP autorizado · leitura e organização até revogação.' :
+      selected.some(item => hasScope(item, 'propose')) ? 'MCP autorizado · leitura e propostas sujeitas à sua confirmação.' :
         'MCP autorizado · somente leitura.';
   }
   provider.addEventListener('change', updateProvider);
 
   const labels = {
-    rhea_create_folder: 'Criar pasta', rhea_rename_file: 'Renomear', rhea_move_file: 'Mover',
-    rhea_trash_file: 'Mover para a lixeira', rhea_prepare_upload: 'Preparar destino de upload',
+    create_folder: 'Criar pasta', rename_file: 'Renomear', move_file: 'Mover',
+    trash_file: 'Mover para a lixeira', prepare_upload: 'Preparar destino de upload',
   };
   const states = {
     PROPOSED: 'Aguardando revisão', USER_REVIEW: 'Pronta para confirmar',
@@ -152,7 +156,7 @@ export function mountMcpPanel() {
         const row = document.createElement('li');
         row.className = 'rhea-upload-row';
         const title = document.createElement('strong');
-        title.textContent = labels[plan.action] + ' · ' + plan.client;
+        title.textContent = labels[actionName(plan.action)] + ' · ' + plan.client;
         const description = document.createElement('p');
         const { source, destination, name, size } = plan.payload;
         description.textContent = [source?.name, name, destination?.path, size ? size + ' bytes' : null].filter(Boolean).join(' → ');
@@ -164,7 +168,7 @@ export function mountMcpPanel() {
           step.type = 'button';
           step.className = 'editorial-action';
           step.textContent = plan.state === 'PROPOSED' ? 'Revisar esta proposta' :
-            plan.action === 'rhea_prepare_upload' ? 'Confirmar destino' : 'Confirmar alteração no Drive';
+            actionName(plan.action) === 'prepare_upload' ? 'Confirmar destino' : 'Confirmar alteração no Drive';
           step.addEventListener('click', async () => {
             step.disabled = true;
             try {
@@ -230,9 +234,12 @@ export function mountMcpPanel() {
       grants = result.grants;
       updateProvider();
       void loadPlans();
-      if (typeof result.endpoint === 'string' && result.endpoint !== byId('mcp-endpoint').value) {
-        byId('mcp-endpoint').value = result.endpoint;
-        byId('mcp-endpoint').dispatchEvent(new Event('change'));
+      const endpoint = byId('mcp-endpoint');
+      const namespace = ['rhea', 'relay'].includes(result.namespace) ? result.namespace : '';
+      if (typeof result.endpoint === 'string' && (result.endpoint !== endpoint.value || endpoint.dataset.namespace !== namespace)) {
+        endpoint.value = result.endpoint;
+        endpoint.dataset.namespace = namespace;
+        endpoint.dispatchEvent(new Event('change'));
       }
       notice.textContent = feedback || (result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.');
       renderSecurity(result);
@@ -273,10 +280,11 @@ export function mountMcpPanel() {
           displayedRequest = id;
           approval.scrollIntoView({ block: 'nearest' });
         }
-        byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + pending.redirectOrigin + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
+        byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + (pending.redirectOrigin ?? '') + (pending.redirectPath ?? '') + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
           (pending.canPropose ? ' e propor alterações para sua aprovação' : '') +
           (pending.account ? ' na conta ' + pending.account + '.' : '. Conecte sua conta na seção Google Drive.') +
-          (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '');
+          (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '') +
+          ' Autorize somente se você acabou de iniciar esta conexão na conta desejada. A RHEA exibe o rótulo que você informou e não verifica a conta do assistente.';
       } catch (error) {
         if (current !== revision) return;
         if (error.status === 404) clearRequest();

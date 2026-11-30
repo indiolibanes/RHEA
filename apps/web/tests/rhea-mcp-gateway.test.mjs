@@ -149,7 +149,9 @@ test('discovery and authenticated MCP list work while unapproved calls, audience
   const outside = await (await call('rhea_get_file_metadata', { file_id: 'outside-asset' })).json();
   assert.equal(outside.result.isError, true);
   assert.equal(JSON.stringify(outside).includes('Should not leak'), false);
-  assert.equal((await (await call('rhea_trash_file', { file_id: 'listed-file' })).json()).error.code, -32602);
+  const forbidden = await call('rhea_trash_file', { file_id: 'listed-file' });
+  assert.equal(forbidden.status, 403);
+  assert.equal((await forbidden.json()).error, 'insufficient_scope');
 });
 
 test('parallel refresh retries converge, and replay outside the retry window revokes the grant', async t => {
@@ -332,7 +334,7 @@ test('one explicit organizational grant moves four files, refuses an outside ID 
   const widenedRetry = await fetchGateway(form('/token', { grant_type: 'refresh_token', resource, client_id: client,
     refresh_token: issued.refresh_token }), env);
   assert.equal(widenedRetry.status, 400);
-  assert.equal((await (await invoke(store.ids, reduced.access_token)).json()).error.code, -32602);
+  assert.equal((await invoke(store.ids, reduced.access_token)).status, 403);
   await links.disconnect('private-user');
   assert.equal((await links.session('private-user')).known, true);
   assert.equal((await links.session('private-user')).session, null);

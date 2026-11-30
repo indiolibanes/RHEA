@@ -71,3 +71,7 @@ O gateway mantém OAuth bearer para compatibilidade. A documentação oficial da
 - [ ] Exercitar autorização de B por convite de leitura, expiração, uso único e revogação. Repetir com A, B e C no modo Privado e no modo Multiusuário de laboratório. Validar que as rotas privadas de Telegram permanecem indisponíveis para participantes da implantação dedicada.
 - [ ] Validar revogação da própria conta e revogação de emergência como A. Verificar token antigo, refresh e pedido pendente, com B confirmado como incapaz de acionar a revogação global.
 - [ ] Verificar traces, retenção e exportações do Cloudflare. Não reter corpo OAuth, query de callback, cookie, cabeçalho Authorization, arquivos, texto do assistente ou valores de segredo. Preservar apenas status, IDs de execução sintéticos, estados e horários. Conferir separadamente chaves das outras integrações.
+
+## Segunda rodada
+
+Compatibilidade com o Private (`relay:*`), higiene de saída, matriz por provedor, avaliação de DPoP/mTLS/private_key_jwt e procedimento de homologação: ver [mcp-security-round2.md](mcp-security-round2.md).

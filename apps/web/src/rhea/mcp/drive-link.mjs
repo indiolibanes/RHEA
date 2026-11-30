@@ -4,7 +4,6 @@ import { decryptGoogle, encryptGoogle, random, secretValue, timestamp } from './
 const scope = 'https://www.googleapis.com/auth/drive.file';
 const refreshEndpoint = 'https://oauth2.googleapis.com/token';
 const wait = () => new Promise(resolve => setTimeout(resolve, 200));
-const storageAccount = account => account + ':rhea-drive-link';
 const connectedUntilRevoked = 253402300799;
 export const durableMarker = id => 'linked:' + id;
 export const durableId = value => typeof value === 'string' && value.startsWith('linked:') &&
@@ -13,6 +12,7 @@ export const durableExpiry = () => connectedUntilRevoked;
 
 export function driveLinks(cfg, fetcher = fetch) {
   if (!cfg?.persistent) return null;
+  const storageAccount = account => account + ':' + cfg.names.namespace + '-drive-link';
   const stmt = (sql, ...args) => cfg.db.prepare(sql).bind(...args);
   const lookup = actor => stmt('SELECT * FROM rhea_drive_links WHERE actor=?', actor).first();
 
