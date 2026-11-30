@@ -43,6 +43,44 @@ export function interruptionReason(issue, hasBackup) {
   return '';
 }
 
+// Draw from the verified count. A fixed sequence keeps stars in place across refreshes.
+function drawGalaxy(canvas, progress) {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const center = canvas.width / 2;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  let seed = 514;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const core = context.createRadialGradient(center, center, 1, center, center, 48 + 66 * progress);
+  core.addColorStop(0, '#e3f8ff');
+  core.addColorStop(.14, '#6fcfffaa');
+  core.addColorStop(.48, '#3688dc44');
+  core.addColorStop(1, '#3688dc00');
+  context.fillStyle = core;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const colors = ['#c5ecff', '#6acaff', '#8fbcff', '#fff5cd'];
+  for (let index = 0; index < 460; index++) {
+    const spread = random();
+    const distance = Math.pow(random(), 1.45) * (44 + 171 * progress);
+    const angle = (index % 3) * Math.PI * 2 / 3 + distance / 44 + (spread - .5) * 1.35;
+    const size = .6 + random() * 2;
+    const color = colors[Math.floor(random() * colors.length)];
+    const opacity = .25 + random() * .55;
+    if (index >= 28 + 432 * progress) break;
+    const x = center + Math.cos(angle) * distance;
+    const y = center + Math.sin(angle) * distance * .9;
+    context.beginPath();
+    context.fillStyle = color;
+    context.globalAlpha = opacity;
+    context.arc(x, y, size, 0, 2 * Math.PI);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+}
+
 export function watchRebuildActivity(get, endpoint, onUpdate) {
   const panel = get('activity');
   const status = get('activity-status');
@@ -60,7 +98,9 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     { name: '[NEW]', bar: get('activity-local'), label: get('activity-local-text'), percent: get('activity-local-percent') },
     { name: 'Backup', bar: get('activity-backup'), label: get('activity-backup-text'), percent: get('activity-backup-percent') },
   ];
-  const ring = get('activity-ring');
+  const galaxy = get('activity-galaxy');
+  const percent = get('activity-percent');
+  let drawnProgress;
   const share = (part, whole) => whole ? Math.min(100, Math.floor(part / whole * 100)) : 0;
   let enabled = false;
   let request;
@@ -95,9 +135,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (status.textContent !== text) status.textContent = text;
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
-    // The dark control card stays after the copy ends, so the result is read where the progress was followed.
-    // A finished run is only reported: the next write always starts from empty topics, never from 100%.
-    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped'].includes(value.phase));
+    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'done'].includes(value.phase));
     stage.hidden = !active;
     if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active;
@@ -127,11 +165,14 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       cancelJob = undefined;
       feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
     }
-    counts.hidden = !value.total || value.phase === 'done';
+    counts.hidden = !value.total;
     const sides = [value.local, value.backup].filter(count => count !== undefined);
     const overall = share(sides.reduce((sum, count) => sum + count, 0), (value.total ?? 0) * sides.length);
-    ring.style.setProperty('--pct', String(overall));
-    ring.firstElementChild.textContent = overall + '%';
+    percent.textContent = overall + '%';
+    if (!counts.hidden && overall !== drawnProgress) {
+      drawGalaxy(galaxy, overall / 100);
+      drawnProgress = overall;
+    }
     targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
       bar.closest('li').hidden = count === undefined;
