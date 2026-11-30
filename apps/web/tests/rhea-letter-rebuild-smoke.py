@@ -534,6 +534,7 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     figure = panel.locator('#enrich-activity-earth')
     orbit = figure.locator('canvas')
     scale = figure.get_by_role('button', name='Escala real')
+    expect(figure.locator('[data-solar-controls]')).to_be_hidden()
     expect(orbit).to_be_visible()
     orbit.scroll_into_view_if_needed()
     expect(orbit).to_be_in_viewport()

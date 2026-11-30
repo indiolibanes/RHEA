@@ -123,7 +123,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const verified = sides.reduce((sum, count) => sum + count, 0);
     const planned = (value.total ?? 0) * sides.length;
     percent.textContent = share(verified, planned) + '%';
-    setSolarProgress(planned ? verified / planned : 0, value.phase === 'running');
+    setSolarProgress(planned ? verified / planned : 0, value.phase);
     targets.forEach(({ name, bar, label, percent }, index) => {
       const count = index ? value.backup : value.local;
       bar.closest('li').hidden = count === undefined;
@@ -150,7 +150,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   function reportUnavailable() {
     panel.hidden = false;
     panel.dataset.phase = 'unavailable';
-    setSolarProgress(undefined, false);
+    setSolarProgress(undefined, 'unavailable');
     resume.disabled = true;
     status.textContent = current ? 'Painel desconectado. O progresso abaixo é o último confirmado pelo leitor.' :
       'Aguardando conexão com o leitor para consultar a reconstrução.';
@@ -265,7 +265,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       enabled = false;
       request?.controller.abort();
       request = current = undefined;
-      setSolarProgress(0, false);
+      setSolarProgress(0, 'idle');
       clearTimeout(poll);
       clearInterval(clock);
       if (dialog.open) dialog.close();
