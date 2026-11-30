@@ -164,6 +164,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     console.info('[rhea-telegram] queue', { phase: 'rebuildnext', state: result.state, ms: now() - started,
       ...(result.issue && { code: result.issue.code, side: result.issue.side }),
       ...(result.issue?.detail && { detail: result.issue.detail }),
+      ...(result.state === 'rate_limited' && { scope: scopeOf(result), retryAfter: result.retryAfter }),
+      ...(result.verification && { verification: result.verification }),
       ...(result.issue?.unexpectedCount && { unexpectedCount: result.issue.unexpectedCount }),
       ...(result.issue?.missingCount && { missingCount: result.issue.missingCount }),
       // Categories, positions and counts of a divergent post, so the next occurrence names its field in the log.

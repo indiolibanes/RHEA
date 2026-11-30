@@ -124,8 +124,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       unreadable: value.job ? 'O leitor não conseguiu validar o registro da reconstrução. Arquive-o para liberar uma nova tarefa.' :
         'O leitor não conseguiu validar o registro da reconstrução. Verifique o armazenamento no Railway.',
       running: 'Reconstrução em andamento na nuvem. Pode fechar esta aba.',
-      waiting: 'O Telegram pediu uma pausa. O leitor retoma automaticamente.',
-      verifying: 'O leitor está conferindo uma publicação no destino antes de continuar.',
+      waiting: 'O Telegram pediu uma pausa. O leitor guarda o progresso e tenta novamente ao fim da espera.',
+      verifying: 'O leitor está conferindo as cópias registradas antes de continuar.',
       stopped: 'Cópia interrompida. ' + (interruptionReason(value.issue, value.backup !== undefined) ||
         'O progresso verificado foi preservado.'),
       done: 'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',

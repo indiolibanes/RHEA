@@ -56,6 +56,7 @@ async function world(t, { pooled = false, current = 206, selected = 37, requests
       }
       if (query instanceof Api.messages.GetReplies) {
         reads.count++;
+        fault.beforeRead?.(query);
         if (fault.readFlood) { const seconds = fault.readFlood; fault.readFlood = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
         const backup = query.peer.channelId.toString() === '22222';
         const all = store[backup ? 18 : query.msgId];
@@ -199,4 +200,40 @@ test('a clean browser session finds the approved reconstruction on the reader, b
   w.restart();
   assert.deepEqual((await w.queue()).selection, plan, 'the journal on the volume is the source of truth');
   assert.equal(count(w.rpc).total, before, 'asking for the queue never calls Telegram');
+});
+
+test('a rate limit at final backup verification resumes from the last successful check', async t => {
+  const w = await world(t, { pooled: true, current: 413, selected: 0, requests: 0 });
+  const plan = { ...w.plan, order: w.store[8].map(post => post.id) };
+  const preview = await w.call('preview', plan);
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).state,
+    'mirror_progress');
+
+  // Telegram first pauses the primary read, then pauses the final check of the source.
+  // Each retry must keep the completed 413-item backup check.
+  const pausedTopics = [9, 8];
+  let backupScans = 0;
+  w.fault.beforeRead = query => {
+    if (w.sends[18].length !== plan.order.length) return;
+    if (query.peer.channelId.toString() === '22222' && query.offsetId === 0) backupScans++;
+    if (query.msgId === pausedTopics[0]) {
+      pausedTopics.shift();
+      throw new FloodWaitError({ capture: 30, request: query });
+    }
+  };
+  let wait;
+  for (let batch = 0; batch < 120; batch++) {
+    wait = await w.call('next', plan);
+    if (wait.state !== 'mirror_progress') break;
+  }
+  for (let i = 0; i < 2; i++) {
+    assert.equal(wait.state, 'rate_limited');
+    assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+    assert.equal((await w.call('next', plan)).state, 'rate_limited');
+    w.advance(30_001);
+    wait = await w.call('next', plan);
+  }
+  assert.equal(wait.state, 'mirror_done');
+  assert.equal(wait.mirror.copies.length, 413);
+  assert.equal(backupScans, 1);
 });
