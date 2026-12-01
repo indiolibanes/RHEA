@@ -1,11 +1,11 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
-import { acceptsInput, inputFor, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
+import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
 import { stagingControl } from './staging.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
-import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
+import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, completedLetter, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
   rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, pauseRebuild, telegramFailureCode, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
   rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
@@ -31,6 +31,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   const staging = stagingControl(config, now);
   const mirror = mirrorControl(config, now);
   let organization;
+  let cleanupApproval;
   let pending;
   let busy = false;
   // Telegram throttles methods, not the account as a whole: a wait on sending does not stop reads, and the
@@ -306,6 +307,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       mirror.reset();
       organization = queuedPlan = undefined;
       clearTimeout(queueTimer);
+      cleanupApproval = undefined;
       await store.clear();
       if (saved) {
         try {
@@ -317,10 +319,42 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       return { state: 'disconnected' };
     }
     // Status and approval bookkeeping never touch Telegram; a batch needs reads and writes; everything else reads.
-    const batch = operation === 'catalogcaptions' || operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
+    const batch = (isRebuildMaintenance(operation) && operation !== 'rebuildcleanuppreview') || operation === 'catalogcaptions' || operation === 'rebuildnext' || operation === 'organizenext' || operation === 'mirrornext';
     const held = operation === 'rebuildstatus' || operation === 'organizestatus' || operation === 'mirrorstatus' ? 0 :
       batch ? waitFor('read', 'write') : waitFor('read');
     if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
+    if (isRebuildMaintenance(operation)) {
+      if (!saved) return { state: 'disconnected' };
+      if (!config.rebuildEnabled) return { state: 'not_allowed' };
+      if (executingRebuild || queuedPlan || queueLoading || cancellation) return { state: 'busy' };
+      if (operation === 'rebuilddestinations') {
+        return withClient(saved, client => client.ensureLetterDestination(input), { deadline: rebuildDeadline });
+      }
+      const preview = operation === 'rebuildcleanuppreview';
+      let approved;
+      if (preview) {
+        cleanupApproval = undefined;
+        const log = await completedLetter(config, input.letter);
+        if (!log) return { state: 'rebuild_cleanup_blocked' };
+        approved = { selection: log.selection, evidence: log.evidence, source: input.source, closeOriginal: input.closeOriginal };
+      } else {
+        approved = cleanupApproval;
+        if (!approved || approved.expires <= now() || approved.approval !== input.approval) {
+          return { state: 'rebuild_cleanup_blocked' };
+        }
+        cleanupApproval = undefined;
+      }
+      const { selection, evidence, source, closeOriginal } = approved;
+      const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, selection, selection) }, now);
+      const result = await withClient(saved, client => controller.handle(preview ? 'cleanup-preview' : 'cleanup-commit',
+        { evidence, source, closeOriginal }, client), { deadline: rebuildDeadline });
+      if (!preview || result.state !== 'rebuild_cleanup_preview') {
+        return result.state.startsWith('mirror_') ? { state: 'rebuild_cleanup_blocked' } : result;
+      }
+      const approval = randomBytes(32).toString('base64url');
+      cleanupApproval = { ...approved, approval, expires: now() + 5 * 60_000 };
+      return { ...result, approval, letter: selection.letter, closeOriginal };
+    }
     if (operation === 'inventory') {
       if (!saved) return { state: 'disconnected' };
       return withClient(saved, client => client.inventory());

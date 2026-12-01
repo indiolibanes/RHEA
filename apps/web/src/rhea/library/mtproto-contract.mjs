@@ -1,5 +1,5 @@
 import { catalogCaptionInput, catalogCaptionResponse } from './catalog-caption-contract.mjs';
-import { forumInput, forumResponse, isForumOperation } from './forum-contract.mjs';
+import { forumId, forumInput, forumResponse, isForumOperation } from './forum-contract.mjs';
 import { isMirrorOperation, mirrorInput, mirrorIssue, mirrorResponse } from './mirror-contract.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, rebuildPublicationLimit } from './organization-contract.mjs';
 
@@ -11,6 +11,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   mirrorstatus: 'POST', mirrorpreview: 'POST', mirrorapprove: 'POST', mirrornext: 'POST',
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
+  rebuilddestinations: 'POST', rebuildcleanuppreview: 'POST', rebuildcleanup: 'POST',
   rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
@@ -22,6 +23,8 @@ const statusCodes = {
   forum_topics: 200, forum_page: 200, forum_disabled: 409, forum_unavailable: 409,
   forum_changed: 409, forum_cursor_invalid: 400, forum_general: 409,
   mirror_disabled: 409, mirror_ineligible: 409, mirror_changed: 409, mirror_recovery: 409,
+  rebuild_topic_ready: 200, rebuild_topic_blocked: 409,
+  rebuild_cleanup_preview: 200, rebuild_cleanup_done: 200, rebuild_cleanup_partial: 409, rebuild_cleanup_blocked: 409,
   rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
   rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
@@ -31,8 +34,11 @@ export function operationAllowed(operation, method) {
   return typeof operation === 'string' && Object.hasOwn(routes, operation) && routes[operation] === method;
 }
 
+export const isRebuildMaintenance = operation =>
+  ['rebuilddestinations', 'rebuildcleanuppreview', 'rebuildcleanup'].includes(operation);
+
 export function acceptsInput(operation) {
-  return isForumOperation(operation) || isOrganizationOperation(operation) ||
+  return isRebuildMaintenance(operation) || isForumOperation(operation) || isOrganizationOperation(operation) ||
     ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
 }
 
@@ -41,6 +47,22 @@ const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$
 const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 export function inputFor(operation, value) {
+  if (operation === 'rebuilddestinations') {
+    return value && typeof value.letter === 'string' && /^[A-Z]$/.test(value.letter) &&
+      ['replacement', 'backup'].includes(value.target) && Object.keys(value).length === 2 ?
+      { letter: value.letter, target: value.target } : null;
+  }
+  if (operation === 'rebuildcleanuppreview') {
+    return value && typeof value.letter === 'string' && /^[A-Z]$/.test(value.letter) &&
+      ['requests', 'topic', 'both'].includes(value.source) &&
+      Object.keys(value).every(key => ['letter', 'source', 'closeOriginal'].includes(key)) &&
+      (!Object.hasOwn(value, 'closeOriginal') || (value.closeOriginal === true && value.source !== 'requests')) ?
+      { letter: value.letter, source: value.source, ...(value.closeOriginal && { closeOriginal: true }) } : null;
+  }
+  if (operation === 'rebuildcleanup') {
+    return value && value.confirm === true && approvalToken(value.approval) && Object.keys(value).length === 2 ?
+      { approval: value.approval, confirm: true } : null;
+  }
   if (operation === 'catalogcaptions') return catalogCaptionInput(value);
   if (operation === 'rebuildcancel' || operation === 'rebuildresume') {
     return value?.confirm === true && jobToken(value.job) && Object.keys(value).length === 2 ?
@@ -121,6 +143,43 @@ export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
+  if (state.startsWith('rebuild_topic_') && operation !== 'rebuilddestinations') return mtprotoResult('unavailable');
+  if (state.startsWith('rebuild_cleanup_') && !['rebuildcleanuppreview', 'rebuildcleanup'].includes(operation)) {
+    return mtprotoResult('unavailable');
+  }
+  if (state === 'rebuild_topic_ready') {
+    const topic = extra.topic;
+    if (!topic || !forumId(topic.id) || typeof topic.title !== 'string' || !topic.title ||
+        !preciseId(extra.channelId)) return mtprotoResult('unavailable');
+    body.topic = { id: topic.id, title: topic.title.slice(0, 128) };
+    body.channelId = extra.channelId;
+  }
+  if (state === 'rebuild_topic_blocked' && ['permission', 'unconfigured', 'incomplete', 'ambiguous', 'closed', 'occupied', 'unverified']
+    .includes(extra.reason)) body.reason = extra.reason;
+  if (state === 'rebuild_cleanup_preview') {
+    if (operation !== 'rebuildcleanuppreview' || !approvalToken(extra.approval) ||
+        typeof extra.letter !== 'string' || !/^[A-Z]$/.test(extra.letter) ||
+        !Array.isArray(extra.topics) || !extra.topics.length || extra.topics.length > 2 ||
+        extra.topics.some(topic => !forumId(topic?.id) || typeof topic.title !== 'string' ||
+          !Array.isArray(topic.ids) || !topic.ids.length || topic.ids.length > rebuildPublicationLimit ||
+          new Set(topic.ids).size !== topic.ids.length || topic.ids.some(id => !forumId(id) || id <= topic.id))) {
+      return mtprotoResult('unavailable');
+    }
+    body.approval = extra.approval;
+    body.letter = extra.letter;
+    if (extra.closeOriginal === true) body.closeOriginal = true;
+    body.topics = extra.topics.map(({ id, title, ids }) => ({ id, title: title.slice(0, 300), ids }));
+  }
+  if (['rebuild_cleanup_done', 'rebuild_cleanup_partial'].includes(state)) {
+    if (operation !== 'rebuildcleanup' || !Number.isInteger(extra.deleted) || !Number.isInteger(extra.total) ||
+        extra.total < 1 || extra.total > rebuildPublicationLimit || extra.deleted < 0 || extra.deleted > extra.total ||
+        (state === 'rebuild_cleanup_done' && extra.deleted !== extra.total)) return mtprotoResult('unavailable');
+    body.deleted = extra.deleted;
+    body.total = extra.total;
+    if (state === 'rebuild_cleanup_done' && ['closed', 'occupied', 'unverified'].includes(extra.originalTopic)) {
+      body.originalTopic = extra.originalTopic;
+    }
+  }
   if (['rebuildpreview', 'rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
   // Only the authenticated, read-only queue route may disclose an activity or its pinned plan.
   if (state === 'rebuild_queue' && operation !== 'rebuildqueue') return mtprotoResult('unavailable');
@@ -172,7 +231,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   }
   if (state === 'rate_limited' && Number.isInteger(extra.retryAfter) && extra.retryAfter > 0 && extra.retryAfter <= 2_147_483_647) {
     body.retryAfter = extra.retryAfter;
-    if (isOrganizationOperation(operation) && Number.isSafeInteger(extra.retryAt) && extra.retryAt > 0) body.retryAt = extra.retryAt;
+    if ((isOrganizationOperation(operation) || isRebuildMaintenance(operation)) && Number.isSafeInteger(extra.retryAt) && extra.retryAt > 0) body.retryAt = extra.retryAt;
   }
   return Response.json(body, { status, headers: {
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',

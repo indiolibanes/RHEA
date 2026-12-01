@@ -4,7 +4,7 @@ import { mirrorLimit, mirrorTestTopic } from '../src/rhea/library/mirror-contrac
 import { insertedCovers, rebuildIntakeScan, rebuildLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 import { captionWithReleaseName, hasReleaseCaption } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
-import { belongsToGeneral } from './forum.mjs';
+import { belongsToGeneral, topicEmptiness } from './forum.mjs';
 
 export class MirrorPreflightError extends Error {
   constructor(side, code, postId, detail, context = {}) {
@@ -570,6 +570,25 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     } else if (entry.title !== names[side]) reject(dual && side !== 'source' ? 'dual_topic_name' : 'topic_name');
     return {
       peer, topicId, title: chat.title + ' / ' + entry.title,
+      async closeIfEmpty() {
+        const history = await invoke(new Api.messages.GetReplies({ peer, msgId: topicId, offsetId: 0, limit: 2,
+          offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0 }));
+        const empty = topicEmptiness(history, topicId, scope.channelId);
+        if (empty !== 'empty') return empty;
+        if (!entry.closed) {
+          await invoke(new Api.messages.EditForumTopic({ peer, topicId, closed: true }), { maxRetryCount: 0 });
+        }
+        const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [topicId] }));
+        return result?.topics?.some(item => item.className === 'ForumTopic' && item.id === topicId &&
+          item.title === entry.title && item.closed) ? 'closed' : 'unverified';
+      },
+      async remove(id) {
+        const channel = new Api.InputChannel({ channelId: chat.id, accessHash: chat.accessHash });
+        await invoke(new Api.channels.DeleteMessages({ channel, id }), { maxRetryCount: 0 });
+        const result = await invoke(new Api.channels.GetMessages({ channel, id: id.map(value => new Api.InputMessageID({ id: value })) }));
+        const absent = new Set(result.messages?.filter(message => message.className === 'MessageEmpty').map(message => message.id));
+        return id.filter(value => absent.has(value)).length;
+      },
       async read({ requireEmpty = false } = {}) {
         const ordered = (organization && side === 'source') || (rebuild && side === 'intake');
         const page = (offsetId, limit) => resolve(new Api.messages.GetReplies({
@@ -685,6 +704,15 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     sourceTitle: intake ? from.title + ' + ' + intake.title : from.title, destinationTitle: target.title,
     readSource, readDestination: target.read, copy: target.copy,
     get sourceRevision() { return sourceRevision; },
+    ...(rebuild?.order && dual && { closeOriginal: from.closeIfEmpty, cleanupTargets(source) {
+      const incoming = new Set(rebuild.ids);
+      const targets = [
+        ...(source === 'requests' || source === 'both' ? [[intake, rebuild.ids]] : []),
+        ...(source === 'topic' || source === 'both' ? [[from, rebuild.order.filter(id => !incoming.has(id))]] : []),
+      ];
+      return targets.filter(([, ids]) => ids.length)
+        .map(([topic, ids]) => ({ id: topic.topicId, title: topic.title, ids, remove: topic.remove }));
+    } }),
     ...(dual && { local: destinationTransport(local) }),
     async verifyMedia(posts) {
       if (dual || rebuild) return true;

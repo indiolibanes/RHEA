@@ -4,7 +4,7 @@ import { isMirrorOperation } from '../../../src/rhea/library/mirror-contract.mjs
 import { isOrganizationOperation, isRebuildOperation, rebuildDeadline, rebuildRequestLimit,
   rebuildResponseLimit } from '../../../src/rhea/library/organization-contract.mjs';
 import { boundedTelegramJson } from '../../../src/rhea/library/telegram-contract.mjs';
-import { acceptsInput, inputFor, mtprotoResult, operationAllowed, overviewLimit } from '../../../src/rhea/library/mtproto-contract.mjs';
+import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed, overviewLimit } from '../../../src/rhea/library/mtproto-contract.mjs';
 
 function connector(env) {
   try {
@@ -35,12 +35,13 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const cancel = operation === 'rebuildcancel';
   const resume = operation === 'rebuildresume';
   const captions = operation === 'catalogcaptions';
-  if (staging || forum || mirror || organize || queue || cancel || resume || captions) {
+  const maintenance = isRebuildMaintenance(operation);
+  if (staging || forum || mirror || organize || queue || cancel || resume || captions || maintenance) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
     if (!sameOrigin) return mtprotoResult('not_allowed');
-    if ((operation === 'stagecopy' || forum || organize || cancel || resume || captions || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    if ((operation === 'stagecopy' || forum || organize || cancel || resume || captions || maintenance || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
       return mtprotoResult('invalid_request');
     }
   }
@@ -68,7 +69,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   if (!input) return mtprotoResult('invalid_request');
   try {
     const result = await fetcher(config.origin + '/v1/' + operation, {
-      method: request.method, redirect: 'manual', signal: AbortSignal.timeout(rebuild || resume ? rebuildDeadline + 5000 : 26_000),
+      method: request.method, redirect: 'manual', signal: AbortSignal.timeout(rebuild || resume || maintenance ? rebuildDeadline + 5000 : 26_000),
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': actor,
         'CF-Access-Client-Id': config.clientId, 'CF-Access-Client-Secret': config.clientSecret,
         ...(acceptsBody ? { 'Content-Type': 'application/json' } : {}) },

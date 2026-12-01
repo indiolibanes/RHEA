@@ -9,6 +9,19 @@ export function belongsToGeneral(message) {
   return !reply || (!reply.forumTopic && (reply.replyToTopId == null || reply.replyToTopId === generalTopicId));
 }
 
+// Only the topic creation message may remain. A partial or inconsistent reply cannot prove emptiness.
+export function topicEmptiness(result, topicId, channelId) {
+  const messages = result?.messages;
+  if (result?.inexact || result?.offsetIdOffset || !Array.isArray(messages)) return 'unverified';
+  const count = result.className === 'messages.Messages' ? messages.length : result.count;
+  if (!Number.isInteger(count) || count < 0) return 'unverified';
+  if (messages.some(message => message.id !== topicId)) return 'occupied';
+  if (count > 1) return 'occupied';
+  if (count > messages.length || messages.length > 1 || messages.some(message =>
+    message.className !== 'MessageService' || message.peerId?.channelId?.toString() !== channelId)) return 'unverified';
+  return 'empty';
+}
+
 const positive = value => Number.isInteger(value) && value > 0;
 const signers = ({ actor, ownerId, key, forum }) => {
   const mac = text => createHmac('sha256', key).update(JSON.stringify(['forum-v1', actor, ownerId, forum.channelId, text])).digest();
