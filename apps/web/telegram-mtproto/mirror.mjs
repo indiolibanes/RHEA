@@ -764,7 +764,12 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
             }
           }
         }
-        return { state: 'rebuild_cleanup_done', deleted, total };
+        let originalTopic;
+        if (input.closeOriginal) {
+          try { originalTopic = await plan.transport.closeOriginal(); }
+          catch { originalTopic = 'unverified'; }
+        }
+        return { state: 'rebuild_cleanup_done', deleted, total, ...(originalTopic && { originalTopic }) };
       }
       if (operation === 'mirrorresume') {
         if (!rebuild?.selection || !previous?.selection || previous.scope !== scope || result.state === 'mirror_done') {

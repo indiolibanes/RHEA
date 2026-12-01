@@ -54,8 +54,10 @@ export function inputFor(operation, value) {
   }
   if (operation === 'rebuildcleanuppreview') {
     return value && typeof value.letter === 'string' && /^[A-Z]$/.test(value.letter) &&
-      ['requests', 'topic', 'both'].includes(value.source) && Object.keys(value).length === 2 ?
-      { letter: value.letter, source: value.source } : null;
+      ['requests', 'topic', 'both'].includes(value.source) &&
+      Object.keys(value).every(key => ['letter', 'source', 'closeOriginal'].includes(key)) &&
+      (!Object.hasOwn(value, 'closeOriginal') || (value.closeOriginal === true && value.source !== 'requests')) ?
+      { letter: value.letter, source: value.source, ...(value.closeOriginal && { closeOriginal: true }) } : null;
   }
   if (operation === 'rebuildcleanup') {
     return value && value.confirm === true && approvalToken(value.approval) && Object.keys(value).length === 2 ?
@@ -152,7 +154,7 @@ export function mtprotoResult(state, extra = {}, operation) {
     body.topic = { id: topic.id, title: topic.title.slice(0, 128) };
     body.channelId = extra.channelId;
   }
-  if (state === 'rebuild_topic_blocked' && ['permission', 'unconfigured', 'incomplete', 'ambiguous', 'closed', 'unverified']
+  if (state === 'rebuild_topic_blocked' && ['permission', 'unconfigured', 'incomplete', 'ambiguous', 'closed', 'occupied', 'unverified']
     .includes(extra.reason)) body.reason = extra.reason;
   if (state === 'rebuild_cleanup_preview') {
     if (operation !== 'rebuildcleanuppreview' || !approvalToken(extra.approval) ||
@@ -165,6 +167,7 @@ export function mtprotoResult(state, extra = {}, operation) {
     }
     body.approval = extra.approval;
     body.letter = extra.letter;
+    if (extra.closeOriginal === true) body.closeOriginal = true;
     body.topics = extra.topics.map(({ id, title, ids }) => ({ id, title: title.slice(0, 300), ids }));
   }
   if (['rebuild_cleanup_done', 'rebuild_cleanup_partial'].includes(state)) {
@@ -173,6 +176,9 @@ export function mtprotoResult(state, extra = {}, operation) {
         (state === 'rebuild_cleanup_done' && extra.deleted !== extra.total)) return mtprotoResult('unavailable');
     body.deleted = extra.deleted;
     body.total = extra.total;
+    if (state === 'rebuild_cleanup_done' && ['closed', 'occupied', 'unverified'].includes(extra.originalTopic)) {
+      body.originalTopic = extra.originalTopic;
+    }
   }
   if (['rebuildpreview', 'rebuildapprove', 'rebuildstatus'].includes(operation) && state === 'mirror_progress' && extra.queued === true) body.queued = true;
   // Only the authenticated, read-only queue route may disclose an activity or its pinned plan.

@@ -485,7 +485,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
     for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       if (byLetter.has(letter)) continue;
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
-      if (current.topic && ['found', 'missing'].includes(replacement.state)) byLetter.set(letter, { letter, series: 0, files: 0 });
+      if (current.topic && ['found', 'missing', 'closed'].includes(replacement.state)) byLetter.set(letter, { letter, series: 0, files: 0 });
     }
     let needsRefresh = byLetter.size === 0;
     const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
@@ -495,7 +495,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
         current.state === 'missing' ? 'Sem tópico atual' : 'Confira qual é o tópico atual';
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
         replacement.state === 'missing' ? 'O destino [NEW] será criado ao escolher a letra' :
-          replacement.state === 'closed' ? 'Destino [NEW] fechado' : 'Confira qual é o destino [NEW]';
+          replacement.state === 'closed' ? 'Destino [NEW] fechado · será reaberto se estiver vazio' : 'Confira qual é o destino [NEW]';
       if (!current.topic || replacement.state !== 'found') needsRefresh = true;
       const button = node('button', 'Organizar letra ' + letter);
       button.type = 'button';
@@ -734,7 +734,7 @@ async function loadBackup(context) {
   get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
   const result = await inLane(async () => {
     if (request.signal.aborted) return { state: 'unavailable' };
-    if (!context.target && context.current && context.replacementState === 'missing') {
+    if (!context.target && context.current && ['missing', 'closed'].includes(context.replacementState)) {
       get('backup-status').textContent = 'Preparando Letter ' + context.letter + ' [NEW] no grupo de origem…';
       const local = await ensureDestination(context.letter, 'replacement', request.signal);
       if (local.state !== 'found' || local.channelId !== context.channelId) return local.state === 'found' ?
@@ -746,7 +746,7 @@ async function loadBackup(context) {
     if (!context.target || !context.current) return { state: context.current && ['closed', 'ambiguous'].includes(context.replacementState) ?
       context.replacementState : 'missing_local' };
     const backup = await checkForum(context.letter, 'backup', request.signal);
-    return backup.state === 'missing' && !request.signal.aborted ?
+    return ['missing', 'closed'].includes(backup.state) && !request.signal.aborted ?
       ensureDestination(context.letter, 'backup', request.signal) : backup;
   }).catch(() => ({ state: 'unavailable' }));
   if (request.signal.aborted || rebuildSelection !== context) return;
@@ -784,6 +784,12 @@ const cleanupLetter = get('cleanup-letter');
 const cleanupPreview = get('cleanup-preview');
 const cleanupDialog = get('cleanup-dialog');
 const cleanupStatus = get('cleanup-status');
+const cleanupSource = get('cleanup-source');
+const closeOriginal = get('cleanup-close-original');
+cleanupSource.addEventListener('change', () => {
+  closeOriginal.disabled = cleanupSource.value === 'requests';
+  if (closeOriginal.disabled) closeOriginal.checked = false;
+});
 let cleanupApproval;
 cleanupLetter.append(...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => Object.assign(node('option', letter), { value: letter })));
 
@@ -794,7 +800,9 @@ get('cleanup-form').addEventListener('submit', async event => {
   cleanupStatus.textContent = 'Conferindo as publicações no [NEW] e no backup…';
   try {
     const letter = cleanupLetter.value;
-    const result = await inLane(() => maintenance('rebuildcleanuppreview', { letter, source: get('cleanup-source').value }));
+    const selection = { letter, source: cleanupSource.value,
+      ...(closeOriginal.checked && !closeOriginal.disabled && { closeOriginal: true }) };
+    const result = await inLane(() => maintenance('rebuildcleanuppreview', selection));
     if (result.state !== 'rebuild_cleanup_preview') {
       if (result.state === 'rate_limited') recordTelegramWait(result);
       cleanupStatus.textContent = result.state === 'rebuild_cleanup_blocked' ?
@@ -803,7 +811,8 @@ get('cleanup-form').addEventListener('submit', async event => {
       return;
     }
     cleanupApproval = result.approval;
-    get('cleanup-summary').textContent = 'Letra ' + result.letter + ' · exclusão definitiva das publicações listadas.';
+    get('cleanup-summary').textContent = 'Letra ' + result.letter + ' · exclusão definitiva das publicações listadas.' +
+      (result.closeOriginal ? ' O tópico original será fechado se ficar vazio.' : '');
     get('cleanup-topics').replaceChildren(...result.topics.map(topic => {
       const item = node('li', topic.title + ' · ' + topic.ids.length + ' publicações');
       const details = node('details');
@@ -829,7 +838,9 @@ get('cleanup-submit').addEventListener('click', async () => {
   try {
     const result = await inLane(() => maintenance('rebuildcleanup', { approval, confirm: true }));
     if (result.state === 'rate_limited') recordTelegramWait(result);
-    cleanupStatus.textContent = result.state === 'rebuild_cleanup_done' ? result.deleted + ' exclusões confirmadas no Telegram.' :
+    const closure = { closed: ' O tópico original foi fechado.', occupied: ' O tópico original ainda contém publicações.',
+      unverified: ' O fechamento do tópico original não pôde ser confirmado.' }[result.originalTopic] ?? '';
+    cleanupStatus.textContent = result.state === 'rebuild_cleanup_done' ? result.deleted + ' exclusões confirmadas no Telegram.' + closure :
       result.state === 'rebuild_cleanup_partial' ? result.deleted + ' de ' + result.total +
         ' exclusões confirmadas. Confira o tópico de origem antes de tentar novamente.' :
       result.state === 'rebuild_cleanup_blocked' ? 'A exclusão foi bloqueada. Gere outra prévia para conferir as cópias.' :
@@ -923,6 +934,7 @@ function destinationMessage(state, letter) {
     source: 'O tópico encontrado é a origem. Use outro tópico.',
     missing_local: 'A preparação precisa do tópico atual da letra e de um destino [NEW] aberto.',
     permission: 'A conta conectada precisa ser proprietária do grupo para preparar o tópico.',
+    occupied: 'O destino fechado ainda contém publicações. Confira o conteúdo antes de reabrir o tópico.',
     unverified: 'O leitor não conseguiu confirmar o tópico no Telegram. Confira novamente antes de publicar.',
     unconfigured: 'O grupo de backup ainda precisa ser autorizado no Railway.',
     adapter_update: 'A consulta ao backup precisa da versão atual da RHEA no Railway e no Private.',

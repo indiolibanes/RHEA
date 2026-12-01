@@ -46,6 +46,32 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         return { className: 'ChatInviteAlready', chat: { className: 'Channel', id: titular ? 11111n : 22222n, accessHash: 4n,
           title: titular ? 'Fixture titular' : 'Fixture backup', forum: true, megagroup: true, creator: true } };
       }
+      if (query instanceof Api.messages.GetForumTopics) {
+        const backup = query.peer.channelId.toString() === '22222';
+        const ids = Object.keys(names).map(Number).filter(id => backup ? id === 18 : id !== 18);
+        return { count: ids.length, topics: ids.map(id => ({ className: 'ForumTopic', id, title: names[id], closed: Boolean(closed[id]) })) };
+      }
+      if (query instanceof Api.messages.CreateForumTopic) {
+        const id = query.peer.channelId.toString() === '22222' ? 18 : 9;
+        assert.equal(names[id], undefined);
+        names[id] = query.title;
+        return { updates: [{ className: 'UpdateMessageID', randomId: query.randomId, id }] };
+      }
+      if (query instanceof Api.messages.EditForumTopic) {
+        const id = query.peer.channelId.toString() === '22222' ? 18 : query.topicId;
+        closed[id] = query.closed;
+        return { updates: [] };
+      }
+      if (query instanceof Api.channels.DeleteMessages) {
+        assert.equal(query.channel.channelId.toString(), '11111');
+        for (const topic of [1, 8]) store[topic].splice(0, store[topic].length, ...store[topic].filter(post => !query.id.includes(post.id)));
+        return {};
+      }
+      if (query instanceof Api.channels.GetMessages) {
+        assert.equal(query.channel.channelId.toString(), '11111');
+        const posts = [...store[1], ...store[8]];
+        return { messages: query.id.map(({ id }) => posts.find(post => post.id === id) ?? { className: 'MessageEmpty', id }) };
+      }
       if (query instanceof Api.messages.GetForumTopicsByID) {
         const [id] = query.topics;
         const backup = query.peer.channelId.toString() === '22222';
@@ -1098,4 +1124,57 @@ test('a corrected-caption copy stops on a real formatting change, names it, and 
   const done = await waitFor('done');
   assert.deepEqual([done.local, done.backup], [2, 2]);
   assert.deepEqual(w.sends, { 9: order, 18: order }, 'the already sent posts were recognised and not published again');
+});
+
+test('creates missing letter destinations, reuses them, and reopens only a verified empty topic', async t => {
+  const w = await world(t, { current: 2, selected: 1, requests: 2 });
+  delete w.names[9];
+  delete w.names[18];
+  const local = await w.call('destinations', { letter: 'K', target: 'replacement' });
+  const backup = await w.call('destinations', { letter: 'K', target: 'backup' });
+  assert.deepEqual(local.topic, { id: 9, title: 'Letter K [NEW]' });
+  assert.deepEqual(backup.topic, { id: 18, title: 'Letter K' });
+  assert.deepEqual(await w.call('destinations', { letter: 'K', target: 'replacement' }), local);
+  w.closed[9] = true;
+  assert.deepEqual(await w.call('destinations', { letter: 'K', target: 'replacement' }), local);
+  assert.equal(w.closed[9], false);
+  w.closed[18] = true;
+  w.store[18].push(doc(500, 'Occupied', 18, 22222n));
+  assert.deepEqual(await w.call('destinations', { letter: 'K', target: 'backup' }),
+    { state: 'rebuild_topic_blocked', reason: 'occupied' });
+  assert.equal(w.closed[18], true);
+});
+
+test('only deletes publications from the approved letter and closes the empty original topic by request', async t => {
+  const w = await world(t, { current: 2, selected: 2, requests: 4 });
+  const original = w.store[8].map(post => post.id);
+  const unselected = w.store[1].map(post => post.id).filter(id => !w.plan.ids.includes(id));
+  const plan = { ...w.plan, order: [...original, ...w.plan.ids] };
+  await w.enableQueue();
+  const copyPreview = await w.call('preview', plan);
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: copyPreview.mirror.approval })).queued, true);
+  for (let i = 0; i < 100 && (await w.queue()).activity.phase !== 'done'; i++) await delay(50);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.equal((await w.call('cleanuppreview', { letter: 'K', source: 'requests', closeOriginal: true })).state, 'invalid_request');
+  const preview = await w.call('cleanuppreview', { letter: 'K', source: 'both', closeOriginal: true });
+  assert.equal(preview.state, 'rebuild_cleanup_preview');
+  assert.equal(preview.closeOriginal, true);
+  assert.deepEqual(preview.topics.map(({ id, ids }) => [id, ids]), [[1, w.plan.ids], [8, original]]);
+  assert.equal(w.store[8].length, 2);
+  assert.equal(w.store[1].length, 4);
+
+  const copy = w.store[18].pop();
+  assert.equal((await w.call('cleanup', { approval: preview.approval, confirm: true })).state, 'rebuild_cleanup_blocked');
+  assert.equal(w.store[8].length, 2);
+  assert.equal(w.store[1].length, 4);
+  w.store[18].push(copy);
+  const fresh = await w.call('cleanuppreview', { letter: 'K', source: 'both', closeOriginal: true });
+  assert.deepEqual(await w.call('cleanup', { approval: fresh.approval, confirm: true }),
+    { state: 'rebuild_cleanup_done', deleted: 4, total: 4, originalTopic: 'closed' });
+  assert.equal(w.closed[8], true);
+  assert.equal(w.closed[1], undefined);
+  assert.equal(w.store[8].length, 0);
+  assert.deepEqual(w.store[1].map(post => post.id), unselected);
+  assert.equal(w.store[9].length, 4);
+  assert.equal(w.store[18].length, 4);
 });

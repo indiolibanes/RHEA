@@ -58,7 +58,7 @@ For a two-destination reconstruction, the typical topology is:
 | Organized destination (same forum) | Letter K [NEW] |
 | Backup destination (separate private forum) | Letter K |
 
-Both selected destinations must be empty at the relevant preflight and approval checks. The reader preserves the existing supported publications and inserts the selected incoming works at reviewed positions, verifies the organized copy before continuing to the backup, and retains evidence per destination. A completed letter can be reconstructed again only after the applicable destinations are empty and a fresh plan is approved.
+When a letter is selected, RHEA can create missing destinations in the configured forums or reopen a uniquely matched closed destination whose history is empty. Both selected destinations must be empty at the relevant preflight and approval checks. The reader preserves the existing supported publications and inserts the selected incoming works at reviewed positions, verifies the organized copy before continuing to the backup, and retains evidence per destination. A completed letter can be reconstructed again only after the applicable destinations are empty and a fresh plan is approved.
 
 The activity dashboard reports the active letter, destination, verification counts, progress, estimated remaining time when available and Telegram-request read/write counts. Telegram-imposed waits have a countdown. A known approved operation can be reopened using its saved state; an uncertain send receipt requires manual inspection rather than blind resending. Cancellation is a stop/recovery control, not rollback or deletion.
 
@@ -182,7 +182,7 @@ The UI can also be [embedded in an existing Access-protected Telegram tab](docs/
 - History reads and reconstruction plans are bounded; incomplete inventories and unverified copy rights block physical publication.
 - Preview, explicit approval and execution are separate. The reader revalidates source/destination evidence and verifies the resulting order, captions and media metadata.
 - Persistent private journals record receipts and recovery state. Preserve the reader's session volume; unknown receipts require manual verification.
-- The pilot never deletes the source. Cancellation preserves already verified progress; unrestricted channel reconstruction and automated cleanup are outside the qualified scope.
+- Cancellation preserves already verified progress. After a two-destination reconstruction, the Letter step can preview cleanup for the selected Requests posts, the copied posts in the original letter topic, or both. Cleanup rechecks both copies and requires a separate confirmation. If selected, the original letter topic is closed after verified cleanup only when it is empty. Requests remains open.
 - Use material you own or have permission to republish. A private channel or administrator role does not itself grant redistribution rights.
 
 See the [MCP gateway security contract](docs/mcp-gateway.md), [Library MCP proposals](docs/library/04-mcp-contracts.md) and [Telegram feasibility matrix](docs/library/01-telegram-feasibility.md) for the exact boundaries.

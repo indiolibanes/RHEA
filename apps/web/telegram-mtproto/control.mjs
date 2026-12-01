@@ -336,7 +336,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         cleanupApproval = undefined;
         const log = await completedLetter(config, input.letter);
         if (!log) return { state: 'rebuild_cleanup_blocked' };
-        approved = { selection: log.selection, evidence: log.evidence, source: input.source };
+        approved = { selection: log.selection, evidence: log.evidence, source: input.source, closeOriginal: input.closeOriginal };
       } else {
         approved = cleanupApproval;
         if (!approved || approved.expires <= now() || approved.approval !== input.approval) {
@@ -344,16 +344,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         }
         cleanupApproval = undefined;
       }
-      const { selection, evidence, source } = approved;
+      const { selection, evidence, source, closeOriginal } = approved;
       const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, selection, selection) }, now);
       const result = await withClient(saved, client => controller.handle(preview ? 'cleanup-preview' : 'cleanup-commit',
-        { evidence, source }, client), { deadline: rebuildDeadline });
+        { evidence, source, closeOriginal }, client), { deadline: rebuildDeadline });
       if (!preview || result.state !== 'rebuild_cleanup_preview') {
         return result.state.startsWith('mirror_') ? { state: 'rebuild_cleanup_blocked' } : result;
       }
       const approval = randomBytes(32).toString('base64url');
       cleanupApproval = { ...approved, approval, expires: now() + 5 * 60_000 };
-      return { ...result, approval, letter: selection.letter };
+      return { ...result, approval, letter: selection.letter, closeOriginal };
     }
     if (operation === 'inventory') {
       if (!saved) return { state: 'disconnected' };

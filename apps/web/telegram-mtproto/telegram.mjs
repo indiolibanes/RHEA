@@ -5,7 +5,7 @@ import { Logger, LogLevel } from 'teleproto/extensions/Logger';
 import { computeCheck } from 'teleproto/Password';
 import { StringSession } from 'teleproto/sessions';
 import { readInventory } from './inventory.mjs';
-import { forumReader } from './forum.mjs';
+import { forumReader, topicEmptiness } from './forum.mjs';
 import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
 
@@ -35,7 +35,7 @@ const peerErrors = new Set(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'INVITE_HASH_I
   'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN', 'USER_BANNED_IN_CHANNEL']);
 const sessionErrors = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED']);
 const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages', 'messages.EditMessage',
-  'messages.CreateForumTopic', 'channels.DeleteMessages']);
+  'messages.CreateForumTopic', 'messages.EditForumTopic', 'channels.DeleteMessages']);
 
 // With keepAliveMs, one authorized connection serves consecutive operations instead of reconnecting for each
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
@@ -199,8 +199,25 @@ export function telegramClient(config, makeClient = (session, options) =>
             const candidates = [...topics.values()].map(topic => topic.hidden ? { ...topic, hidden: false, closed: true } : topic);
             const existing = alphabeticDestination(letter, candidates, undefined, backup ? 'letter' : 'replacement');
             if (existing.state === 'found') return ready(existing.topic);
-            if (existing.state !== 'missing') return blocked(existing.state === 'closed' ? 'closed' : 'ambiguous');
             const peer = peerFor(chat);
+            const verifyOpen = async (id, title) => {
+              const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [id] }));
+              const topic = result?.topics?.find(item => item.className === 'ForumTopic' && item.id === id &&
+                item.title === title && !item.closed && !item.hidden);
+              return topic ? ready(topic) : blocked('unverified');
+            };
+            if (existing.state === 'closed') {
+              const topic = existing.topic && topics.get(existing.topic.id);
+              if (!topic || topic.hidden) return blocked(topic ? 'closed' : 'ambiguous');
+              const { id, title } = topic;
+              const history = await invoke(new Api.messages.GetReplies({ peer, msgId: id, offsetId: 0, limit: 2,
+                offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0 }));
+              const empty = topicEmptiness(history, id, forum.channelId);
+              if (empty !== 'empty') return blocked(empty);
+              await invoke(new Api.messages.EditForumTopic({ peer, topicId: id, closed: false }), { maxRetryCount: 0 });
+              return verifyOpen(id, title);
+            }
+            if (existing.state !== 'missing') return blocked('ambiguous');
             const title = 'Letter ' + letter + (backup ? '' : ' [NEW]');
             const randomId = randomBytes(8).readBigInt64LE();
             const result = await invoke(new Api.messages.CreateForumTopic({ peer, title, randomId }), { maxRetryCount: 0 });
@@ -209,10 +226,7 @@ export function telegramClient(config, makeClient = (session, options) =>
               result?.updates?.find(update => update.message?.action?.className === 'MessageActionTopicCreate' &&
                 update.message.action.title === title && update.message.peerId?.channelId?.toString() === forum.channelId)?.message.id;
             if (!Number.isInteger(id) || id <= 1) return blocked('unverified');
-            const verified = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [id] }));
-            const topic = verified?.topics?.find(item => item.className === 'ForumTopic' && item.id === id &&
-              item.title === title && !item.closed && !item.hidden);
-            return topic ? ready(topic) : blocked('unverified');
+            return verifyOpen(id, title);
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {
