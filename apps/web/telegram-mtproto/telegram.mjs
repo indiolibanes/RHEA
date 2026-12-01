@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
 import { Api, TelegramClient } from 'teleproto';
 import { Logger, LogLevel } from 'teleproto/extensions/Logger';
 import { computeCheck } from 'teleproto/Password';
@@ -32,7 +34,8 @@ async function stageHistory(history, limit) {
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED',
   'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN', 'USER_BANNED_IN_CHANNEL']);
 const sessionErrors = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED']);
-const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages', 'messages.EditMessage']);
+const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages', 'messages.EditMessage',
+  'messages.CreateForumTopic', 'channels.DeleteMessages']);
 
 // With keepAliveMs, one authorized connection serves consecutive operations instead of reconnecting for each
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
@@ -170,6 +173,46 @@ export function telegramClient(config, makeClient = (session, options) =>
             const result = await read(operation, input);
             if (backup && result.state === 'forum_topics') result.forum.scope = 'backup';
             return result;
+          },
+          async ensureLetterDestination({ letter, target }) {
+            const backup = target === 'backup';
+            const forum = backup ? config.backupForum : config.forum;
+            const blocked = reason => ({ state: 'rebuild_topic_blocked', reason });
+            if (!forum) return blocked('unconfigured');
+            if (!await isOwner()) return blocked('permission');
+            const chat = await privateChat(forum);
+            if (!chat?.creator || !chat.megagroup || !chat.forum || chat.broadcast || chat.noforwards) return blocked('permission');
+            const topics = new Map();
+            let cursor = null;
+            for (let page = 0; page < 12; page++) {
+              const result = await this.forumInventory('forumtopics', { cursor, ...(backup && { scope: 'backup' }) });
+              if (result.state !== 'forum_topics' || result.forum.channelId !== forum.channelId) return blocked('unverified');
+              for (const topic of result.forum.topics) {
+                if (topics.has(topic.id)) return blocked('incomplete');
+                topics.set(topic.id, topic);
+              }
+              cursor = result.forum.next;
+              if (cursor === null) break;
+            }
+            if (cursor !== null) return blocked('incomplete');
+            const ready = topic => ({ state: 'rebuild_topic_ready', topic, channelId: forum.channelId });
+            const candidates = [...topics.values()].map(topic => topic.hidden ? { ...topic, hidden: false, closed: true } : topic);
+            const existing = alphabeticDestination(letter, candidates, undefined, backup ? 'letter' : 'replacement');
+            if (existing.state === 'found') return ready(existing.topic);
+            if (existing.state !== 'missing') return blocked(existing.state === 'closed' ? 'closed' : 'ambiguous');
+            const peer = peerFor(chat);
+            const title = 'Letter ' + letter + (backup ? '' : ' [NEW]');
+            const randomId = randomBytes(8).readBigInt64LE();
+            const result = await invoke(new Api.messages.CreateForumTopic({ peer, title, randomId }), { maxRetryCount: 0 });
+            const id = result?.updates?.find(update => update.className === 'UpdateMessageID' &&
+              update.randomId?.toString() === randomId.toString())?.id ??
+              result?.updates?.find(update => update.message?.action?.className === 'MessageActionTopicCreate' &&
+                update.message.action.title === title && update.message.peerId?.channelId?.toString() === forum.channelId)?.message.id;
+            if (!Number.isInteger(id) || id <= 1) return blocked('unverified');
+            const verified = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [id] }));
+            const topic = verified?.topics?.find(item => item.className === 'ForumTopic' && item.id === id &&
+              item.title === title && !item.closed && !item.hidden);
+            return topic ? ready(topic) : blocked('unverified');
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {
