@@ -154,6 +154,14 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
 .file-row { border-radius: .6rem; }
 
 /* Assistant: provider and steps grouped, the copy action is the main one. */
+:where(#assistente) {
+  --color-surface: #49341f;
+  background-color: var(--color-surface);
+  border: 1px solid color-mix(in srgb, #d59a57 45%, var(--color-outline-variant));
+  border-radius: var(--ui-radius-card);
+  padding: clamp(.85rem, 2.5vw, 1.5rem);
+}
+html[data-theme='light'] :where(#assistente) { --color-surface: #f8ecd9; }
 #assistente > h2 { margin-block-end: .75rem; }
 #mcp-review, #mcp-proposals { margin-block: .75rem; }
 #mcp-review h3, #mcp-proposals h3 { font-size: 1.2rem; }
