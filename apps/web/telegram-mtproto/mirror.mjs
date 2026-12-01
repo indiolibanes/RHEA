@@ -153,6 +153,22 @@ export async function rebuildRecord(config, path = rebuildJournalPath(config.fil
   return { ...log, selection };
 }
 
+export async function completedLetter(config, letter) {
+  const complete = log => log?.selection?.letter === letter && log.selection.backupTopicId !== undefined &&
+    !log.blocked && log.validated === log.units.length * 2;
+  const current = await rebuildRecord(config);
+  if (complete(current)) return current;
+  if (current === false || (current && !current.selection)) return null;
+  const directory = dirname(config.file);
+  let latest;
+  for (const name of await readdir(directory)) {
+    if (!/^letter-rebuild-[a-f0-9]{64}\.jsonl$/.test(name)) continue;
+    const log = await rebuildRecord(config, join(directory, name));
+    if (complete(log) && (!latest || log.at > latest.at)) latest = log;
+  }
+  return latest;
+}
+
 export async function archivedRebuild(config, job) {
   const path = cancellationArchive(config.file, job);
   if (await rebuildJob(config, path) !== job) return null;
@@ -721,6 +737,35 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       let result = status(previous);
       const retryAt = previous?.retryAt;
       const time = now();
+      if (operation === 'cleanup-preview' || operation === 'cleanup-commit') {
+        if (!rebuild?.selection || !local || result.state !== 'mirror_done' ||
+            !previous?.batch || previous.validated !== previous.units.length * 2 ||
+            previous.evidence !== input.evidence) return { state: 'rebuild_cleanup_blocked' };
+        const plan = await inspect(client);
+        if (!matchesApproval(previous, plan) ||
+            (await verifyResume(previous, client, plan)).state !== 'mirror_progress') return { state: 'rebuild_cleanup_blocked' };
+        const topics = plan.transport.cleanupTargets(input.source);
+        const total = topics.reduce((sum, topic) => sum + topic.ids.length, 0);
+        if (!total) return { state: 'rebuild_cleanup_blocked' };
+        if (operation === 'cleanup-preview') {
+          return { state: 'rebuild_cleanup_preview', topics: topics.map(({ id, title, ids }) => ({ id, title, ids })) };
+        }
+        if (!await sourceMatches(plan)) return { state: 'rebuild_cleanup_blocked' };
+        let deleted = 0;
+        for (const topic of topics) {
+          for (let offset = 0; offset < topic.ids.length; offset += 100) {
+            const ids = topic.ids.slice(offset, offset + 100);
+            try {
+              const count = await topic.remove(ids);
+              deleted += count;
+              if (count !== ids.length) return { state: 'rebuild_cleanup_partial', deleted, total };
+            } catch {
+              return { state: 'rebuild_cleanup_partial', deleted, total };
+            }
+          }
+        }
+        return { state: 'rebuild_cleanup_done', deleted, total };
+      }
       if (operation === 'mirrorresume') {
         if (!rebuild?.selection || !previous?.selection || previous.scope !== scope || result.state === 'mirror_done') {
           return { state: 'mirror_changed', issue: { side: 'journal', code: 'rebuild_pending' } };
