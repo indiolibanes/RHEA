@@ -6,6 +6,26 @@ import { filenameReference } from '../src/rhea/library/forum-names.mjs';
 const candidate = { titles: ['Re:Zero'], format: 'TV', year: 2026, episodes: 12, studios: ['Fixture studio'] };
 const document = (id, filename, extra = {}) => ({ id, kind: 'document', filename, ...extra });
 
+test('uses recognizable Telegram names when a work is absent from the Markdown and reports unnamed files', async () => {
+  const reference = filenameReference('## Animes\n### Other Work\n- `[Group] Other Work - 01 [1080p]`');
+  const result = groupTopicDocuments([
+    document(10, '[Group] Kestrel Circuit - 01 [1080p].mkv'),
+    document(11, '[Group] Kestrel Circuit - 02 [1080p].mkv'),
+    document(12, '[Group] Kaleidoscope Film [BD].mkv'),
+    document(13, 'E01.mkv'),
+  ], reference);
+  const series = result.groups.find(item => item.title === 'Kestrel Circuit');
+  assert.deepEqual(series.posts.map(post => post.episode), [1, 2]);
+  assert.ok(series.posts.every(post => post.referenceReason === 'unmatched'));
+  assert.ok(result.groups.some(item => item.title === 'Kaleidoscope Film'));
+  assert.deepEqual(result.unassignedPosts, [{ id: 13, filename: 'E01.mkv' }]);
+  const { importMetadata } = await import('../src/rhea/library/metadata-import.mjs');
+  const imported = await importMetadata(result.groups, { sleep: async () => {}, lookup: async title => ({
+    state: 'candidates', candidates: [{ id: title === 'Kestrel Circuit' ? 1 : 2, provider: 'mal', titles: [title] }],
+  }) });
+  assert.equal(imported.imported.size, 2);
+});
+
 test('groups a Fansub block and previews numeric order with a unique alphabetical topic', () => {
   const exactName = '[EA]Re_Zero-S04E03 [767AB765C].mkv';
   const posts = [document(5, '[EA]Re_Zero-S04E10.mkv'), document(7, exactName), document(9, 'Re_Zero-S04E02.mkv'),

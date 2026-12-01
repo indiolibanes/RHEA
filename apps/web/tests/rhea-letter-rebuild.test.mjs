@@ -167,6 +167,16 @@ test('includes a cover-only work and explains, without asking, a weak title at t
   assert.deepEqual(plan.order, [29, 32]);
 });
 
+test('reports unidentified documents and keeps them in the reconstructed topic', () => {
+  const plan = planLetterRebuild({ letter: 'K', complete: true, intakeWorks: [], currentPosts: [
+    { id: 10, kind: 'document', filename: 'E01.mkv' },
+    { id: 11, kind: 'document', filename: '[Team] Kestrel Circuit - 01.mkv' },
+    { id: 12, kind: 'note', caption: 'A note' },
+  ] });
+  assert.deepEqual(plan.unassignedPosts, [{ id: 10, filename: 'E01.mkv' }]);
+  assert.ok(plan.order.includes(10));
+});
+
 test('keeps more than ten titled covers visible in both catalog and reconstruction', () => {
   const titles = [...Array.from({ length: 11 }, (_, i) => 'Tales Collection ' + String(i + 1).padStart(2, '0')), 'Towa no Yuugure'];
   const posts = titles.map((heading, i) => ({ id: 20 + i, kind: 'cover', heading }));
