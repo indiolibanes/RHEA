@@ -16,6 +16,7 @@ import { formatSize } from './sizes.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
 import { validMalCover } from './catalog-caption-contract.mjs';
 import { publicationPlan } from './rebuild-publications.mjs';
+import { importRelations, relatedWorks } from './metadata-relations.mjs';
 import { importMetadata } from './metadata-import.mjs';
 import { crossCheck } from './infoanime-check.mjs';
 import { apiPath } from '../host.mjs';
@@ -1274,6 +1275,13 @@ function renderLetterWorks(plan, run) {
         line.append(' · ' + infoAnimeNotes[check.state](check));
         if (check.work?.id) line.append(' ', providerLink('InfoAnime', 'https://infoanime.com.br/dados?obra=' + check.work.id));
       }
+      if (run.relations) {
+        const labels = { prequel: 'prequel', sequel: 'sequel', side_story: 'história paralela', spin_off: 'spin-off',
+          parent_story: 'obra principal', full_story: 'história completa', summary: 'resumo', other: 'relacionada' };
+        const related = relatedWorks(group, run.result.imported, run.relations);
+        if (related.length) line.append(' · Relações MAL: ' + related.map(item =>
+          (labels[item.type] ?? 'relacionada') + ' — ' + item.title).join('; '));
+      }
     } else {
       const reason = unresolved.get(group.key);
       line.textContent = !run.result ? 'Ficha em consulta…' : reason === 'ambiguous' ? 'Ficha a conferir: mais de uma possível' :
@@ -1349,7 +1357,16 @@ async function importLetterMetadata(plan) {
       result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
     }
   }
-  feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.');
+  const relationResult = await importRelations(result.imported, {
+    signal: controller.signal, sleep,
+    lookup: id => lookupAnime(root.dataset.animeMetadataEndpoint, { malId: id }, controller.signal, 'mal'),
+    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' Consultando relações MAL: ' + (index + 1) + '/' + total + '…'; },
+  });
+  if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
+  run.relations = relationResult.relations;
+  feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.') +
+    (relationResult.incomplete ? ' Relações MAL incompletas para ' + relationResult.incomplete + ' obras.' : '') +
+    ' Relações entre obras não confirmam a ordem dos acontecimentos; a ordem existente não é alterada por elas.';
   renderLetterWorks(plan, run);
   })().finally(() => {
     run.done = true;

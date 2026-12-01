@@ -43,6 +43,37 @@ test('plans one Tsuki ga Kirei cover with the total from both fansubs and the ex
   assert.match(reused.text, /^Tsuki ga Kirei \[1 GiB parcial\]/u);
 });
 
+test('one MAL film entry gets one sheet even when releases have different reference titles', () => {
+  const candidate = { provider: 'mal', id: 55, titles: ['Koe no Katachi'], format: 'MOVIE' };
+  const groups = [
+    { key: 'a', film: true, title: 'Koe no Katachi', posts: [{ id: 10 }] },
+    { key: 'b', film: true, title: 'A Silent Voice', posts: [{ id: 11 }] },
+  ];
+  const result = publicationPlan({ groups }, [], new Map(groups.map(g => [g.key, candidate])));
+  assert.equal(result.filter(item => item.kind === 'insert').length, 1);
+});
+
+test('matches delayed fansub labels across films by unique file size', async () => {
+  const { filenameReference } = await import('../src/rhea/library/forum-names.mjs');
+  const reference = filenameReference('## Movies\n### Standalone\n- `[Team] Koe no Katachi (2016) [1080p]`\n- `[Other] Koe no Katachi (2016) [1080p]`\n- `[Team] Kokoro ga Sakebitagatterunda (2015) [1080p]`\n- `[Other] Kokoro ga Sakebitagatterunda (2015) [1080p]`');
+  const posts = [
+    { id: 10, kind: 'cover', heading: 'Koe no Katachi (2016)' },
+    { id: 11, kind: 'document', filename: '[Team] Koe no Katachi (2016) [1080p].mkv', sizeBytes: 2_500_000_000 },
+    { id: 12, kind: 'document', filename: '[Other] Koe no Katachi (2016) [1080p].mkv', sizeBytes: 4_500_000_000 },
+    { id: 13, kind: 'cover', heading: 'Kokoro ga Sakebitagatterunda (2015)' },
+    { id: 14, kind: 'document', filename: '[Team] Kokoro ga Sakebitagatterunda (2015) [1080p].mkv', sizeBytes: 3_500_000_000 },
+    { id: 15, kind: 'document', filename: '[Other] Kokoro ga Sakebitagatterunda (2015) [1080p].mkv', sizeBytes: 5_500_000_000 },
+    { id: 16, kind: 'note', caption: 'Team [2,50 GB]' },
+    { id: 17, kind: 'note', caption: 'Other [4,50 GB]' },
+    { id: 18, kind: 'note', caption: 'Team [3,50 GB]' },
+    { id: 19, kind: 'note', caption: 'Other [5,50 GB]' },
+  ];
+  const plan = planLetterRebuild({ letter: 'K', currentPosts: posts, intakeWorks: [], reference, complete: true });
+  for (const [label, file] of [[16, 11], [17, 12], [18, 14], [19, 15]]) {
+    assert.equal(plan.order.indexOf(label) + 1, plan.order.indexOf(file));
+  }
+});
+
 test('detects every intake initial and counts a series once across seasons', () => {
   const groups = [
     { title: 'Zenith', posts: [{ id: 7 }] },

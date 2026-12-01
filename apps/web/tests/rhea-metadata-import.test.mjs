@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseCandidate, importMetadata, looseTitle } from '../src/rhea/library/metadata-import.mjs';
 
+test('looks up a distinctive subtitle if a long MAL search misses it', async () => {
+  const title = 'Kobayashi-san Chi no Maidragon: Valentine, Soshite Onsen! (Amari Kitai Shinaide Kudasai)';
+  const group = { key: 'special', title, posts: [] };
+  const expected = { provider: 'mal', id: 100, titles: [title], format: 'SPECIAL' };
+  const queries = [];
+  const result = await importMetadata([group], { sleep: async () => {}, lookup: async query => {
+    queries.push(query);
+    return { state: 'candidates', candidates: query === title ? [] : [expected] };
+  } });
+  assert.equal(result.imported.get('special')?.id, 100);
+  assert.deepEqual(queries, [title, 'Valentine, Soshite Onsen!']);
+});
+
 // Synthetic MyAnimeList-shaped entries; ids and numbers are fixtures, not provider data.
 const tv = (id, titles, year, episodes = 12, format = 'TV') => ({ id, provider: 'mal', titles, year, episodes, format });
 const work = (title, extra = {}) => ({ key: JSON.stringify([title.toLowerCase(), extra.season ?? null]), title,

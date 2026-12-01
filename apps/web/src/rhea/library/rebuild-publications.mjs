@@ -18,7 +18,9 @@ export function publicationPlan(plan, originalPosts, candidates, reference) {
     }
     const candidate = candidates.get(group.key);
     if (candidate?.provider !== 'mal') continue;
-    const key = JSON.stringify([titleKey(group.referenceSeries ?? group.title), group.season, group.edition, candidate.id]);
+    // Film releases sometimes use different reference titles for the same MAL entry.
+    const key = group.film ? JSON.stringify(['film', candidate.id]) :
+      JSON.stringify([titleKey(group.referenceSeries ?? group.title), group.season, group.edition, candidate.id]);
     if (!works.has(key)) works.set(key, { candidate, groups: [], files: new Map() });
     const work = works.get(key);
     work.groups.push(group);

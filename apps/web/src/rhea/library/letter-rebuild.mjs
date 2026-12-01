@@ -112,7 +112,15 @@ function anchorLabels(groups, remaining, sections) {
       group.release && releaseLabelKey(group.release) === labelKey) : [];
     const context = sections.findLast(section => section.id < post.id);
     const scoped = context ? releases.filter(group => sameWork(group, context.title)) : [];
-    const release = scoped.length === 1 ? scoped[0] : releases.length === 1 ? releases[0] : undefined;
+    const size = /\[\s*(\d+(?:[.,]\d+)?\s*[KMGT]i?B)\s*\]/iu.exec(post.caption)?.[1];
+    const sized = releases.filter(group => {
+      const sizes = group.posts.map(item => item.sizeBytes);
+      return sizes.length && sizes.every(Number.isSafeInteger) &&
+        matchesDeclaredSize(sizes.reduce((sum, value) => sum + value, 0), size);
+    });
+    const release = sized.length === 1 ? sized[0] : scoped.length === 1 ? scoped[0] : releases.length === 1 ? releases[0] : undefined;
+    // A known fansub on multiple works cannot safely be assigned by proximity alone.
+    if (!release && releases.length > 1) continue;
     const next = items.find(item => item.id > post.id);
     const previous = items.findLast(item => item.id < post.id);
     const side = release ? [release, 'lead'] : next?.file ? [next.group, 'lead'] :
