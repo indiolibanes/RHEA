@@ -1,6 +1,8 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { apiPath } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
+import { galleryTitle, imageNameStem, namingViews, needsImageName, suggestedImageName } from './naming.mjs';
+import { loadNamingReferences, matchNamingReference, maxReferences } from './naming-reference.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -17,6 +19,14 @@ const pack = find('pack');
 const packStatus = find('pack-status');
 const packCancel = find('pack-cancel');
 const download = find('download');
+const model = find('model');
+const tags = find('tags');
+const referenceFiles = find('references');
+const analyze = find('analyze');
+const analyzeStatus = find('analyze-status');
+const nameFields = new Map();
+const candidates = new Map();
+let phase = '';
 
 let sourceUrl = '';
 let collection = null;
@@ -41,13 +51,22 @@ function updateSelection() {
   select.textContent = count && count === controls.size ? 'Limpar seleção' : 'Selecionar todas';
   select.disabled = Boolean(active) || !controls.size;
   pack.disabled = Boolean(active) || !count || !rights.checked;
+  const canAnalyze = referenceFiles.files.length || (model.files.length && tags.files.length);
+  analyze.disabled = Boolean(active) || !canAnalyze || !eligible().some(item =>
+    selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
 }
 
 function updateControls() {
   const busy = Boolean(active);
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
-  cancel.hidden = !busy || !progress.hidden;
-  packCancel.hidden = !busy || progress.hidden;
+  model.disabled = tags.disabled = referenceFiles.disabled = busy;
+  cancel.hidden = !busy || phase !== 'scan';
+  packCancel.hidden = !busy || phase === 'scan';
+  packCancel.textContent = phase === 'analyze' ? 'Cancelar análise' : 'Cancelar ZIP';
+  for (const [token, row] of nameFields) {
+    row.input.disabled = busy;
+    row.apply.disabled = busy || !candidates.has(token);
+  }
   for (const control of controls.values()) control.disabled = busy;
   updateSelection();
 }
@@ -68,6 +87,9 @@ function showCollection(value) {
   collection = value;
   selected.clear();
   controls.clear();
+  nameFields.clear();
+  candidates.clear();
+  analyzeStatus.textContent = '';
   rights.checked = false;
   grid.replaceChildren();
   for (const item of collection.items) {
@@ -106,6 +128,7 @@ function showCollection(value) {
     origin.rel = 'noopener noreferrer';
     origin.textContent = item.credit ? 'Origem · ' + item.credit : 'Abrir origem';
     card.append(origin);
+    if (item.token && needsImageName(item.name)) addNameReview(card, item);
     if (!item.token) {
       const note = document.createElement('p');
       note.className = 'meta muted';
@@ -125,6 +148,7 @@ async function scan(url, before) {
   clearDownload();
   const controller = new AbortController();
   active = controller;
+  phase = 'scan';
   updateControls();
   status.textContent = 'Consultando a fonte…';
   try {
@@ -145,8 +169,114 @@ async function scan(url, before) {
     status.textContent = controller.signal.aborted ? 'Busca cancelada.' : error.message;
   } finally {
     active = null;
+    phase = '';
     updateControls();
     if (controller.signal.aborted) field.focus();
+  }
+}
+
+function addNameReview(card, item) {
+  const field = document.createElement('label');
+  field.className = 'iris-name-review';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 100;
+  input.placeholder = 'Manter nome original';
+  input.setAttribute('aria-label', 'Nome no ZIP para ' + item.name);
+  const note = document.createElement('p');
+  note.className = 'meta';
+  const apply = document.createElement('button');
+  apply.type = 'button';
+  apply.className = 'editorial-action';
+  apply.textContent = 'Usar sugestão';
+  apply.hidden = true;
+  field.append('Nome no ZIP', input);
+  card.append(field, note, apply);
+
+  const row = { input, note, apply, accepted: null };
+  nameFields.set(item.token, row);
+  input.addEventListener('input', () => { row.accepted = null; clearDownload(); });
+  apply.addEventListener('click', () => {
+    const suggestion = candidates.get(item.token);
+    if (!suggestion) return;
+    row.accepted = suggestion;
+    input.value = suggestion.name;
+    clearDownload();
+  });
+
+  const title = galleryTitle(item);
+  if (title) showSuggestion(item.token, { name: title, kind: 'metadados da fonte' });
+}
+
+function showSuggestion(token, suggestion, message) {
+  const { note, apply } = nameFields.get(token);
+  if (suggestion) candidates.set(token, suggestion);
+  else candidates.delete(token);
+  note.textContent = suggestion ? suggestion.name + ' · ' + suggestion.kind : message;
+  apply.hidden = !suggestion;
+}
+
+async function analyzeNames() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const items = eligible().filter(item => selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
+  if (!items.length) return;
+  let tagger;
+  let found = 0;
+  let failed = 0;
+  active = controller;
+  phase = 'analyze';
+  progress.hidden = false;
+  progress.value = 0;
+  progress.max = items.length;
+  progress.setAttribute('aria-label', 'Análise de imagens');
+  updateControls();
+  try {
+    if (referenceFiles.files.length > maxReferences) {
+      throw new Error('Selecione até ' + maxReferences + ' referências.');
+    }
+    analyzeStatus.textContent = 'Preparando a análise neste dispositivo…';
+    const references = await loadNamingReferences(referenceFiles.files, signal);
+    if (model.files.length && tags.files.length) {
+      const { createTagger } = await import('../image-catalog-tagger.mjs');
+      signal.throwIfAborted();
+      tagger = await createTagger(model.files[0], tags.files[0]);
+    }
+    if (!references.length && !tagger) throw new Error('Selecione pelo menos uma referência com nome descritivo.');
+    for (const [index, item] of items.entries()) {
+      signal.throwIfAborted();
+      analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
+      try {
+        const response = await api({ mode: 'file', token: item.token }, signal);
+        const blob = await readBytes(response, maxFileBytes, signal);
+        let suggestion = await matchNamingReference(blob, references);
+        signal.throwIfAborted();
+        if (!suggestion && tagger) {
+          suggestion = suggestedImageName(await tagger.analyzeViews(blob, namingViews, signal));
+        }
+        signal.throwIfAborted();
+        showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
+        if (suggestion) found++;
+      } catch (error) {
+        signal.throwIfAborted();
+        failed++;
+        showSuggestion(item.token, null, 'Não foi possível analisar esta imagem.');
+        if ([401, 403, 429].includes(error.status)) throw error;
+      } finally {
+        progress.value = index + 1;
+      }
+    }
+    analyzeStatus.textContent = found + ' com sugestão · ' +
+      (items.length - found - failed) + ' sem identificação' + (failed ? ' · ' + failed + ' com falha' : '') + '.';
+  } catch (error) {
+    analyzeStatus.textContent = signal.aborted ? 'Análise cancelada.' : error.message;
+  } finally {
+    if (tagger) await tagger.release().catch(() => {});
+    active = null;
+    phase = '';
+    progress.hidden = true;
+    updateControls();
+    if (signal.aborted) analyze.focus();
   }
 }
 
@@ -182,6 +312,8 @@ async function prepareZip() {
   });
   let size = 0;
   active = controller;
+  phase = 'pack';
+  progress.setAttribute('aria-label', 'Preparação do ZIP');
   progress.max = items.length;
   progress.value = 0;
   progress.hidden = false;
@@ -195,13 +327,19 @@ async function prepareZip() {
         const response = await api({ mode: 'file', token: item.token }, signal);
         const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
         const blob = await readBytes(response, Math.min(remaining, maxFileBytes), signal);
-        const name = zipName(index + 1, item.name, mime);
+        const row = nameFields.get(item.token);
+        const custom = imageNameStem(row?.input.value ?? '');
+        const suggestion = custom && row?.accepted;
+        const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         addZipEntry(zip, name, bytes);
         if (zipError) throw zipError;
         size += bytes.byteLength;
-        files.push({ arquivo: name, autoria: item.credit || null, pagina: item.page, fonte: item.source, bytes: bytes.byteLength });
+        files.push({ arquivo: name, nome_original: item.name, identificacao: custom ? {
+          nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
+          vistas_concordantes: suggestion?.views ?? null,
+        } : null, autoria: item.credit || null, pagina: item.page, fonte: item.source, bytes: bytes.byteLength });
       } catch (error) {
         signal.throwIfAborted();
         if (zipError) throw zipError;
@@ -232,11 +370,12 @@ async function prepareZip() {
     download.focus();
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia. Veja os motivos em origens.json.' : '');
-  } catch {
-    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP.';
+  } catch (error) {
+    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
     zip.terminate();
     active = null;
+    phase = '';
     progress.hidden = true;
     updateControls();
     if (signal.aborted) pack.focus();
@@ -265,6 +404,8 @@ rights.addEventListener('change', () => {
   if (!rights.checked) clearDownload();
   updateSelection();
 });
+for (const input of [model, tags, referenceFiles]) input.addEventListener('change', updateSelection);
+analyze.addEventListener('click', () => { if (!active) void analyzeNames(); });
 pack.addEventListener('click', () => {
   if (!active && selected.size && rights.checked) prepareZip();
 });

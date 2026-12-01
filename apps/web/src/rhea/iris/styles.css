@@ -86,3 +86,13 @@
 @media (max-width: 580px) {
   .iris-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
 }
+
+.iris-name-review {
+  display: grid;
+  gap: .3rem;
+  min-inline-size: 0;
+}
+.iris-name-review input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
