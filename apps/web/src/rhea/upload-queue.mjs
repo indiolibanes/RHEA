@@ -296,5 +296,14 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
     resume();
   }
 
-  return { add, cancel, retry, resume, setContext, snapshot: () => [...items.values()] };
+  async function remove(item) {
+    if (!terminal.has(item.state) || active.has(item.id) || items.get(item.id) !== item) return;
+    if (item.owner) await store.remove(item);
+    if (items.get(item.id) === item) {
+      items.delete(item.id);
+      notify();
+    }
+  }
+
+  return { add, cancel, remove, retry, resume, setContext, snapshot: () => [...items.values()] };
 }
