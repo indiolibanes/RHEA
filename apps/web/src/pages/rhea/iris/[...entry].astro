@@ -19,6 +19,7 @@ export function getStaticPaths() {
 
 const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram']];
 Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us https://images.squarespace-cdn.com");
+Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
 ---
 <!doctype html>
 <html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-rhea-page="iris">
@@ -76,6 +77,14 @@ Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us htt
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
             <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 128 MiB por ZIP.</p>
+            <details>
+              <summary>Sugerir nomes de personagens ou obras no ZIP</summary>
+              <p class="meta">Opcional: selecione um modelo WD Tagger compatível e o CSV de etiquetas da mesma versão. A análise ocorre neste dispositivo e só reconhece etiquetas presentes no modelo. A identificação é uma sugestão e pode falhar; sem confiança suficiente, a Íris mantém o nome original. Confira origens.json no ZIP.</p>
+              <label for="iris-model">Modelo ONNX</label>
+              <input type="file" id="iris-model" accept=".onnx">
+              <label for="iris-tags">CSV de etiquetas</label>
+              <input type="file" id="iris-tags" accept=".csv,text/csv">
+            </details>
             <label id="iris-rights-label" class="iris-check">
               <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
             </label>

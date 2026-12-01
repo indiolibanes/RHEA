@@ -1,6 +1,7 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { apiPath } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
+import { suggestedImageName } from './naming.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -17,6 +18,8 @@ const pack = find('pack');
 const packStatus = find('pack-status');
 const packCancel = find('pack-cancel');
 const download = find('download');
+const model = find('model');
+const tags = find('tags');
 
 let sourceUrl = '';
 let collection = null;
@@ -46,6 +49,7 @@ function updateSelection() {
 function updateControls() {
   const busy = Boolean(active);
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
+  model.disabled = tags.disabled = busy;
   cancel.hidden = !busy || !progress.hidden;
   packCancel.hidden = !busy || progress.hidden;
   for (const control of controls.values()) control.disabled = busy;
@@ -174,6 +178,7 @@ async function prepareZip() {
   const items = eligible().filter(item => selected.has(item.token));
   const files = [];
   const skipped = [];
+  let tagger;
   const parts = [];
   let zipError;
   const zip = new Zip((error, chunk) => {
@@ -187,6 +192,16 @@ async function prepareZip() {
   progress.hidden = false;
   updateControls();
   try {
+    if (Boolean(model.files?.length) !== Boolean(tags.files?.length)) {
+      packStatus.textContent = 'Selecione o modelo e o CSV correspondente para identificar personagens.';
+      return;
+    }
+    if (model.files?.length) {
+      packStatus.textContent = 'Carregando o modelo de identificação neste dispositivo…';
+      const { createTagger } = await import('../image-catalog-tagger.mjs');
+      tagger = await createTagger(model.files[0], tags.files[0]);
+      signal.throwIfAborted();
+    }
     for (const [index, item] of items.entries()) {
       packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
       try {
@@ -195,13 +210,21 @@ async function prepareZip() {
         const response = await api({ mode: 'file', token: item.token }, signal);
         const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
         const blob = await readBytes(response, Math.min(remaining, maxFileBytes), signal);
-        const name = zipName(index + 1, item.name, mime);
+        let suggestion = null;
+        if (tagger) {
+          try { suggestion = suggestedImageName(await tagger.analyze(blob)); }
+          catch { /* Keep the original name if this image cannot be analyzed. */ }
+          signal.throwIfAborted();
+        }
+        const name = zipName(index + 1, suggestion?.name ?? item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         addZipEntry(zip, name, bytes);
         if (zipError) throw zipError;
         size += bytes.byteLength;
-        files.push({ arquivo: name, autoria: item.credit || null, pagina: item.page, fonte: item.source, bytes: bytes.byteLength });
+        files.push({ arquivo: name, nome_original: item.name, identificacao: suggestion ? {
+          sugestao: suggestion.name, tipo: suggestion.kind, confianca_modelo: suggestion.score, observacao: 'Sugestão automática; confirme antes de usar como identificação.'
+        } : null, autoria: item.credit || null, pagina: item.page, fonte: item.source, bytes: bytes.byteLength });
       } catch (error) {
         signal.throwIfAborted();
         if (zipError) throw zipError;
@@ -231,10 +254,12 @@ async function prepareZip() {
     download.hidden = false;
     download.focus();
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
+      + (tagger ? ' Identificações são sugestões; confira origens.json.' : '')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia. Veja os motivos em origens.json.' : '');
-  } catch {
-    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP.';
+  } catch (error) {
+    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
+    if (tagger) await tagger.release().catch(() => {});
     zip.terminate();
     active = null;
     progress.hidden = true;
@@ -265,6 +290,7 @@ rights.addEventListener('change', () => {
   if (!rights.checked) clearDownload();
   updateSelection();
 });
+for (const input of [model, tags]) input.addEventListener('change', clearDownload);
 pack.addEventListener('click', () => {
   if (!active && selected.size && rights.checked) prepareZip();
 });

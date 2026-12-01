@@ -28,6 +28,7 @@ export async function createTagger(model, tagList) {
   canvas.width = canvas.height = edge;
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   return {
+    release: () => session.release(),
     async analyze(blob) {
       const bitmap = await createImageBitmap(blob);
       try {
