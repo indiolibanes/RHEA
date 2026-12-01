@@ -24,11 +24,15 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
     background: linear-gradient(90deg, transparent, var(--color-accent), transparent) no-repeat;
     background-size: 45% 100%;
     pointer-events: none;
-    animation: rhea-header-sweep 900ms ease-out both;
+    animation: rhea-header-sweep var(--motion-large) var(--motion-enter) both;
   }
-  :where(.intro-copy, .library-hero > *, .mega-hero > *) { animation: rhea-header-arrive 380ms cubic-bezier(.18, .8, .28, 1) both; }
-  :where(.library-hero, .mega-hero) > h1 { animation-delay: 45ms; }
-  :where(.library-hero, .mega-hero) > p:last-child { animation-delay: 90ms; }
+  :where(.intro-copy, .library-hero > *, .mega-hero > *) { animation: rhea-header-arrive var(--motion-large) var(--motion-enter) both; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.editorial-action, .side-nav a, .section-nav a) {
+    transition: color var(--motion-fast) var(--motion-enter), background-color var(--motion-fast) var(--motion-enter),
+      border-color var(--motion-fast) var(--motion-enter), box-shadow var(--motion-fast) var(--motion-enter);
+  }
 }
 @keyframes rhea-header-sweep {
   0% { background-position: 0 0; opacity: 0; }

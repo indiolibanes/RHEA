@@ -19,6 +19,11 @@
   --control-min: 44px;
   --meta-min: 12px;
   --motion-time: 160ms;
+  --motion-fast: 160ms;
+  --motion-standard: 220ms;
+  --motion-large: 350ms;
+  --motion-enter: cubic-bezier(0, 0, .4, 1);
+  --motion-move: cubic-bezier(.45, 0, .4, 1);
   --prism-surface-mix: 92%;
   --prism-blur: 6px;
   --swatch-noite: #0e0d0a;
