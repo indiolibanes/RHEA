@@ -66,7 +66,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
               <button type="submit" id="iris-scan" class="iris-primary" disabled>Localizar mídias</button>
               <button type="button" id="iris-cancel" class="editorial-action" hidden>Cancelar</button>
             </div>
-            <p class="meta muted" id="iris-hint">Danbooru, a galeria Illustration de Daniel Deng e galerias configuradas na RHEA.</p>
+            <p class="meta muted" id="iris-hint">Danbooru e galerias habilitadas na RHEA.</p>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
           <section id="iris-results" aria-labelledby="iris-source" hidden>
@@ -78,23 +78,33 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
             <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 128 MiB por ZIP.</p>
             <details>
-              <summary>Sugerir nomes de personagens ou obras no ZIP</summary>
-              <p class="meta">Opcional: selecione um modelo WD Tagger compatível e o CSV de etiquetas da mesma versão. A análise ocorre neste dispositivo e só reconhece etiquetas presentes no modelo. A identificação é uma sugestão e pode falhar; sem confiança suficiente, a Íris mantém o nome original. Confira origens.json no ZIP.</p>
-              <label for="iris-model">Modelo ONNX</label>
-              <input type="file" id="iris-model" accept=".onnx">
-              <label for="iris-tags">CSV de etiquetas</label>
-              <input type="file" id="iris-tags" accept=".csv,text/csv">
+              <summary>Identificar imagens sem nome</summary>
+              <p class="meta">Selecione as imagens e revise as sugestões antes de preparar o ZIP. A análise ocorre neste dispositivo.</p>
+              <label for="iris-references">Referências com nome conhecido (opcional)</label>
+              <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
+              <p class="meta">Até 12 imagens. A Íris procura versões da mesma arte.</p>
+              <details>
+                <summary>Usar um modelo visual</summary>
+                <p class="meta">O WD Tagger sugere apenas etiquetas presentes no modelo. Baixe o ONNX e o CSV da mesma versão.</p>
+                <a href="https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/tree/main" target="_blank" rel="noopener noreferrer">Arquivos do WD Tagger</a>
+                <label for="iris-model">Modelo ONNX</label>
+                <input type="file" id="iris-model" accept=".onnx">
+                <label for="iris-tags">CSV de etiquetas</label>
+                <input type="file" id="iris-tags" accept=".csv,text/csv">
+              </details>
+              <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
+              <p id="iris-analyze-status" class="meta" role="status"></p>
             </details>
             <label id="iris-rights-label" class="iris-check">
               <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
             </label>
             <div class="iris-actions iris-footer">
               <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
-              <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
               <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
             </div>
           </section>
           <p id="iris-pack-status" class="meta" role="status"></p>
+          <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
           <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
           <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
           <noscript><p>Ative o JavaScript para usar a Íris.</p></noscript>

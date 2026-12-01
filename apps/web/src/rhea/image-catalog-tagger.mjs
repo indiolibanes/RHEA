@@ -27,30 +27,47 @@ export async function createTagger(model, tagList) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = edge;
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  async function infer(bitmap, [left, top, width, height]) {
+    const scale = edge / Math.max(width, height);
+    const scaledWidth = Math.max(1, Math.round(width * scale));
+    const scaledHeight = Math.max(1, Math.round(height * scale));
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, edge, edge);
+    context.drawImage(bitmap, left, top, width, height,
+      Math.floor((edge - scaledWidth) / 2), Math.floor((edge - scaledHeight) / 2), scaledWidth, scaledHeight);
+    const rgba = context.getImageData(0, 0, edge, edge).data;
+    const bgr = new Float32Array(edge * edge * 3);
+    for (let source = 0, target = 0; source < rgba.length; source += 4, target += 3) {
+      bgr[target] = rgba[source + 2];
+      bgr[target + 1] = rgba[source + 1];
+      bgr[target + 2] = rgba[source];
+    }
+    const tensor = new Tensor('float32', bgr, [1, edge, edge, 3]);
+    const result = (await session.run({ [input.name]: tensor }))[output.name];
+    return summarizeTags(tags, result.data);
+  }
+
+  async function analyzeViews(blob, chooseViews, signal) {
+    signal?.throwIfAborted();
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const results = [];
+      for (const crop of chooseViews(bitmap.width, bitmap.height)) {
+        signal?.throwIfAborted();
+        results.push(await infer(bitmap, crop));
+      }
+      return results;
+    } finally {
+      bitmap.close();
+    }
+  }
+
   return {
     release: () => session.release(),
     async analyze(blob) {
-      const bitmap = await createImageBitmap(blob);
-      try {
-        const scale = edge / Math.max(bitmap.width, bitmap.height);
-        const width = Math.max(1, Math.round(bitmap.width * scale));
-        const height = Math.max(1, Math.round(bitmap.height * scale));
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, edge, edge);
-        context.drawImage(bitmap, Math.floor((edge - width) / 2), Math.floor((edge - height) / 2), width, height);
-      } finally {
-        bitmap.close();
-      }
-      const rgba = context.getImageData(0, 0, edge, edge).data;
-      const bgr = new Float32Array(edge * edge * 3);
-      for (let source = 0, target = 0; source < rgba.length; source += 4, target += 3) {
-        bgr[target] = rgba[source + 2];
-        bgr[target + 1] = rgba[source + 1];
-        bgr[target + 2] = rgba[source];
-      }
-      const tensor = new Tensor('float32', bgr, [1, edge, edge, 3]);
-      const result = (await session.run({ [input.name]: tensor }))[output.name];
-      return summarizeTags(tags, result.data);
+      const [result] = await analyzeViews(blob, (width, height) => [[0, 0, width, height]]);
+      return result;
     },
+    analyzeViews,
   };
 }

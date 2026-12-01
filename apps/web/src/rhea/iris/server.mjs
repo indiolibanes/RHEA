@@ -91,6 +91,17 @@ async function providerJson(url, signal) {
   catch { throw new IrisError(502, 'O Danbooru retornou uma resposta inesperada.'); }
 }
 
+function booruTitle(post) {
+  for (const value of [post.tag_string_character, post.tag_string_copyright]) {
+    if (typeof value !== 'string' || value.length > 1000) continue;
+    const tags = value.trim().split(/\s+/).filter(tag => tag && !/^(?:original|unknown|unidentified)$/i.test(tag));
+    if (tags.length === 1 && /^\p{L}/u.test(tags[0])) {
+      return tags[0].replace(/_\([^)]*\)$/, '').replaceAll('_', ' ').slice(0, 100);
+    }
+  }
+  return null;
+}
+
 async function scanBooru(url, before, signal) {
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
@@ -127,6 +138,7 @@ async function scanBooru(url, before, signal) {
     if (!file) continue;
     items.push({
       file: file.href, name: 'danbooru-' + post.id + '.' + file.pathname.split('.').pop(),
+      title: booruTitle(post),
       page: url.origin + '/posts/' + post.id,
       source: webUrl(post.source)?.href ?? null,
       credit: typeof post.tag_string_artist === 'string' ? post.tag_string_artist.slice(0, 180) : '',
