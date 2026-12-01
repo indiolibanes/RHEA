@@ -15,8 +15,8 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
 
 /* A brief sweep along the header edge, with the content already readable during its entrance. */
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-  :where(.intro, .library-hero, .mega-hero) { position: relative; }
-  :where(.intro, .library-hero, .mega-hero)::after {
+  :where(.intro, .library-hero, .mega-hero, .iris-hero) { position: relative; }
+  :where(.intro, .library-hero, .mega-hero, .iris-hero)::after {
     content: '';
     position: absolute;
     inset: auto 0 0;
@@ -26,7 +26,7 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
     pointer-events: none;
     animation: rhea-header-sweep var(--motion-large) var(--motion-enter) both;
   }
-  :where(.intro-copy, .library-hero > *, .mega-hero > *) { animation: rhea-header-arrive var(--motion-large) var(--motion-enter) both; }
+  :where(.intro-copy, .library-hero > *, .mega-hero > *, .iris-hero > *) { animation: rhea-header-arrive var(--motion-large) var(--motion-enter) both; }
 }
 @media (prefers-reduced-motion: no-preference) {
   :where(.editorial-action, .side-nav a, .section-nav a) {
@@ -42,7 +42,7 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
 @keyframes rhea-header-arrive { from { transform: translateY(.375rem); } }
 
 /* ── Action tiers ───────────────────────────────────────────────────────────── */
-:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action,
+:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .iris-actions, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action,
 #explorer-more, #mega-more, #drive-options > summary.editorial-action {
   padding: .45rem 1rem;
   border: 1px solid var(--control-outline);
@@ -52,7 +52,7 @@ html[data-theme='light'] { --ui-danger: #9f2418; --ui-danger-border: color-mix(i
   font: 700 .9rem/1.3 var(--font-ui);
   text-decoration: none;
 }
-:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action:is(:hover, :focus-visible):not(:disabled),
+:where(.rhea-controls, .section-line, .drive-actions, .mega-field, .iris-actions, .assistant-onboarding, #mcp-review, #mcp-proposals, #upload-panel, #dialog-actions, #explorer-action) .editorial-action:is(:hover, :focus-visible):not(:disabled),
 #explorer-more:is(:hover, :focus-visible), #mega-more:is(:hover, :focus-visible), #drive-options > summary.editorial-action:hover {
   border-color: var(--color-accent);
   background: var(--color-surface-container);

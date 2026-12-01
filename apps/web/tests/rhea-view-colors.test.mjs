@@ -44,8 +44,8 @@ function blend(top, bottom, alpha) {
 const pages = blocks();
 
 test('both pages define a dark and a light tone', () => {
-  assert.deepEqual([...pages.keys()].length, 4);
-  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega)'/);
+  assert.deepEqual([...pages.keys()].length, 6);
+  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega|iris)'/);
 });
 
 for (const [selector, tokens] of blocks()) {

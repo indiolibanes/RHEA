@@ -1,0 +1,97 @@
+---
+import '../../../styles/fonts.css';
+import '../../../rhea/tokens.css';
+import '../../../rhea/styles.css';
+import '../../../rhea/tones.css';
+import '../../../rhea/autoral.css';
+import '../../../rhea/lamps.css';
+import '../../../rhea/ui.css';
+import '../../../rhea/views.css';
+import '../../../rhea/iris/styles.css';
+import RheaFace from '../../../rhea/RheaFace.astro';
+import BrandIcon from '../../../rhea/BrandIcon.astro';
+import { host, pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea#assistente', 'Assistente']];
+Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us https://images.squarespace-cdn.com");
+---
+<!doctype html>
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-rhea-page="iris">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <title>{pageTitle('Íris')}</title>
+  <script is:inline src="/rhea-ui/settings.js"></script>
+  <script>
+    import '../../../rhea/iris/panel.mjs';
+  </script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <div class="shell">
+    <aside class="sidebar prism-surface">
+      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
+      <nav class="side-nav" aria-label="Navegação da RHEA">
+        {links.map(([href, label]) => <a href={href} aria-current={label === 'Íris' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
+      </nav>
+    </aside>
+    <div class="workspace">
+      <header class="mobile-head prism-surface">
+        <div class="mobile-masthead">
+          <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
+        </div>
+        <nav class="section-nav" aria-label="Navegação da RHEA">
+          {links.map(([href, label]) => <a href={href} aria-current={label === 'Íris' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
+        </nav>
+      </header>
+      <main class="iris-main" id="conteudo" tabindex="-1">
+        <header class="iris-hero">
+          <h1 class="rhea-branded-heading"><BrandIcon provider="iris" />Íris</h1>
+          <p>Reúna imagens e GIFs de uma galeria em um ZIP no seu dispositivo.</p>
+        </header>
+        <section class="iris-panel prism-surface" aria-label="Gerenciador de mídias">
+          <form id="iris-form" autocomplete="off">
+            <label for="iris-url">URL da galeria, perfil ou publicação</label>
+            <div class="iris-actions">
+              <input type="url" id="iris-url" maxlength="1500" placeholder="https://…" aria-describedby="iris-hint"
+                spellcheck="false" autocapitalize="off" required disabled>
+              <button type="submit" id="iris-scan" class="iris-primary" disabled>Localizar mídias</button>
+              <button type="button" id="iris-cancel" class="editorial-action" hidden>Cancelar</button>
+            </div>
+            <p class="meta muted" id="iris-hint">Danbooru, a galeria Illustration de Daniel Deng e galerias configuradas na RHEA.</p>
+          </form>
+          <p id="iris-status" class="meta" role="status"></p>
+          <section id="iris-results" aria-labelledby="iris-source" hidden>
+            <h2 id="iris-source" tabindex="-1"></h2>
+            <div class="iris-actions">
+              <button type="button" class="editorial-action" id="iris-select">Selecionar todas</button>
+              <span class="meta" id="iris-selection" role="status"></span>
+            </div>
+            <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
+            <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 128 MiB por ZIP.</p>
+            <label id="iris-rights-label" class="iris-check">
+              <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
+            </label>
+            <div class="iris-actions iris-footer">
+              <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
+              <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
+              <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
+            </div>
+          </section>
+          <p id="iris-pack-status" class="meta" role="status"></p>
+          <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
+          <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
+          <noscript><p>Ative o JavaScript para usar a Íris.</p></noscript>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
