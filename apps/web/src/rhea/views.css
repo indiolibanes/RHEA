@@ -1,5 +1,5 @@
 /*
- * Page tones. The Telegram page is blue and the MEGA page is red; both carry white details (headings, links,
+ * Page tones. The Telegram page is blue and the Íris page is purple; both carry white details (headings, links,
  * primary buttons, focus). They replace the Floresta/Terra tokens on those pages only, so every component
  * follows them. Marfim, the light tone, keeps white panels over a pale wash of the same hue and a deep hue
  * for the details. The translucent RHEA surfaces stay: cards read the surface token through color-mix, so the
@@ -53,51 +53,49 @@ html[data-rhea-page='telegram'][data-tone='marfim'] {
   --view-sky-b: rgb(255 255 255 / 70%);
 }
 
-html[data-rhea-page='mega']:not([data-tone='marfim']) {
+html[data-rhea-page='iris']:not([data-tone='marfim']) {
   color-scheme: dark;
-  --color-bg: #5e0d22;
-  --color-surface: #7a1229;
-  --color-surface-container: #8a1631;
-  --color-surface-container-high: #9a1b3a;
-  --color-surface-container-highest: #ab2144;
+  --color-bg: #30204f;
+  --color-surface: #3c285e;
+  --color-surface-container: #47306b;
+  --color-surface-container-high: #523674;
+  --color-surface-container-highest: #5c3c84;
   --color-text-primary: #fff;
   --color-text-heading: #fff;
-  --color-text-muted: #ffd6de;
+  --color-text-muted: #e4d5fa;
   --color-accent: #fff;
-  --color-accent-hover: #ffe3e8;
-  --color-on-accent: #5e0d22;
-  --color-outline: #f19bad;
-  --color-outline-variant: #b04460;
-  --color-accent-container: #a8213f;
+  --color-accent-hover: #eee3ff;
+  --color-on-accent: #30204f;
+  --color-outline: #ba9ce8;
+  --color-outline-variant: #7859a5;
+  --color-accent-container: #66449a;
   --color-on-accent-container: #fff;
-  --mega-red: #c92b4c;
-  --rhea-band: #c92b4c;
-  --rhea-glow: rgb(255 110 140 / 40%);
-  --view-sky-a: rgb(230 60 95 / 36%);
-  --view-sky-b: rgb(255 130 160 / 20%);
+  --rhea-band: #8960c3;
+  --rhea-glow: rgb(175 125 255 / 40%);
+  --view-sky-a: rgb(142 94 230 / 36%);
+  --view-sky-b: rgb(177 150 255 / 20%);
 }
 
-html[data-rhea-page='mega'][data-tone='marfim'] {
+html[data-rhea-page='iris'][data-tone='marfim'] {
   color-scheme: light;
-  --color-bg: #fde5ea;
+  --color-bg: #f0e8fb;
   --color-surface: #fff;
-  --color-surface-container: #fff0f3;
-  --color-surface-container-high: #fbd9e0;
-  --color-surface-container-highest: #f7c6d1;
-  --color-text-primary: #4a0d1c;
-  --color-text-heading: #5e0d22;
-  --color-text-muted: #7b3345;
-  --color-accent: #a4102f;
-  --color-accent-hover: #820c26;
+  --color-surface-container: #f7f2ff;
+  --color-surface-container-high: #ebdefb;
+  --color-surface-container-highest: #dfcbf8;
+  --color-text-primary: #33224d;
+  --color-text-heading: #30204f;
+  --color-text-muted: #664d84;
+  --color-accent: #592b86;
+  --color-accent-hover: #481e70;
   --color-on-accent: #fff;
-  --color-outline: #b8566c;
-  --color-outline-variant: #e6b0bd;
-  --color-accent-container: #ffd9e0;
-  --color-on-accent-container: #5e0d22;
-  --mega-red: #a4102f;
-  --rhea-band: #e08aa0;
-  --rhea-glow: rgb(230 100 123 / 30%);
-  --view-sky-a: rgb(255 140 165 / 38%);
+  --color-outline: #8d68ae;
+  --color-outline-variant: #d3bde9;
+  --color-accent-container: #edddff;
+  --color-on-accent-container: #30204f;
+  --rhea-band: #b593da;
+  --rhea-glow: rgb(169 120 220 / 30%);
+  --view-sky-a: rgb(195 154 255 / 38%);
   --view-sky-b: rgb(255 255 255 / 70%);
 }
 
@@ -110,17 +108,17 @@ html[data-rhea-page][data-glass='on'] body {
   background-attachment: fixed;
 }
 
-html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .library-letter-plans li) {
+html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .iris-panel, .library-letter-plans li) {
   background-color: color-mix(in srgb, var(--color-surface) 74%, transparent);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel) { backdrop-filter: blur(10px); }
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .iris-panel) { backdrop-filter: blur(10px); }
 }
 
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-rhea-page][data-glass='on'] body { background: var(--color-bg); }
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .library-letter-plans li) {
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .iris-panel, .library-letter-plans li) {
     background-color: var(--color-surface);
     backdrop-filter: none;
   }

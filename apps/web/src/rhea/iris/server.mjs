@@ -1,0 +1,258 @@
+import { maxFileBytes, maxItems, readBytes } from './limits.mjs';
+
+const boorus = new Set(['https://danbooru.donmai.us', 'https://safebooru.donmai.us']);
+const booruMedia = 'https://cdn.donmai.us';
+const squarespace = 'https://images.squarespace-cdn.com';
+const deng = 'https://www.ddengart.com/illustration';
+const dengPath = '/content/v1/62e72fae5e757b324a5d1805/';
+const imageExt = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
+const imageType = /^image\/(?:avif|gif|jpeg|png|webp)$/i;
+const validId = value => Number.isSafeInteger(value) && value > 0;
+const tagPattern = /^(?:user:)?[\p{L}\p{N}_.()'-]{1,120}$/u;
+const headers = {
+  'Cache-Control': 'private, no-store',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
+const json = (body, status = 200) => Response.json(body, { status, headers });
+
+class IrisError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function webUrl(value, base) {
+  if (typeof value !== 'string' || !value || value.length > 1500) return null;
+  try {
+    const url = new URL(value, base);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+    url.hash = '';
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+// Additional galleries are exact, administrator-approved URLs with explicitly named CDNs.
+function galleryFor(url, rawConfig) {
+  if (url.origin === new URL(deng).origin && /^\/illustration\/?$/.test(url.pathname) && !url.search) {
+    return { url: new URL(deng), credit: 'Daniel Deng', origins: [squarespace], selector: 'img[data-image]' };
+  }
+  let configured;
+  try { configured = JSON.parse(rawConfig ?? '[]'); } catch { return null; }
+  if (!Array.isArray(configured)) return null;
+  const entry = configured.slice(0, 40).find(item => webUrl(item?.url)?.href === url.href);
+  if (!entry) return null;
+  const extra = Array.isArray(entry.mediaOrigins) ? entry.mediaOrigins.slice(0, 8) : [];
+  return {
+    url, credit: typeof entry.credit === 'string' ? entry.credit.trim().slice(0, 180) : '',
+    origins: [url.origin, ...extra.map(value => webUrl(value)?.origin).filter(Boolean)],
+    selector: 'main img, article img, img[data-image], img[data-src]',
+  };
+}
+
+function mediaUrl(value, gallery, base) {
+  const url = webUrl(value, base);
+  if (!url || !imageExt.test(url.pathname)) return null;
+  if (gallery) {
+    if (!gallery.origins.includes(url.origin)) return null;
+    if (gallery.url.href === deng && !url.pathname.startsWith(dengPath)) return null;
+  } else if (url.origin !== booruMedia || url.search ||
+    !/^\/(?:original|sample|180x180|360x360|720x720)\/[a-z0-9/_.-]+$/i.test(url.pathname)) return null;
+  return url;
+}
+
+async function upstream(url, accept, signal) {
+  const timeout = AbortSignal.timeout(18_000);
+  let response;
+  try {
+    response = await fetch(url, {
+      redirect: 'manual', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: { Accept: accept }, cf: { cacheTtl: 0 },
+    });
+  } catch {
+    throw new IrisError(502, 'A fonte está indisponível no momento.');
+  }
+  if (response.ok) return response;
+  await response.body?.cancel();
+  if (response.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
+  if ([401, 403].includes(response.status)) throw new IrisError(403, 'A fonte recusou o acesso a este conteúdo.');
+  if (response.status === 404) throw new IrisError(404, 'A fonte não encontrou esta página ou arquivo.');
+  throw new IrisError(502, 'A fonte não disponibilizou o conteúdo solicitado.');
+}
+
+async function providerJson(url, signal) {
+  const response = await upstream(url, 'application/json', signal);
+  const blob = await readBytes(response, 3 * 1024 ** 2, signal);
+  try { return JSON.parse(await blob.text()); }
+  catch { throw new IrisError(502, 'O Danbooru retornou uma resposta inesperada.'); }
+}
+
+async function scanBooru(url, before, signal) {
+  const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
+  const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
+  const userId = /^\/users\/(\d+)\/?$/.exec(url.pathname)?.[1];
+  const query = (url.searchParams.get('tags') ?? '').trim().split(/\s+/).filter(tag => tag && tag !== 'rating:g');
+  let tag = query[0];
+  let posts;
+  if (postId) {
+    posts = [await providerJson(url.origin + '/posts/' + postId + '.json', signal)];
+  } else {
+    if (artistId || userId) {
+      const profile = await providerJson(url.origin + (artistId ? '/artists/' + artistId : '/users/' + userId) + '.json', signal);
+      const name = profile?.name;
+      if (typeof name !== 'string' || !tagPattern.test(name) || name.includes(':')) {
+        throw new IrisError(422, 'Não foi possível identificar a conta ou artista.');
+      }
+      tag = userId ? 'user:' + name : name;
+      // The API recommends approximately one read per second for sustained use.
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    } else if (!/^\/(?:posts\/?)?$/.test(url.pathname) || query.length !== 1) {
+      throw new IrisError(400, 'Cole um post, perfil de artista, perfil de usuário ou uma busca com uma etiqueta do Danbooru.');
+    }
+    if (!tagPattern.test(tag)) throw new IrisError(400, 'Use uma etiqueta ou nome de usuário válido do Danbooru.');
+    const params = new URLSearchParams({ tags: tag + ' rating:g', limit: String(maxItems) });
+    if (validId(before)) params.set('page', 'b' + before);
+    posts = await providerJson(url.origin + '/posts.json?' + params, signal);
+  }
+
+  if (!Array.isArray(posts)) throw new IrisError(502, 'O Danbooru retornou uma lista inválida.');
+  const items = [];
+  for (const post of posts.slice(0, maxItems)) {
+    if (!validId(post?.id) || post.rating !== 'g' || post.is_deleted || post.is_banned) continue;
+    const file = mediaUrl(post.file_url);
+    if (!file) continue;
+    items.push({
+      file: file.href, name: 'danbooru-' + post.id + '.' + file.pathname.split('.').pop(),
+      page: url.origin + '/posts/' + post.id,
+      source: webUrl(post.source)?.href ?? null,
+      credit: typeof post.tag_string_artist === 'string' ? post.tag_string_artist.slice(0, 180) : '',
+      preview: mediaUrl(post.preview_file_url)?.href ?? null,
+      size: validId(post.file_size) ? post.file_size : null,
+    });
+  }
+  const lastId = posts[maxItems - 1]?.id;
+  return {
+    label: tag ? 'Danbooru · ' + tag : 'Danbooru · #' + postId,
+    items, next: !postId && posts.length === maxItems && validId(lastId) ? lastId : null,
+  };
+}
+
+async function scanGallery(gallery, signal) {
+  const response = await upstream(gallery.url.href, 'text/html', signal);
+  const html = await readBytes(response, 2 * 1024 ** 2, signal);
+  const items = new Map();
+  let truncated = false;
+  const rewriter = new HTMLRewriter().on(gallery.selector, {
+    element(element) {
+      const file = ['data-image', 'data-src', 'src']
+        .map(name => mediaUrl(element.getAttribute(name), gallery, gallery.url.href)).find(Boolean);
+      if (!file || items.has(file.href)) return;
+      if (items.size >= maxItems) { truncated = true; return; }
+      const segment = file.pathname.split('/').pop();
+      let filename = segment;
+      try { filename = decodeURIComponent(segment); } catch { /* A malformed filename can still be fetched. */ }
+      const name = element.getAttribute('alt')?.trim() || filename;
+      const preview = gallery.url.href === deng ? new URL(file.href) : null;
+      if (preview) preview.searchParams.set('format', '300w');
+      items.set(file.href, {
+        file: file.href, name: filename.slice(-180), title: name.slice(0, 180),
+        page: gallery.url.href, source: null, credit: gallery.credit,
+        preview: preview?.href ?? null, size: null,
+      });
+    },
+  });
+  await rewriter.transform(new Response(html.stream(), { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })).arrayBuffer();
+  return { label: gallery.credit || gallery.url.hostname, items: [...items.values()], next: null, truncated };
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
+const signingKey = secret => crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+const binding = (sub, token) => encoder.encode(JSON.stringify(['rhea-iris', sub, token]));
+
+async function signItem(key, sub, item) {
+  const token = encode(encoder.encode(JSON.stringify({ file: item.file, page: item.page, exp: Date.now() + 60 * 60 * 1000 })));
+  const signature = await crypto.subtle.sign('HMAC', key, binding(sub, token));
+  return token + '.' + encode(new Uint8Array(signature));
+}
+
+async function verifiedItem(key, sub, value) {
+  if (typeof value !== 'string' || value.length > 4600 || !/^[\w-]+\.[\w-]{43}$/.test(value)) return null;
+  const [token, signature] = value.split('.');
+  try {
+    if (!await crypto.subtle.verify('HMAC', key, decode(signature), binding(sub, token))) return null;
+    const item = JSON.parse(decoder.decode(decode(token)));
+    return item.exp > Date.now() ? item : null;
+  } catch {
+    return null;
+  }
+}
+
+async function downloadFile(file, signal) {
+  const upstreamResponse = await upstream(file.href, 'image/avif,image/gif,image/jpeg,image/png,image/webp', signal);
+  const type = upstreamResponse.headers.get('Content-Type')?.split(';')[0].trim();
+  if (!imageType.test(type ?? '')) {
+    await upstreamResponse.body?.cancel();
+    throw new IrisError(415, 'A fonte retornou um formato de imagem não suportado.');
+  }
+  const image = await readBytes(upstreamResponse, maxFileBytes, signal);
+  if (!image.size) throw new IrisError(502, 'A fonte retornou um arquivo vazio.');
+  return new Response(image, {
+    headers: {
+      ...headers, 'Content-Type': type, 'Content-Length': String(image.size),
+      'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox",
+    },
+  });
+}
+
+// Hosts supply a verified Access subject and their existing private cookie key.
+export async function irisRequest(request, { sub, secret, galleries } = {}) {
+  if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
+  if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
+  if (request.headers.get('Origin') !== new URL(request.url).origin) {
+    return json({ error: 'Abra a Íris no domínio da RHEA.' }, 403);
+  }
+  if (typeof secret !== 'string' || secret.length < 32) {
+    return json({ error: 'A chave privada da RHEA precisa estar configurada para usar a Íris.' }, 503);
+  }
+  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+    return json({ error: 'Envie os dados em JSON.' }, 415);
+  }
+  try {
+    const body = await readBytes(new Response(request.body, { headers: request.headers }), 8192, request.signal);
+    let data;
+    try { data = JSON.parse(await body.text()); }
+    catch { throw new IrisError(400, 'Dados da operação inválidos.'); }
+    const key = await signingKey(secret);
+    if (data?.mode === 'file') {
+      const item = await verifiedItem(key, sub, data.token);
+      const page = webUrl(item?.page);
+      const gallery = page && galleryFor(page, galleries);
+      const file = page && (gallery || boorus.has(page.origin)) && mediaUrl(item.file, gallery);
+      if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+      return await downloadFile(file, request.signal);
+    }
+    if (data?.mode !== 'scan') throw new IrisError(400, 'Operação inválida.');
+    const page = webUrl(data.url);
+    if (!page) throw new IrisError(400, 'Cole um endereço HTTPS válido.');
+    const gallery = galleryFor(page, galleries);
+    if (!gallery && !boorus.has(page.origin)) throw new IrisError(422, 'Esta fonte ainda não está configurada na Íris.');
+    const result = gallery ? await scanGallery(gallery, request.signal) : await scanBooru(page, data.before, request.signal);
+    const items = await Promise.all(result.items.map(async item => {
+      const { file, ...metadata } = item;
+      const token = item.size > maxFileBytes ? null : await signItem(key, sub, item);
+      return { ...metadata, token };
+    }));
+    return json({ ...result, items });
+  } catch (error) {
+    if (error instanceof IrisError) return json({ error: error.message }, error.status);
+    if (error instanceof RangeError) return json({ error: 'O conteúdo ultrapassou o limite de tamanho da Íris.' }, 413);
+    return json({ error: 'A Íris não conseguiu concluir a leitura da fonte.' }, 502);
+  }
+}

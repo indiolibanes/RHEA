@@ -45,7 +45,7 @@ const pages = blocks();
 
 test('both pages define a dark and a light tone', () => {
   assert.deepEqual([...pages.keys()].length, 4);
-  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega)'/);
+  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|iris)'/);
 });
 
 for (const [selector, tokens] of blocks()) {

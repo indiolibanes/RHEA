@@ -15,11 +15,11 @@
 
 **A self-hosted workspace for digital libraries, cloud storage and AI assistants.**
 
-RHEA brings Google Drive, MEGA and Telegram into one Access-protected workspace. It combines file organization, a metadata-aware anime library, controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for authorized assistants.
+RHEA brings Google Drive, Íris and Telegram into one Access-protected workspace. It combines file organization, a metadata-aware anime library, controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for authorized assistants.
 
 RHEA is software you deploy in your own infrastructure—not a hosted service that takes custody of your files. The web workspace, remote MCP Worker and isolated Telegram reader have distinct trust boundaries. This repository is the canonical source of the interface; other hosts consume verified mirrors.
 
-> **Status: active development.** Drive, MEGA browsing, the MCP gateway, metadata providers and Telegram reconstruction are implemented in the codebase. Telegram publication remains a bounded, opt-in pilot that requires an authorized account, protected infrastructure and explicit approval. Repository implementation does not establish live deployment health or production readiness.
+> **Status: active development.** Drive, Íris media bundles, the MCP gateway, metadata providers and Telegram reconstruction are implemented in the codebase. Telegram publication remains a bounded, opt-in pilot that requires an authorized account, protected infrastructure and explicit approval. Repository implementation does not establish live deployment health or production readiness.
 
 ## Capabilities at a glance
 
@@ -27,7 +27,7 @@ RHEA is software you deploy in your own infrastructure—not a hosted service th
 | --- | --- | --- |
 | **Google Drive** | Browse, search, preview, download, upload and organize files. | Restricted to the authorized app tree; requires Google OAuth and Cloudflare. |
 | **[Character discovery](docs/drive-explorer.md#catálogo-do-drive)** | Look up fictional characters by name or visible traits, compare public references with illustrations, and inspect the source for each candidate. | Images are compared locally. Coverage depends on the sources and references available. |
-| **MEGA** | Browse and search a shared folder, navigate subfolders and open files in the official client. | Read-only; share link and decrypted names are handled in the browser. |
+| **Íris** | Find images and GIFs in supported galleries or Danbooru collections and save a ZIP with a source manifest. | Access-protected fetches, browser-local ZIP. |
 | **Telegram Library** | Private forum inventory, A–Z catalog, episode grouping, duplicates, local corrections and Markdown reference imports. | Authorized reader only; incomplete inventories must be identified and resolved before publication. |
 | **Anime metadata** | MyAnimeList (default), AniList, conditional InfoAnime cross-checks, per-work and batch lookup, manual review. | Public metadata only; provider availability and matches are not guaranteed. |
 | **Telegram reconstruction** | Alphabetical plans from Requests, preview, metadata/caption preparation, explicit approval, ordered copying to a replacement topic and optionally a backup topic, verification and recovery. | Bounded pilot; empty destinations, supported publications and valid receipts required. Originals remain intact. |
@@ -95,7 +95,9 @@ RHEA does not bypass forwarding restrictions, rename Telegram media files, autom
 
 The main workspace is served at `/rhea`, with the standalone Library at `/rhea/library` and protected web APIs under `/api/rhea/*`. A separately deployed HTTPS Worker serves the remote MCP endpoint at `/mcp`.
 
-The **MEGA** tab at `/rhea/mega` accepts a complete, unprotected folder share link, including its decryption key. Anyone with that link can access the shared folder. The browser sends the folder handle directly to MEGA's API and uses the key locally. No MEGA account credentials, server setup or MCP grant are needed. For a smoke test, share a folder with disposable files in MEGA, paste its link, navigate a subfolder, open a file and disconnect.
+Open **Íris** at `/rhea/iris` and paste a Danbooru post, artist or user URL, a Danbooru search with one tag, or the Daniel Deng Illustration gallery. Danbooru results use the public API and are limited to general-rated posts. Select the media you are permitted to save and prepare a ZIP. The browser packages up to 100 items per batch, 32 MiB per file and 128 MiB of media. The archive includes `origens.json` with credits, source pages and any skipped items. The old MEGA URL redirects to Íris.
+
+To add an authorized gallery, set `RHEA_IRIS_GALLERIES` to a JSON array, for example `[{"url":"https://gallery.example/works","credit":"Artist name","mediaOrigins":["https://cdn.gallery.example"]}]`. Use exact public gallery URLs and only trusted image origins. Íris reads image elements already present in the page HTML. The API uses the authenticated Access subject and the host's private cookie key. See [host mirroring](apps/web/MIRROR.md) for the endpoint contract.
 
 **Each self-hosted installation has its own URLs and credentials.** In the protected workspace, use the displayed MCP URL when connecting an assistant. Do not assume that the public project-page URL is an MCP endpoint. Existing connections may retain the former **Horologiarius Relay** name; tool availability depends on the current gateway deployment, client allowlist and granted permissions.
 
@@ -220,7 +222,7 @@ The assets are in [`docs/brand`](docs/brand):
 | [rhea-wordmark.svg](docs/brand/rhea-wordmark.svg) | Name and face on dark surfaces. |
 | [rhea-banner.svg](docs/brand/rhea-banner.svg) | Repository and social banner. |
 
-The workspace provides **Floresta** (deep green), **Terra** (earth brown) and **Marfim** (ivory). Gold and yellow are shared brand accents. Telegram uses a blue-and-white treatment with the shared translucent surfaces; MEGA follows the common workspace palette. The interface includes restrained entrance and step-transition motion, with reduced-motion and contrast preferences respected.
+The workspace provides **Floresta** (deep green), **Terra** (earth brown) and **Marfim** (ivory). Gold and yellow are shared brand accents. Telegram uses a blue-and-white treatment with the shared translucent surfaces; Íris uses violet. The interface includes restrained entrance and step-transition motion, with reduced-motion and contrast preferences respected.
 
 | Color | Hex |
 | --- | --- |

@@ -1,6 +1,6 @@
 ---
 // Decorative logo: the adjacent text supplies the accessible name.
 const { provider } = Astro.props;
-const supported = ['gpt', 'claude', 'gemini', 'drive', 'mega', 'telegram'];
+const supported = ['gpt', 'claude', 'gemini', 'drive', 'iris', 'telegram'];
 ---
 {supported.includes(provider) && <img class="rhea-brand-icon" src={`/rhea-ui/brands/${provider}.svg`} alt="" width="24" height="24" decoding="async" />}

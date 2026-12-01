@@ -1,11 +1,12 @@
+import base64
 import json
 import re
 import os
 import functools
 from pathlib import Path
 import threading
+from zipfile import ZipFile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright, expect
 
 class QuietServer(SimpleHTTPRequestHandler):
@@ -40,29 +41,29 @@ files = []
 seen = set()
 root = {'id': 'rhea-root', 'name': 'RHEA', 'mimeType': 'application/vnd.google-apps.folder', 'size': None}
 
-mega_key = 'AAECAwQFBgcICQoLDA0ODw'
-mega_link = f'https://mega.nz/folder/AAAAAAAA#{mega_key}'
-mega_requests = []
-# Synthetic MEGA nodes with AES-encrypted keys and attributes, decoded by the shipped browser SDK.
-mega_nodes = [
-    {'h': 'RRRRRRRR', 't': 1, 'k': 'RRRRRRRR:w1KAV1QjfzEawP_04-A-eA',
-     'a': 'iTiP41hAEoDWNpb3zNaW3pJ9j8jd4mDkIRsJiSmAnKo'},
-    {'h': 'BBBBBBBB', 'p': 'RRRRRRRR', 't': 1, 'k': 'RRRRRRRR:vYYv-5etL7j4uJH2Ay82yw',
-     'a': 'jRcM0AcWMGvqAlsawV8m__b8M92asuuvI-wnWzOARyU'},
-    {'h': 'CCCCCCCC', 'p': 'BBBBBBBB', 't': 0, 's': 2048,
-     'k': 'RRRRRRRR:waeroaI6lAZYB6CMyO7QbupeYa6BZ8qgWGOI65p8t1U',
-     'a': 'WdV0a8IabllM_3IoL-QiFcVilMoyi20uO20sOss7oeenxObY7DPWbOD5RUjsFu23'},
-]
+iris_url = 'https://www.ddengart.com/illustration'
+iris_calls = []
+iris_gif = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
 
-def mock_mega(route):
-    request = route.request
-    url = urlsplit(request.url)
-    query = parse_qs(url.query)
-    assert url.path == '/cs' and set(query) == {'id', 'n'} and query['n'] == ['AAAAAAAA']
-    assert request.method == 'POST' and request.post_data_json == [{'a': 'f', 'c': 1, 'ca': 1, 'r': 1}]
-    assert 'referer' not in request.headers and 'cookie' not in request.headers
-    mega_requests.append(request.url)
-    route.fulfill(json=[{'f': mega_nodes}], headers={'Access-Control-Allow-Origin': '*'})
+def mock_iris(route):
+    assert route.request.method == 'POST'
+    body = route.request.post_data_json
+    iris_calls.append(body)
+    if body['mode'] == 'scan':
+        if body['url'] != iris_url:
+            route.fulfill(status=422, json={'error': 'Esta fonte ainda não está configurada na Íris.'})
+            return
+        route.fulfill(json={'label': 'Galeria de teste', 'items': [
+            {'name': 'clip.gif', 'title': 'Animação de teste', 'page': iris_url, 'source': None,
+             'credit': 'Autor de teste', 'size': len(iris_gif), 'token': 'mock-one'},
+            {'name': 'second.gif', 'page': iris_url, 'source': None,
+             'credit': 'Autor de teste', 'size': len(iris_gif), 'token': 'mock-two'},
+        ], 'next': None})
+        return
+    if body['token'] == 'mock-one':
+        route.fulfill(content_type='image/gif', body=iris_gif)
+    else:
+        route.fulfill(status=404, json={'error': 'A fonte não encontrou este arquivo.'})
 
 LIBRARY_ACTIONS = {'telegram', 'telegram-reference', 'infoanime', 'anime-metadata'}
 
@@ -88,6 +89,9 @@ def mock(route):
     global files, status_pending, mcp_granted, mirror_steps
     request = route.request
     action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
+    if action == 'iris':
+        mock_iris(route)
+        return
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
         if operation == 'rebuildqueue':
@@ -275,7 +279,6 @@ with sync_playwright() as playwright:
     context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
     context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
     context.route(f'**{API}/**', mock)
-    context.route('https://g.api.mega.co.nz/**', mock_mega)
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -383,9 +386,9 @@ with sync_playwright() as playwright:
     expect(page.locator('.mobile-head')).to_have_css('background-color', re.compile(r'^color\(srgb 0\.09019\d* 0\.29019\d* 0\.4745\d* / 0\.92\)$'))
     expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
     expect(telegram_tab).to_have_css('background-color', 'rgb(20, 82, 159)')
-    # Each destination keeps its hue in the navigation: MEGA is red with white text.
-    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('background-color', 'rgb(179, 33, 63)')
-    expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('color', 'rgb(255, 255, 255)')
+    # Each destination keeps its hue in the navigation: Íris is violet with white text.
+    expect(page.locator('.section-nav a[href="/rhea/iris"]')).to_have_css('background-color', 'rgb(100, 68, 154)')
+    expect(page.locator('.section-nav a[href="/rhea/iris"]')).to_have_css('color', 'rgb(255, 255, 255)')
     expect(page.locator('#telegram-status')).to_contain_text('Ambiente de teste configurado')
     page.wait_for_timeout(300)
     assert_library_calls(telegram=1)
@@ -501,53 +504,38 @@ with sync_playwright() as playwright:
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert_library_calls(telegram=2, lookups=3)
 
-    page.get_by_role('link', name='MEGA', exact=True).click()
-    expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
-    expect(page.get_by_role('link', name='MEGA', exact=True)).to_have_attribute('aria-current', 'page')
-    mega_tab = page.locator('.section-nav a[href="/rhea/mega"]')
-    expect(mega_tab).to_have_css('color', 'rgb(255, 255, 255)')
-    expect(mega_tab).to_have_css('background-color', 'rgb(156, 26, 54)')
-    expect(page.locator('body')).to_have_css('background-color', 'rgb(94, 13, 34)')
-    # White details on the red page: the primary action is white with dark red text.
-    expect(page.locator('#mega-load')).to_have_css('background-color', 'rgb(255, 255, 255)')
-    expect(page.locator('#mega-load')).to_have_css('color', 'rgb(94, 13, 34)')
-    assert_header_motion(page, '.mega-hero', '.mega-hero h1')
-
+    page.get_by_role('link', name='Íris', exact=True).click()
+    expect(page.get_by_role('heading', name='Íris', exact=True)).to_be_visible()
+    expect(page.get_by_role('link', name='Íris', exact=True)).to_have_attribute('aria-current', 'page')
+    expect(page.locator('.section-nav a[href="/rhea/iris"]')).to_have_css('background-color', 'rgb(81, 47, 128)')
+    expect(page.locator('#iris-scan')).to_have_css('color', 'rgb(48, 32, 79)')
+    assert_header_motion(page, '.iris-hero', '.iris-hero h1')
     policy = page.locator('meta[http-equiv="content-security-policy"]').get_attribute('content')
-    assert "connect-src 'self' https://g.api.mega.co.nz" in policy
-    link_field = page.get_by_label('Link da pasta compartilhada')
-    open_folder = page.get_by_role('button', name='Abrir pasta', exact=True)
-    link_field.fill(mega_link.replace('mega.nz', 'example.test'))
-    open_folder.click()
-    expect(page.locator('#mega-status')).to_contain_text('Use o link completo')
-    assert mega_requests == []
-    link_field.fill(mega_link.replace(mega_key, 'A' * 22))
-    open_folder.click()
-    expect(page.locator('#mega-status')).to_contain_text('Não foi possível abrir a pasta')
-    link_field.fill(mega_link)
-    open_folder.click()
-    expect(page.get_by_role('heading', name='Pasta de teste')).to_be_focused()
-    expect(link_field).to_have_value('')
-    page.get_by_role('button', name='Mídia', exact=True).click()
-    expect(page.locator('#mega-open')).to_have_attribute('href', mega_link + '/folder/BBBBBBBB')
-    file_link = page.get_by_role('link', name='Abrir <b>Vídeo de teste</b>.mp4 no MEGA', exact=True)
-    expect(file_link).to_have_attribute('href', mega_link + '/file/CCCCCCCC')
-    assert file_link.locator('b').count() == 0
-    search = page.get_by_label('Buscar nesta pasta')
-    search.fill('video')
-    expect(file_link).to_be_visible()
-    search.fill('ausente')
-    expect(page.locator('#mega-status')).to_have_text('Nenhum item encontrado.')
-    page.get_by_role('button', name='Pasta de teste', exact=True).click()
-    expect(page.get_by_role('button', name='Mídia', exact=True)).to_be_visible()
+    assert "img-src 'self' data: blob: https://cdn.donmai.us https://images.squarespace-cdn.com" in policy
+
+    field = page.get_by_label('URL da galeria, perfil ou publicação')
+    field.fill('https://example.test/galeria')
+    page.get_by_role('button', name='Localizar mídias').click()
+    expect(page.locator('#iris-status')).to_contain_text('fonte ainda não está configurada')
+    field.fill(iris_url)
+    page.get_by_role('button', name='Localizar mídias').click()
+    expect(page.get_by_role('heading', name='Galeria de teste')).to_be_focused()
+    expect(page.locator('#iris-grid li')).to_have_count(2)
+    page.get_by_role('button', name='Selecionar todas').click()
+    pack = page.get_by_role('button', name='Preparar ZIP')
+    expect(pack).to_be_disabled()
+    page.get_by_role('checkbox', name='Tenho permissão para salvar os itens selecionados.').check()
+    pack.click()
+    expect(page.locator('#iris-status')).to_contain_text('ZIP pronto com 1 arquivo. 1 sem cópia.')
+    with page.expect_download() as info:
+        page.get_by_role('link', name='Baixar ZIP').click()
+    with ZipFile(info.value.path()) as archive:
+        assert archive.read('midias/001-clip.gif') == iris_gif
+        manifest = json.loads(archive.read('origens.json'))
+        assert manifest['arquivos'][0]['autoria'] == 'Autor de teste'
+        assert manifest['ignorados'][0]['nome'] == 'second.gif'
+    assert [call['mode'] for call in iris_calls] == ['scan', 'scan', 'file', 'file']
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    page.get_by_role('button', name='Desconectar', exact=True).click()
-    expect(link_field).to_be_focused()
-    expect(page.locator('#mega-files li')).to_have_count(0)
-    assert page.locator('#mega-open').get_attribute('href') is None
-    assert len(mega_requests) == 2 and all(mega_key not in url for url in mega_requests)
-    assert mega_key not in page.url
-    assert page.evaluate("Object.keys(localStorage).every(key => !key.startsWith('rhea.mega'))")
     assert_library_calls(telegram=2, lookups=3)
     assert not errors, errors
     print(json.dumps({'viewport': '390x844 Chromium touch mobile', 'selected': 10, 'uploaded': 9,
@@ -555,4 +543,4 @@ with sync_playwright() as playwright:
                       'grid': 'passed', 'mcpCopyActions': 'passed', 'drive404Session': 'passed',
                       'persistentReload': 'passed', 'assistantRestorationAndRevocation': 'passed',
                       'rheaBranding': 'passed', 'telegramLibraryPreview': 'passed', 'telegramMtprotoEnrollment': 'passed',
-                      'megaSharedFolder': 'passed', 'horizontalOverflow': False, 'jsErrors': errors}))
+                      'irisLocalZip': 'passed', 'horizontalOverflow': False, 'jsErrors': errors}))

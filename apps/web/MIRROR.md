@@ -1,6 +1,6 @@
 # RHEA interface mirror
 
-RHEA is the only place where the interface is edited: the Drive, MEGA and Telegram pages
+RHEA is the only place where the interface is edited: the Drive, Íris and Telegram pages
 (`src/pages/rhea/`), their modules and styles (`src/rhea/`), the appearance script
 (`public/rhea-ui/`) and the browser smokes that cover them. Other hosts — the Private today,
 a portfolio subdomain later — serve an exact copy.
@@ -23,6 +23,11 @@ a portfolio subdomain later — serve an exact copy.
   [the catalog setup](../../docs/drive-explorer.md#catálogo-do-drive).
 
 - The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
+
+- Íris uses `fflate@0.8.2` in the browser. Add it to the host dependencies and expose a protected
+  `POST /<host API prefix>/iris` Pages Function that calls the mirrored `irisRequest` from
+  `src/rhea/iris/server.mjs` with the verified Access subject, the host cookie key and optional
+  `RHEA_IRIS_GALLERIES` configuration. Keep the route behind the same Access and origin checks.
 
 ## Mirroring
 
