@@ -570,6 +570,13 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     } else if (entry.title !== names[side]) reject(dual && side !== 'source' ? 'dual_topic_name' : 'topic_name');
     return {
       peer, topicId, title: chat.title + ' / ' + entry.title,
+      async remove(id) {
+        const channel = new Api.InputChannel({ channelId: chat.id, accessHash: chat.accessHash });
+        await invoke(new Api.channels.DeleteMessages({ channel, id }), { maxRetryCount: 0 });
+        const result = await invoke(new Api.channels.GetMessages({ channel, id: id.map(value => new Api.InputMessageID({ id: value })) }));
+        const absent = new Set(result.messages?.filter(message => message.className === 'MessageEmpty').map(message => message.id));
+        return id.filter(value => absent.has(value)).length;
+      },
       async read({ requireEmpty = false } = {}) {
         const ordered = (organization && side === 'source') || (rebuild && side === 'intake');
         const page = (offsetId, limit) => resolve(new Api.messages.GetReplies({
@@ -685,6 +692,15 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     sourceTitle: intake ? from.title + ' + ' + intake.title : from.title, destinationTitle: target.title,
     readSource, readDestination: target.read, copy: target.copy,
     get sourceRevision() { return sourceRevision; },
+    ...(rebuild?.order && dual && { cleanupTargets(source) {
+      const incoming = new Set(rebuild.ids);
+      const targets = [
+        ...(source === 'requests' || source === 'both' ? [[intake, rebuild.ids]] : []),
+        ...(source === 'topic' || source === 'both' ? [[from, rebuild.order.filter(id => !incoming.has(id))]] : []),
+      ];
+      return targets.filter(([, ids]) => ids.length)
+        .map(([topic, ids]) => ({ id: topic.topicId, title: topic.title, ids, remove: topic.remove }));
+    } }),
     ...(dual && { local: destinationTransport(local) }),
     async verifyMedia(posts) {
       if (dual || rebuild) return true;
