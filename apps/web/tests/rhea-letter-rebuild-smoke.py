@@ -156,6 +156,10 @@ def respond(route):
         if provider == 'mal' and not data.get('malClientId') and not state.get('mal_binding'):
             route.fulfill(status=503, json={'state': 'provider_unconfigured'})
             return
+        if 'malId' in data:
+            route.fulfill(json={'state': 'candidates', 'candidates': [{'id': data['malId'],
+                'provider': 'mal', 'relations': []}]})
+            return
         key = (provider, data.get('title'))
         if key in state['lookup_hold']:
             state['lookup_hold'].discard(key)
@@ -215,6 +219,15 @@ def respond(route):
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '22222', 'topics': [
                 {'id': 1, 'title': 'Requests'}, {'id': 30, 'title': 'Letter K'}, {'id': 31, 'title': 'Letter K [NEW]'},
                 {'id': 9, 'title': 'Letter T'}, {'id': 41, 'title': 'Letter T [NEW]'}]}})
+    elif operation == 'rebuilddestinations':
+        assert request.method == 'POST' and data == {'letter': 'K', 'target': 'backup'}
+        if state.get('backup_occupied'):
+            route.fulfill(status=409, json={'state': 'rebuild_topic_blocked', 'reason': 'occupied'})
+        else:
+            assert state['backup_closed']
+            state['backup_closed'] = False
+            route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': '11111',
+                                'topic': {'id': 80, 'title': 'Letra "K"'}})
     elif operation == 'forumpage':
         route.fulfill(json=page_of(data['topicId'], data.get('cursor')))
     elif operation == 'rebuildqueue' and state.get('saved_plan'):
@@ -568,11 +581,10 @@ def scenario_cancel_queue(playwright, viewport, mobile, label):
     timer = panel.get_by_role('timer')
     expect(timer).to_contain_text('Retomada em')
     before = timer.inner_text()
-    page.emulate_media(reduced_motion='no-preference')
-    paused = orbit.evaluate('(canvas) => canvas.toDataURL()')
     page.clock.run_for(2000)
     expect(timer).not_to_have_text(before)
-    assert orbit.evaluate('(canvas) => canvas.toDataURL()') == paused
+    # Axial rotation is independent of the verified copy progress.
+    expect(panel.locator('#enrich-activity-percent')).to_have_text('16%')
 
     open_requests(page)
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
@@ -677,16 +689,18 @@ def scenario_context(playwright):
 
 
 def scenario_backup_closed(playwright):
-    fresh_state(backup_closed=True)
+    fresh_state(backup_closed=True, backup_occupied=True)
     browser, page, errors = launch(playwright)
     open_requests(page)
     page.get_by_role('button', name='Organizar letra K').click()
-    expect(page.locator('#enrich-backup-status')).to_contain_text('está fechado')
+    expect(page.locator('#enrich-backup-status')).to_contain_text('ainda contém publicações')
     expect(page.locator('#enrich-write-authorize')).to_be_disabled()
     assert copies() == [] and not telegram(operation='rebuildpreview'), calls
-    state['backup_closed'] = False
-    page.get_by_role('button', name='Organizar letra K').click()
+    state['backup_occupied'] = False
+    page.get_by_role('button', name='Conferir destinos de novo').click()
     import_done(page)
+    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
+    assert not state['backup_closed'] and len(telegram(operation='rebuilddestinations')) == 2, calls
     assert copies() == [], calls
     no_overflow(page, 'backup')
     assert not errors, errors
@@ -722,11 +736,13 @@ def scenario_markdown_and_metadata(playwright):
         page.get_by_role('button', name='Organizar letra K').click()
         approve = page.get_by_role('button', name='Autorizar escrita')
         metadata = page.locator('#enrich-rebuild-metadata')
-        advance_until(page, lambda: metadata.inner_text() == 'MyAnimeList: 29/29 obras com ficha.')
+        advance_until(page, lambda: 'Relações entre obras' in metadata.inner_text())
         # Complete entries with a known fansub: InfoAnime is not asked at all.
-        expect(metadata).to_have_text('MyAnimeList: 29/29 obras com ficha.')
+        expect(metadata).to_contain_text('MyAnimeList: 29/29 obras com ficha.')
+        expect(metadata).to_contain_text('Relações entre obras')
         assert infoanime.count('search') == 0, infoanime
         assert len([item for item in lookups if item.get('provider') == 'mal']) == 29, lookups
+        assert len([item for item in lookups if 'malId' in item]) == 29, lookups
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('29 blocos de obras · 244 publicações')
         page.locator('#enrich-rebuild-works > summary').click()
         works = page.locator('#enrich-rebuild-work-list')

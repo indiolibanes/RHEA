@@ -140,6 +140,19 @@ def respond(route):
                 topics = [{'id': 11, 'title': 'Letter – “K”', 'closed': True}]
         route.fulfill(json={'state': 'forum_topics', 'forum': {
             'next': next_cursor, 'channelId': '11111' if backup else state['forum_id'], 'topics': topics, **({'scope': 'backup'} if backup else {})}})
+    elif operation == 'rebuilddestinations':
+        assert request.method == 'POST'
+        if data == {'letter': 'K', 'target': 'replacement'}:
+            route.fulfill(status=409, json={'state': 'rebuild_topic_blocked', 'reason': 'permission'})
+            return
+        assert data == {'letter': 'T', 'target': 'backup'}
+        if state['backup'] == 'missing':
+            state['backup'] = 'ok'
+            route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': '11111',
+                                'topic': {'id': 8, 'title': 'Letra "T"'}})
+        else:
+            assert state['backup'] == 'closed'
+            route.fulfill(status=409, json={'state': 'rebuild_topic_blocked', 'reason': 'occupied'})
     elif operation == 'forumpage':
         if data['topicId'] == 11:
             route.fulfill(json={'state': 'forum_page', 'forum': {'next': None, 'topicId': 11, 'channelId': '22222', 'posts': [
@@ -449,7 +462,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['extra_intake'] = True
         reach_enrichment(page, expected='Amber Archive')
         cards = page.locator('#enrich-letter-options li')
-        expect(cards.locator('strong')).to_have_text(['Letra A · 1 série', 'Letra T · 2 séries'])
+        expect(cards.locator('strong')).to_have_text(['Letra A · 1 série', 'Letra L · 0 séries', 'Letra T · 2 séries'])
         expect(cards.first).to_contain_text('Sem tópico atual')
         expect(cards.last).to_contain_text('Tópico atual: Letter T')
         expect(cards.last).to_contain_text('Destino: Letter T [NEW]')
@@ -470,12 +483,12 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         topic_reads = calls.count('forumtopics')
         reach_enrichment(page, expected='Kestrel Circuit')
         expect(cards.first).to_contain_text('Tópico atual: Letter – “K”')
-        expect(cards.first).to_contain_text('Destino [NEW] ausente')
+        expect(cards.first).to_contain_text('O destino [NEW] será criado ao escolher a letra')
         assert calls.count('forumtopics') == topic_reads + 2  # Initial inventory and its remaining topic page.
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text('tópico [NEW] aberto')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ser proprietária do grupo')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
@@ -531,7 +544,8 @@ def scenario_destination_wait(playwright):
     context.route(f'**{API}/**', respond)
     page = context.new_page()
     reach_enrichment(page)
-    expect(page.locator('#enrich-letter-status')).to_contain_text('letra detectada')
+    expect(page.locator('#enrich-letter-status')).to_have_text('2 letras detectadas.')
+    expect(page.get_by_role('button', name='Organizar letra T')).to_be_enabled()
     page.locator('#enrich-use-title').click()
     before = calls.count('forumtopics')
     state['topic_wait'] = True
@@ -579,12 +593,12 @@ def scenario_backup(playwright):
     page.locator('#enrich-use-title').click()
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-backup')).to_be_visible()
-    # The backup was requested but its topic does not exist: say so and do not prepare any copy.
-    expect(page.locator('#enrich-backup-status')).to_contain_text('Não há tópico Letter T neste grupo')
-    expect(page.locator('#enrich-publish')).to_be_hidden()
+    # A missing backup topic is created, but publication still waits for approval.
+    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
+    assert calls.count('rebuilddestinations') == 1, calls
     state['backup'] = 'closed'
     page.locator('#enrich-check-destinations').click()
-    expect(page.locator('#enrich-backup-status')).to_contain_text('está fechado')
+    expect(page.locator('#enrich-backup-status')).to_contain_text('ainda contém publicações')
     expect(page.locator('#enrich-publish')).to_be_hidden()
     state['backup'] = 'ok'
     page.locator('#enrich-check-destinations').click()
