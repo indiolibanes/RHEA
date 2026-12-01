@@ -29,6 +29,7 @@ connected = True
 listing_error = False
 status_pending = False
 mcp_available = False
+mcp_legacy = False
 mcp_granted = True
 requests = []
 mtproto_calls = []
@@ -218,7 +219,11 @@ def mock(route):
         else:
             response = {'files': files.copy(), 'folderId': root['id'], 'breadcrumbs': [root], 'page': ''}
     elif action == 'mcp-grants':
-        if mcp_available:
+        if mcp_available and mcp_legacy:
+            response = {'endpoint': 'https://mcp.example.test/mcp', 'grants': [
+                {'id': 'synthetic-grant', 'client': 'ChatGPT', 'scope': 'relay:read relay:organize',
+                 'provider': 'gpt', 'persistent': True, 'expires': 253402300799}]}
+        elif mcp_available:
             response = {'endpoint': 'https://mcp.example.test/mcp', 'mode': 'private', 'configured': True,
                         'drive': 'connected', 'subject': 'synthetic-actor', 'owner': True,
                         'identities': ['synthetic-actor'], 'invites': [], 'events': [],
@@ -310,6 +315,15 @@ with sync_playwright() as playwright:
     expect(page.locator('#mcp-cli')).to_be_hidden()
     page.locator('[data-provider="gpt"]').click()
     mcp_available = True
+    mcp_legacy = True
+    page.get_by_role('button', name='Atualizar conexões').click()
+    expect(page.locator('#mcp-endpoint')).to_have_value('https://mcp.example.test/mcp')
+    expect(page.locator('#mcp-copy-prompt')).to_be_enabled()
+    expect(page.locator('#assistant-mcp-state')).to_contain_text('leitura e organização')
+    expect(page.locator('#mcp-notice')).to_contain_text('versão anterior')
+    expect(page.locator('#mcp-provision')).to_be_hidden()
+    expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
+    mcp_legacy = False
     page.get_by_role('button', name='Atualizar conexões').click()
     expect(page.locator('#mcp-endpoint')).to_have_value('https://mcp.example.test/mcp')
     expect(page.locator('#mcp-copy-prompt')).to_be_enabled()

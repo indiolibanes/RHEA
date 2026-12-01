@@ -28,6 +28,7 @@ export function mountMcpPanel() {
   let revision = 0;
   let displayedRequest = null;
   let grants;
+  let legacy = false;
   const provider = byId('assistant-provider');
   const state = byId('assistant-mcp-state');
   const plans = byId('mcp-proposals');
@@ -228,10 +229,15 @@ export function mountMcpPanel() {
       const result = await json('mcp-grants');
       if (current !== revision) return;
       panel.hidden = false;
-      if (!Array.isArray(result.clients) || !Array.isArray(result.events)) {
+      if (!Array.isArray(result.grants)) {
         throw new Error('A Central de segurança precisa da versão atual da API RHEA.');
       }
-      grants = result.grants;
+      legacy = !('clients' in result) && !('events' in result);
+      if (!legacy && (!Array.isArray(result.clients) || !Array.isArray(result.events))) {
+        throw new Error('A Central de segurança precisa da versão atual da API RHEA.');
+      }
+      // The original Private API returns only unrevoked, unexpired grants and no `active` field.
+      grants = legacy ? result.grants.map(grant => ({ ...grant, active: true })) : result.grants;
       updateProvider();
       void loadPlans();
       const endpoint = byId('mcp-endpoint');
@@ -241,10 +247,15 @@ export function mountMcpPanel() {
         endpoint.dataset.namespace = namespace;
         endpoint.dispatchEvent(new Event('change'));
       }
-      notice.textContent = feedback || (result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.');
-      renderSecurity(result);
+      notice.textContent = feedback || (legacy ? 'Esta instância usa a versão anterior da Central de segurança; alguns controles ainda não estão disponíveis.' :
+        result.grants.length ? '' : 'Nenhum assistente autorizado nesta sessão.');
+      if (legacy) {
+        byId('mcp-policy').textContent = '';
+        byId('mcp-security-details').hidden = provision.hidden = createInvite.hidden = redeemInvite.hidden = true;
+        byId('mcp-revoke-all').hidden = byId('mcp-revoke-global').hidden = true;
+      } else renderSecurity(result);
       entries.replaceChildren();
-      for (const grant of result.grants) {
+      for (const grant of grants) {
         const row = document.createElement('li');
         row.className = 'rhea-controls';
         const label = document.createElement('span');
@@ -276,12 +287,14 @@ export function mountMcpPanel() {
         allowPropose.disabled = allowOrganize.disabled = deny.disabled = false;
         allowOrganize.hidden = !pending.canOrganize;
         allowPropose.hidden = !pending.canPropose;
+        const legacyPropose = legacy && String(pending.scope ?? '').split(' ').some(scope => /^(rhea|relay):propose$/.test(scope));
+        approve.textContent = legacyPropose ? 'Autorizar leitura e propostas' : 'Autorizar leitura';
         if (displayedRequest !== id) {
           displayedRequest = id;
           approval.scrollIntoView({ block: 'nearest' });
         }
         byId('mcp-consent-text').textContent = [pending.label, pending.client].filter(Boolean).join(' · ') + ' (' + (pending.redirectOrigin ?? '') + (pending.redirectPath ?? '') + ') solicita ler nomes, metadados e trechos de texto de arquivos autorizados na RHEA' +
-          (pending.canPropose ? ' e propor alterações para sua aprovação' : '') +
+          (pending.canPropose || legacyPropose ? ' e propor alterações para sua aprovação' : '') +
           (pending.account ? ' na conta ' + pending.account + '.' : '. Conecte sua conta na seção Google Drive.') +
           (pending.canOrganize ? ' Se permitir organização, o conector também poderá criar pastas e mover arquivos dentro da raiz até você revogar.' : '') +
           ' Autorize somente se você acabou de iniciar esta conexão na conta desejada. A RHEA exibe o rótulo que você informou e não verifica a conta do assistente.';
