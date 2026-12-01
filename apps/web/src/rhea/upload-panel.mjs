@@ -98,6 +98,11 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       row.stateKey = stateKey;
       row.controls.replaceChildren();
       if (item.state === 'synced') row.controls.append(openOnDrive(item.remote));
+      if (['synced', 'cancelled'].includes(item.state)) {
+        row.controls.append(action('Remover do histórico', () => {
+          void queue.remove(item).catch(() => { row.detail.textContent = 'Não foi possível remover o registro. Tente novamente.'; });
+        }));
+      }
       if (item.state === 'conflict') {
         row.controls.append(action('Manter ambos', () => void queue.retry(item, true)), action('Ignorar', () => void queue.cancel(item)));
       }
