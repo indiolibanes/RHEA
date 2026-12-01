@@ -298,7 +298,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   padding-block: .75rem .95rem;
   border-block-start: 1px solid var(--activity-line);
   font-variant-numeric: tabular-nums;
-  transition: --done .7s cubic-bezier(.2, .7, .2, 1);
+  transition: --done var(--motion-large, 350ms) var(--motion-move, cubic-bezier(.45, 0, .4, 1));
 }
 .library .library-activity-targets li::after {
   content: '';
@@ -403,7 +403,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-progress strong { font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .library-order li, .library-catalog li, #enrich-status, #enrich-destination-status, #enrich-publish-status { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
-  .library .editorial-action, .library-steps li { transition: background-color .15s ease, border-color .15s ease, transform .1s ease; }
+  .library .editorial-action, .library-steps li { transition: background-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), border-color var(--motion-fast, 160ms) var(--motion-enter, ease-out); }
 }
 @media (max-width: 42rem) {
   .library .library-actions > .editorial-action, .library .library-actions > form { flex: 1 1 100%; }
@@ -546,18 +546,18 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   .library-step-foot > .editorial-action { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .library[data-flow-active] .library-step { animation: library-step-in .28s ease-out both; }
-  .library .library-flow ol button { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+  .library[data-flow-active] .library-step { animation: library-step-in var(--motion-large, 350ms) var(--motion-enter, ease-out) both; }
+  .library .library-flow ol button { transition: background-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), border-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), color var(--motion-fast, 160ms) var(--motion-enter, ease-out); }
 }
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   .library-flow li[data-state="current"] .library-flow-num {
-    animation: library-step-focus .32s cubic-bezier(.18, .8, .28, 1);
+    animation: library-step-focus var(--motion-standard, 220ms) var(--motion-enter, ease-out);
   }
 }
 @keyframes library-step-in { from { opacity: 0; transform: translateY(.5rem); } }
 @keyframes library-step-focus {
-  0% { transform: scale(.88); }
-  65% { transform: scale(1.09); }
+  0% { transform: scale(.94); }
+  100% { transform: scale(1); }
 }
 @media (forced-colors: active) {
   .library-flow li[data-state="current"] button { outline: 2px solid Highlight; }
@@ -580,23 +580,10 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 /* Moving to the next step is navigation: tonal, not a second primary. */
 .library .library-step-foot .editorial-action { border-color: var(--color-accent); color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 
-/* Progress plate motion: a drifting light on the top edge and a shimmer on the meter while the reader works. */
+/* The astronomical scene communicates activity; the status remains legible and still. */
 @media (prefers-reduced-motion: no-preference) {
-  .library .library-activity[data-phase="running"]::before,
-  .library .library-activity[data-phase="verifying"]::before { animation: library-edge 5s linear infinite; }
-  .library .library-activity[data-phase="running"] .library-earth-meter i {
-    background-size: 200% 100%;
-    background-image: linear-gradient(90deg, var(--ice), var(--sun), var(--ember), var(--sun), var(--ice));
-    animation: library-shimmer 3.2s linear infinite;
-  }
-  .library .library-earth-meter i { transition: transform .7s cubic-bezier(.2, .7, .2, 1); }
-  .library .library-activity[data-phase="running"] #enrich-activity-stage::before,
-  .library .library-activity[data-phase="running"] .library-activity-status::before { animation: library-beat 1.8s ease-in-out infinite; }
-  .library .library-activity[data-phase="waiting"] .library-activity-wait { animation: library-beat 2.4s ease-in-out infinite; }
+  .library .library-earth-meter i { transition: transform var(--motion-large, 350ms) var(--motion-move, ease-in-out); }
 }
-@keyframes library-edge { to { background-position: -200% 0; } }
-@keyframes library-shimmer { to { background-position: -200% 0; } }
-@keyframes library-beat { 50% { opacity: .45; scale: .8; } }
 @media (forced-colors: active) {
   .library .library-earth-percent { background: none; -webkit-text-fill-color: currentColor; color: CanvasText; filter: none; }
   .library .library-earth-meter i, .library .library-activity-targets li::after { forced-color-adjust: none; background: Highlight; }
@@ -611,7 +598,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   position: relative;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color .18s ease, background-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
+  transition: border-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), background-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), color var(--motion-fast, 160ms) var(--motion-enter, ease-out), box-shadow var(--motion-fast, 160ms) var(--motion-enter, ease-out);
 }
 .library .library-flow ol button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
   border-color: var(--color-accent);
@@ -621,7 +608,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-flow-num {
   font: 700 1.1rem/1 var(--font-heading, Georgia, serif);
   letter-spacing: -.02em;
-  transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .25s ease;
+  transition: background-color var(--motion-standard, 220ms) var(--motion-enter, ease-out), border-color var(--motion-standard, 220ms) var(--motion-enter, ease-out), color var(--motion-standard, 220ms) var(--motion-enter, ease-out), box-shadow var(--motion-standard, 220ms) var(--motion-enter, ease-out);
 }
 .library-flow-label strong { font: 700 1rem/1.25 var(--font-ui, system-ui, sans-serif); letter-spacing: .005em; }
 .library-flow-label small { letter-spacing: .02em; }
@@ -633,7 +620,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   background: linear-gradient(90deg, var(--color-accent), var(--flow-ember));
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform .35s cubic-bezier(.2, .7, .2, 1);
+  transition: transform var(--motion-large, 350ms) var(--motion-move, ease-in-out);
 }
 .library .library-flow li[data-state="current"] button::after { transform: scaleX(1); }
 .library .library-flow li[data-state="current"] .library-flow-num { box-shadow: 0 0 0 .28rem color-mix(in srgb, var(--color-accent) 28%, transparent); }
@@ -654,15 +641,8 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-step-title { font-family: var(--font-heading, Georgia, serif); font-weight: 700; letter-spacing: -.012em; }
 .library-step-lead { max-inline-size: 62ch; }
 @media (prefers-reduced-motion: no-preference) {
-  .library[data-flow-active] .library-step-body > * { animation: library-rise .42s cubic-bezier(.2, .7, .2, 1) both; }
-  .library[data-flow-active] .library-step-body > :nth-child(2) { animation-delay: .06s; }
-  .library[data-flow-active] .library-step-body > :nth-child(3) { animation-delay: .12s; }
-  .library[data-flow-active] .library-step-body > :nth-child(4) { animation-delay: .18s; }
-  .library[data-flow-active] .library-step-body > :nth-child(n + 5) { animation-delay: .24s; }
-  .library[data-flow-active] .library-step-head .library-step-num { animation: library-step-focus .5s cubic-bezier(.18, .8, .28, 1) both; }
-  .library .library-flow ol button:is(:hover):not(:disabled, [aria-disabled='true']) { transform: translateY(-1px); }
+  .library[data-flow-active] .library-step-head .library-step-num { animation: library-step-focus var(--motion-standard, 220ms) var(--motion-enter, ease-out) both; }
 }
-@keyframes library-rise { from { opacity: 0; transform: translateY(.65rem); } }
 @media (forced-colors: active) {
   .library .library-flow ol button::after { forced-color-adjust: none; background: Highlight; }
   .library-step-num { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
