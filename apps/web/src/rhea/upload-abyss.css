@@ -1,0 +1,54 @@
+/* A quiet deep-sea window: the illustration complements the real queue, never replaces its status. */
+#enviar .drop {
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface);
+  text-align: left;
+}
+#enviar .drop > .abyss {
+  position: relative;
+  display: block;
+  min-block-size: 19rem;
+  overflow: hidden;
+  isolation: isolate;
+  background: #071522;
+  color: #e9fbf4;
+}
+.abyss-art { position: absolute; inset: 0; z-index: -1; inline-size: 100%; block-size: 100%; }
+.abyss-copy { position: relative; max-inline-size: 31rem; padding: clamp(1.35rem, 4vw, 2.5rem); }
+.abyss-copy::before { content: ''; position: absolute; inset: 0 -4rem 0 0; z-index: -1; background: linear-gradient(90deg, rgb(3 15 25 / 92%), rgb(3 15 25 / 74%) 70%, transparent); }
+.abyss-kicker { margin: 0 0 1.15rem; color: #a8dfd2; font: 600 .75rem/1.4 var(--font-ui); letter-spacing: .15em; }
+.abyss-heading { margin: 0; max-inline-size: 16ch; color: #f0faf6; font: 400 clamp(1.8rem, 3.8vw, 2.8rem)/1.08 var(--font-display, Georgia, serif); letter-spacing: -.035em; }
+.abyss-description { margin: .55rem 0 0; color: #c4dcd8; font-size: 1rem; }
+.abyss-reading { display: flex; align-items: center; gap: 1rem; margin-block-start: 2rem; }
+.abyss-reading strong { min-inline-size: 3.4ch; color: #a9f6dc; font: 400 clamp(2.1rem, 4vw, 3.1rem)/1 var(--font-display, Georgia, serif); font-variant-numeric: tabular-nums; }
+.abyss-reading strong span { font-size: .45em; margin-inline-start: .08em; }
+.abyss-reading p { margin: 0; color: #d7ebe5; font: 400 .9rem/1.45 var(--font-ui); overflow-wrap: anywhere; }
+.abyss-reading #abyss-headline { color: #f4fff9; font-weight: 700; }
+.abyss-reading #abyss-bytes { color: #b0d9cf; font-variant-numeric: tabular-nums; }
+.abyss-colony { transform-box: view-box; transform-origin: 530px 310px; transform: scale(var(--abyss-growth, .25)); opacity: .45; transition: transform 1s ease, opacity 1s ease; }
+.abyss[data-phase='synced'] .abyss-colony { opacity: 1; filter: drop-shadow(0 0 6px #8affdb); }
+.abyss-current, .abyss-particles { transform-box: fill-box; transform-origin: center; }
+.abyss[data-phase='uploading'] .abyss-current { animation: abyss-flow 5s ease-in-out infinite alternate; }
+.abyss[data-phase='uploading'] .abyss-particles { animation: abyss-rise 7s linear infinite; }
+.abyss[data-phase='confirming'] .abyss-colony { opacity: .75; animation: abyss-breathe 2.8s ease-in-out infinite alternate; }
+.abyss[data-phase='failed'] .abyss-reading strong, .abyss[data-phase='cancelled'] .abyss-reading strong { color: #ffd5b1; }
+@keyframes abyss-flow { from { opacity: .55; transform: translateY(4px); } to { opacity: 1; transform: translateY(-5px); } }
+@keyframes abyss-rise { from { transform: translateY(14px); opacity: .2; } 30% { opacity: .8; } to { transform: translateY(-35px); opacity: 0; } }
+@keyframes abyss-breathe { from { opacity: .48; } to { opacity: .85; } }
+#enviar .drop > .upload-entry { display: grid; justify-items: start; gap: .55rem; padding: 1.25rem clamp(1.25rem, 4vw, 2rem) 1.5rem; }
+#enviar .drop .upload-entry #pick-hint { max-inline-size: 72ch; }
+#upload-panel progress { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 40rem) {
+  #enviar .drop > .abyss { min-block-size: 20rem; }
+  .abyss-art { inline-size: 150%; max-inline-size: none; inset-inline-start: -35%; }
+  .abyss-copy { padding: 1.35rem; }
+  .abyss-copy::before { background: linear-gradient(90deg, rgb(3 15 25 / 94%), rgb(3 15 25 / 75%) 70%, transparent); }
+  .abyss-reading { margin-block-start: 1.6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .abyss *, .abyss *::before { animation: none !important; transition: none !important; }
+}
+@media (forced-colors: active) { .abyss-copy::before { background: Canvas; } .abyss-copy, .abyss-reading p, .abyss-heading { color: CanvasText; } }

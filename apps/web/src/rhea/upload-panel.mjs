@@ -1,4 +1,5 @@
 import { indexedQueue, uploadQueue } from './upload-queue.mjs';
+import { formatUploadBytes, uploadSceneState } from './upload-scene.mjs';
 
 const labels = {
   waiting: 'AGUARDANDO', uploading: 'ENVIANDO', confirming: 'CONFIRMANDO', synced: 'SINCRONIZADO',
@@ -28,6 +29,17 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
   const panel = byId('upload-panel');
   let queue;
   function render(items) {
+    const scene = uploadSceneState(items);
+    const visual = byId('upload-scene');
+    if (visual) {
+      visual.dataset.phase = scene.phase;
+      visual.style.setProperty('--abyss-growth', String(.25 + .75 * scene.percent / 100));
+      byId('abyss-percent').firstChild.nodeValue = String(scene.percent);
+      byId('abyss-headline').textContent = scene.headline;
+      const active = items.find(item => item.state === 'uploading');
+      byId('abyss-detail').textContent = active ? 'Arquivo atual: ' + active.name : scene.detail;
+      byId('abyss-bytes').textContent = items.length ? formatUploadBytes(scene.bytes) + ' de ' + formatUploadBytes(scene.total) : '';
+    }
     panel.hidden = !items.length;
     const visible = new Set(items.map(item => item.id));
     for (const [id, row] of rows) {
