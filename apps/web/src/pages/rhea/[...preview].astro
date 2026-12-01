@@ -57,10 +57,10 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
       <nav class="side-nav" aria-label="Navegação da RHEA">
         <a href="#enviar" aria-current="location">Enviar</a>
         <a href="#explorador"><BrandIcon provider="drive" />Arquivos do Drive</a>
+        <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
         <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
         <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
-          <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
-        <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
+        <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
         <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
       </nav>
       <div class="side-bottom">
@@ -80,10 +80,10 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         <nav class="section-nav" aria-label="Navegação da RHEA">
           <a href="#enviar" aria-current="location">Enviar</a>
           <a href="#explorador"><BrandIcon provider="drive" />Arquivos</a>
+          <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
           <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
           <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
           <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
-          <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
           <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
         </nav>
       </header>
@@ -171,7 +171,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           <ul id="explorer-files" class="file-list" aria-label="Itens na pasta"></ul>
           <button class="editorial-action" id="explorer-more" type="button" hidden>Carregar mais</button>
         </section>
-        <section id="assistente" hidden data-rhea-view aria-labelledby="h-assistant">
+        <section id="assistente" class="prism-surface" hidden data-rhea-view aria-labelledby="h-assistant">
           <h2 id="h-assistant">Assistentes conectados</h2>
           <div id="mcp-review" hidden>
             <div class="section-line">

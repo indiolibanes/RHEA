@@ -17,7 +17,7 @@ export function getStaticPaths() {
   return rheaPages ? [{ params: { entry: undefined } }] : [];
 }
 
-const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea#assistente', 'Assistente']];
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram']];
 Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us https://images.squarespace-cdn.com");
 ---
 <!doctype html>

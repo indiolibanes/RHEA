@@ -18,7 +18,7 @@ export function getStaticPaths() {
 }
 import { MEGA_API_ORIGIN } from '../../../rhea/mega/folder-link.mjs';
 
-const links = [['/rhea/arquivos', 'Drive'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea#assistente', 'Assistente']];
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram']];
 Astro.csp?.insertDirective(`connect-src 'self' ${MEGA_API_ORIGIN}`);
 ---
 <!doctype html>
