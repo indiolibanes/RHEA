@@ -263,6 +263,7 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
   const excludeIds = [...allGroups.filter(group => excluded.has(group)).flatMap(block).filter(id => originals.has(id)),
     ...unanchored.filter(post => retainedAlbums.has(post.albumId)).map(post => post.id)];
   return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds, heldAlbums, includedAlbumPosts,
+    unassignedPosts: existing.unassignedPosts.filter(post => !placed.has(post.id)),
     excluded: allGroups.filter(group => excluded.has(group)).map(group => ({
       title: group.title, letter: letterFor(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),
     })), checks: {
