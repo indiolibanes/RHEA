@@ -310,6 +310,7 @@ function describeSource(input, result) {
     groups.length ? groups.length + (groups.length === 1 ? ' obra ou temporada detectada' : ' obras ou temporadas detectadas')
       : 'Nenhuma obra identificada. Confira os nomes dos arquivos ou carregue sua lista Markdown.',
     result.unassigned ? result.unassigned + (result.unassigned === 1 ? ' arquivo sem obra' : ' arquivos sem obra') : '',
+    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)')).join('; ') : '',
     input.complete ? '' : 'Inventário parcial',
   ].filter(Boolean).join(' · ') : 'Escolha um tópico em Arquivos por tópico e toque em Organizar arquivos deste tópico.';
 }
@@ -805,6 +806,10 @@ function renderRebuildPlan({ posts, complete }) {
       ids.map(id => '#' + id).join(', ') + (reason === 'other_letter' ?
         ' (' + '#' + blockedBy + ' pertence a outra letra)' : ' (' + '#' + blockedBy + ' não pode ser copiado no álbum)')).join(' · ');
   }
+  if (plan?.unassignedPosts.length) {
+    summary.textContent += ' · Arquivos sem título reconhecível; confira a formatação: ' +
+      plan.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)')).join('; ');
+  }
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else if (letterMetadata?.done) prepareReconstruction(plan);
@@ -1262,9 +1267,9 @@ function renderLetterWorks(plan, run) {
     ].filter(Boolean).join(' · ')));
     const example = group.posts.find(post => post.referenceName)?.referenceName;
     if (example) row.append(node('small', 'Nome do Markdown: ' + example));
-    const unnamed = group.posts.filter(post => post.referenceReason && !post.referenceName);
-    if (source.reference && unnamed.length) row.append(node('small', unnamed.length + (unnamed.length === 1 ? ' arquivo sem nome no Markdown' : ' arquivos sem nome no Markdown') +
-      ' · ' + referenceReasonText(unnamed[0]) + ' (' + unnamed[0].filename + ')'));
+    const unnamed = group.posts.filter(post => post.referenceReason && post.referenceReason !== 'unmatched' && !post.referenceName);
+    if (source.reference && unnamed.length) row.append(node('small', 'Correspondências do Markdown a conferir: ' +
+      unnamed.map(post => '#' + post.id + ' ' + post.filename + ' — ' + referenceReasonText(post)).join('; ')));
     const line = document.createElement('small');
     if (candidate) {
       line.append(fichaLine(candidate) + (['subtitle', 'sequence'].includes(candidate.match) ? ' · por aproximação' : '') + ' · ');
