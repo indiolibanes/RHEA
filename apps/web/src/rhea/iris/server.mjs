@@ -141,24 +141,26 @@ async function scanBooru(url, before, signal) {
   };
 }
 
-async function scanGallery(gallery, signal) {
+async function scanGallery(gallery, before, signal) {
   const response = await upstream(gallery.url.href, 'text/html', signal);
   const html = await readBytes(response, 2 * 1024 ** 2, signal);
-  const items = new Map();
-  let truncated = false;
+  const items = [];
+  const seen = new Set();
+  const offset = validId(before) ? before : 0;
   const rewriter = new HTMLRewriter().on(gallery.selector, {
     element(element) {
       const file = ['data-image', 'data-src', 'src']
         .map(name => mediaUrl(element.getAttribute(name), gallery, gallery.url.href)).find(Boolean);
-      if (!file || items.has(file.href)) return;
-      if (items.size >= maxItems) { truncated = true; return; }
+      if (!file || seen.has(file.href) || items.length > maxItems) return;
+      seen.add(file.href);
+      if (seen.size <= offset) return;
       const segment = file.pathname.split('/').pop();
       let filename = segment;
       try { filename = decodeURIComponent(segment); } catch { /* A malformed filename can still be fetched. */ }
       const name = element.getAttribute('alt')?.trim() || filename;
       const preview = gallery.url.href === deng ? new URL(file.href) : null;
       if (preview) preview.searchParams.set('format', '300w');
-      items.set(file.href, {
+      items.push({
         file: file.href, name: filename.slice(-180), title: name.slice(0, 180),
         page: gallery.url.href, source: null, credit: gallery.credit,
         preview: preview?.href ?? null, size: null,
@@ -166,7 +168,8 @@ async function scanGallery(gallery, signal) {
     },
   });
   await rewriter.transform(new Response(html.stream(), { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })).arrayBuffer();
-  return { label: gallery.credit || gallery.url.hostname, items: [...items.values()], next: null, truncated };
+  const more = items.length > maxItems;
+  return { label: gallery.credit || gallery.url.hostname, items: items.slice(0, maxItems), next: more ? offset + maxItems : null };
 }
 
 const encoder = new TextEncoder();
@@ -243,7 +246,7 @@ export async function irisRequest(request, { sub, secret, galleries } = {}) {
     if (!page) throw new IrisError(400, 'Cole um endereço HTTPS válido.');
     const gallery = galleryFor(page, galleries);
     if (!gallery && !boorus.has(page.origin)) throw new IrisError(422, 'Esta fonte ainda não está configurada na Íris.');
-    const result = gallery ? await scanGallery(gallery, request.signal) : await scanBooru(page, data.before, request.signal);
+    const result = gallery ? await scanGallery(gallery, data.before, request.signal) : await scanBooru(page, data.before, request.signal);
     const items = await Promise.all(result.items.map(async item => {
       const { file, ...metadata } = item;
       const token = item.size > maxFileBytes ? null : await signItem(key, sub, item);

@@ -14,6 +14,8 @@ const next = find('next');
 const select = find('select');
 const rights = find('rights');
 const pack = find('pack');
+const packStatus = find('pack-status');
+const packCancel = find('pack-cancel');
 const download = find('download');
 
 let sourceUrl = '';
@@ -30,6 +32,7 @@ function clearDownload() {
   downloadUrl = '';
   download.hidden = true;
   download.removeAttribute('href');
+  packStatus.textContent = '';
 }
 
 function updateSelection() {
@@ -43,7 +46,8 @@ function updateSelection() {
 function updateControls() {
   const busy = Boolean(active);
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
-  cancel.hidden = !busy;
+  cancel.hidden = !busy || !progress.hidden;
+  packCancel.hidden = !busy || progress.hidden;
   for (const control of controls.values()) control.disabled = busy;
   updateSelection();
 }
@@ -135,7 +139,7 @@ async function scan(url, before) {
     const count = value.items.length;
     status.textContent = count ? count + (count === 1 ? ' mídia encontrada.' : ' mídias encontradas.')
       : 'Nenhuma imagem ou GIF disponível neste lote.';
-    if (value.truncated) status.textContent += ' Apenas os 100 primeiros itens são exibidos.';
+    if (value.next) status.textContent += ' Há mais resultados nesta fonte.';
     if (!count && !value.next) field.focus();
   } catch (error) {
     status.textContent = controller.signal.aborted ? 'Busca cancelada.' : error.message;
@@ -178,13 +182,13 @@ async function prepareZip() {
   });
   let size = 0;
   active = controller;
-  updateControls();
   progress.max = items.length;
   progress.value = 0;
   progress.hidden = false;
+  updateControls();
   try {
     for (const [index, item] of items.entries()) {
-      status.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
+      packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
@@ -212,7 +216,7 @@ async function prepareZip() {
       }
     }
     if (!files.length) {
-      status.textContent = 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
+      packStatus.textContent = 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
       return;
     }
     signal.throwIfAborted();
@@ -226,10 +230,10 @@ async function prepareZip() {
     download.download = 'iris-' + safeName(collection.label).slice(0, 80) + '.zip';
     download.hidden = false;
     download.focus();
-    status.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
+    packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia. Veja os motivos em origens.json.' : '');
   } catch {
-    status.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP.';
+    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP.';
   } finally {
     zip.terminate();
     active = null;
@@ -264,7 +268,7 @@ rights.addEventListener('change', () => {
 pack.addEventListener('click', () => {
   if (!active && selected.size && rights.checked) prepareZip();
 });
-cancel.addEventListener('click', () => active?.abort());
+for (const button of [cancel, packCancel]) button.addEventListener('click', () => active?.abort());
 window.addEventListener('pagehide', () => {
   active?.abort();
   clearDownload();

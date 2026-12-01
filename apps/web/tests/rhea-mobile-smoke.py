@@ -526,7 +526,7 @@ with sync_playwright() as playwright:
     expect(pack).to_be_disabled()
     page.get_by_role('checkbox', name='Tenho permissão para salvar os itens selecionados.').check()
     pack.click()
-    expect(page.locator('#iris-status')).to_contain_text('ZIP pronto com 1 arquivo. 1 sem cópia.')
+    expect(page.locator('#iris-pack-status')).to_contain_text('ZIP pronto com 1 arquivo. 1 sem cópia.')
     with page.expect_download() as info:
         page.get_by_role('link', name='Baixar ZIP').click()
     with ZipFile(info.value.path()) as archive:

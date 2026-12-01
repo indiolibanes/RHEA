@@ -68,7 +68,6 @@ Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us htt
             <p class="meta muted" id="iris-hint">Danbooru, a galeria Illustration de Daniel Deng e galerias configuradas na RHEA.</p>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
-          <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
           <section id="iris-results" aria-labelledby="iris-source" hidden>
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">
@@ -82,9 +81,12 @@ Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us htt
             </label>
             <div class="iris-actions iris-footer">
               <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
+              <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
               <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
             </div>
           </section>
+          <p id="iris-pack-status" class="meta" role="status"></p>
+          <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
           <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
           <noscript><p>Ative o JavaScript para usar a Íris.</p></noscript>
         </section>
