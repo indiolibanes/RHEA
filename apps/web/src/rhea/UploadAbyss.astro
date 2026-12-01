@@ -1,0 +1,37 @@
+<div class="abyss" id="upload-scene" data-phase="idle">
+  <svg class="abyss-art" viewBox="0 0 800 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="abyss-water" x2="0" y2="1"><stop stop-color="#071f32"/><stop offset="1" stop-color="#030c17"/></linearGradient>
+      <radialGradient id="abyss-glow"><stop stop-color="#5bd6c2" stop-opacity=".42"/><stop offset="1" stop-color="#0a2637" stop-opacity="0"/></radialGradient>
+      <linearGradient id="abyss-rock" x2="0" y2="1"><stop stop-color="#254755"/><stop offset="1" stop-color="#08151e"/></linearGradient>
+    </defs>
+    <rect width="800" height="340" fill="url(#abyss-water)"/>
+    <ellipse cx="568" cy="210" rx="250" ry="170" fill="url(#abyss-glow)"/>
+    <path d="M0 288 Q120 262 215 291 T430 281 T800 283 V340 H0Z" fill="#0a1e29"/>
+    <path d="M0 317 Q138 290 245 315 T460 311 T800 305 V340 H0Z" fill="#102b33"/>
+    <g class="abyss-current" fill="none" stroke="#8de9d4" stroke-linecap="round">
+      <path d="M492 249 C469 190 557 190 531 118 S581 47 572 12" opacity=".22" stroke-width="2"/>
+      <path d="M543 247 C524 198 607 174 590 118 S635 49 624 5" opacity=".16" stroke-width="1.5"/>
+      <path d="M515 251 C514 207 492 192 515 150 S543 91 535 58" opacity=".15" stroke-width="1"/>
+    </g>
+    <g class="abyss-particles" fill="#c4fff0">
+      <circle cx="505" cy="198" r="2"/><circle cx="551" cy="157" r="2.5"/><circle cx="525" cy="117" r="1.5"/><circle cx="601" cy="88" r="2"/><circle cx="568" cy="52" r="1.5"/><circle cx="623" cy="145" r="1"/><circle cx="476" cy="144" r="1"/>
+    </g>
+    <path d="M432 307 L455 259 L477 251 L484 218 L499 213 L509 228 L525 226 L535 244 L556 247 L576 307Z" fill="url(#abyss-rock)" stroke="#42646c" stroke-width="2"/>
+    <path d="M484 219 Q494 228 509 227 M461 263 Q475 272 486 267 M523 246 Q538 254 551 251" fill="none" stroke="#8dc7b6" stroke-opacity=".35" stroke-width="2"/>
+    <g class="abyss-colony" fill="none" stroke="#8bf1d2" stroke-linecap="round" stroke-width="3">
+      <path d="M553 305 Q556 278 567 260 M567 305 Q579 275 594 270 M584 306 Q595 288 613 286 M451 304 Q443 285 431 280 M438 308 Q427 297 414 295"/>
+      <g fill="#c6fff0" stroke="none"><circle cx="567" cy="260" r="4"/><circle cx="594" cy="270" r="3.5"/><circle cx="613" cy="286" r="3"/><circle cx="431" cy="280" r="3.5"/><circle cx="414" cy="295" r="3"/></g>
+    </g>
+    <g fill="#8de6d3" opacity=".3"><circle cx="88" cy="63" r="1"/><circle cx="212" cy="128" r="1.5"/><circle cx="335" cy="54" r="1"/><circle cx="698" cy="91" r="1.5"/><circle cx="750" cy="225" r="1"/><circle cx="322" cy="222" r="1"/></g>
+  </svg>
+  <div class="abyss-copy">
+    <p class="abyss-kicker">RHEA · ARMAZENAMENTO</p>
+    <p class="abyss-heading">Um jardim no fundo do mar.</p>
+    <p class="abyss-description">Cada arquivo encontra seu lugar.</p>
+    <div class="abyss-reading" aria-live="off">
+      <strong id="abyss-percent">0<span>%</span></strong>
+      <div><p id="abyss-headline">Aguardando arquivos</p><p id="abyss-detail">Escolha os arquivos para iniciar o envio.</p><p id="abyss-bytes"></p></div>
+    </div>
+  </div>
+</div>
