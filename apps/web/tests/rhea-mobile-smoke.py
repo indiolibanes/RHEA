@@ -298,7 +298,9 @@ with sync_playwright() as playwright:
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada')
     listing_error = False
 
-    page.locator('.section-nav a[href="#assistente"]').click()
+    assistant_tab = page.locator('.section-nav a[href="#explorador"] + a[href="#assistente"]')
+    expect(assistant_tab).to_have_css('background-color', 'rgb(138, 75, 23)')
+    assistant_tab.click()
     expect(page.locator('#mcp-endpoint')).to_have_value('')
     expect(page.locator('#mcp-copy-prompt')).to_be_disabled()
     expect(page.locator('#assistant-mcp-state')).to_contain_text('indisponível')
@@ -325,7 +327,7 @@ with sync_playwright() as playwright:
         page.locator(f'[data-provider="{provider}"]').click()
         expect(page.locator(f'[data-provider="{provider}"]')).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#assistant-brand-logo')).to_have_attribute('src', f'/rhea-ui/brands/{provider}.svg')
-        assert page.locator('#assistant-brand-logo').evaluate('(img) => img.complete && img.naturalWidth > 0')
+        page.wait_for_function("() => { const image = document.getElementById('assistant-brand-logo'); return image.complete && image.naturalWidth > 0; }")
         page.locator('#mcp-copy-prompt').click()
         expect(page.locator('#mcp-copy-status')).to_contain_text('Mensagem copiada')
         assert name in page.evaluate('navigator.clipboard.readText()')
@@ -501,10 +503,10 @@ with sync_playwright() as playwright:
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert_library_calls(telegram=2, lookups=3)
 
-    page.get_by_role('link', name='MEGA', exact=True).click()
+    page.locator('.section-nav a[href="/rhea/mega"]').click()
     expect(page.get_by_role('heading', name='MEGA', exact=True)).to_be_visible()
-    expect(page.get_by_role('link', name='MEGA', exact=True)).to_have_attribute('aria-current', 'page')
     mega_tab = page.locator('.section-nav a[href="/rhea/mega"]')
+    expect(mega_tab).to_have_attribute('aria-current', 'page')
     expect(mega_tab).to_have_css('color', 'rgb(255, 255, 255)')
     expect(mega_tab).to_have_css('background-color', 'rgb(156, 26, 54)')
     expect(page.locator('body')).to_have_css('background-color', 'rgb(94, 13, 34)')
