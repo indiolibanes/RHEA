@@ -1,6 +1,6 @@
 import { compareTitleOrder, letterFor, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
 import { forumId } from './forum-contract.mjs';
-import { archivePart, canonicalReleaseName, releaseFansub, stripFansubPrefix } from './forum-names.mjs';
+import { archivePart, canonicalReleaseName, movieTitle, releaseFansub, stripFansubPrefix } from './forum-names.mjs';
 
 const filenameTitle = /^(?:\[[^\[\]]+\]\s*)*([^\[\]]+?)[ ._-]+[ST]\d{1,3}[ ._-]*E\d{1,4}(?=$|[^\p{L}\p{N}]|V\d)/iu;
 const numberedFansubTitle = /^(?:\[[^\[\]]+\][ ._-]*)+([^\[\]]+?)[ _-]+(?:(?:E|EP)[ ._-]*)?(\d{1,3})(?:v[1-9]\d?)?(?:[ ._-]+Final)?(?:[ ._-]*\[[^\[\]]+\])*[ ._-]*\.(?:mkv|mp4|avi|webm)$/iu;
@@ -115,6 +115,7 @@ export function groupTopicDocuments(posts, reference) {
   const sections = [];
   const albumGroups = new Map();
   let unassigned = 0;
+  const unassignedPosts = [];
   let section;
   for (const post of [...posts].sort((a, b) => a.id - b.id)) {
     const caption = seriesCaption.exec(post.caption?.split(/\r?\n/, 1)[0] ?? '')?.[1]?.trim();
@@ -153,8 +154,14 @@ export function groupTopicDocuments(posts, reference) {
       }
     }
     if (metadata.season === undefined && exact?.season !== undefined) metadata.season = exact.season;
+    // A clearly named standalone video can be searched even when the Markdown has no entry for it.
+    const standalone = !exact && !section && metadata.episode === undefined &&
+      (videoExtension.test(label) || archive.archive) &&
+      !/\b(?:ovas?|oads?|specials?|especiais|extra|spin[ -]?off)\b/iu.test(label) &&
+      (/(?:\b(?:movies?|filmes?|films?)\b|[\[(](?:19|20)\d{2}[\])]|[\[(](?:\d{3,4}p|bd(?:rip)?|blu-?ray|web(?:-?dl|rip)?)(?:[^\])]*[\])]))/iu.test(label)) ?
+      movieTitle(label) : undefined;
     const detected = numbered?.title || (metadata.episode !== undefined && titleFromFilename(label)) ||
-      (metadata.episode === undefined && !section && yearTitle(label));
+      (metadata.episode === undefined && !section && yearTitle(label)) || standalone;
     const explicit = exact && matchedTitle(exact, detected, label);
     const disc = !exact?.film && kokoroDiscEpisode.exec(label);
     const discEpisode = disc ? Number(disc[2]) : undefined;
@@ -184,7 +191,7 @@ export function groupTopicDocuments(posts, reference) {
       if (!albumGroups.has(post.albumId)) albumGroups.set(post.albumId, new Set());
       albumGroups.get(post.albumId).add(groupKey);
     }
-    if (!groupKey) { unassigned++; continue; }
+    if (!groupKey) { unassigned++; unassignedPosts.push({ id: post.id, filename }); continue; }
     if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
       referenceSeries: series, ...((michi || exact?.title) && { referenceTitle: michi ? michiRandom : exact.title }),
       ...(michi && { coverTitles: ['Michi Random', 'Kokoro Connect OVA', 'Kokoro Connect Especiais', 'Kokoro Connect Specials'] }),
@@ -213,7 +220,7 @@ export function groupTopicDocuments(posts, reference) {
     }
   }
   return { groups: [...groups.values()].sort((a, b) => compareTitleOrder(a.title, b.title) ||
-    (a.season ?? 1) - (b.season ?? 1)), sections, unassigned };
+    (a.season ?? 1) - (b.season ?? 1)), sections, unassigned, unassignedPosts };
 }
 
 export function alphabeticDestination(letter, topics, sourceTopicId, role = 'letter') {
