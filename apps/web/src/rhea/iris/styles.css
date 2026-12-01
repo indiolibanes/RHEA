@@ -1,0 +1,88 @@
+.iris-main {
+  inline-size: min(100%, 65rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.iris-hero { margin-block-end: 1.5rem; }
+.iris-hero h1 { margin-block-end: .35rem; }
+.iris-hero .rhea-brand-icon { inline-size: 1.2em; block-size: 1.2em; }
+.iris-hero p { margin: 0; color: var(--color-text-muted); }
+.iris-panel {
+  background: var(--color-surface);
+  border: var(--rule);
+  border-radius: var(--radius-control);
+  padding: clamp(.9rem, 3vw, 1.5rem);
+}
+.iris-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.iris-actions input[type='url'] {
+  flex: 1 1 19rem;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding: .5rem .7rem;
+  border: var(--rule);
+  border-radius: var(--radius-action);
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.iris-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-action);
+  padding: .45rem .85rem;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.iris-primary:enabled, a.iris-primary { cursor: pointer; }
+.iris-primary:is(:enabled, a):hover { background: var(--color-accent-hover); color: var(--color-on-accent); }
+.iris-primary:disabled { opacity: .66; }
+.iris-panel [hidden] { display: none; }
+.iris-panel progress { inline-size: min(100%, 28rem); accent-color: var(--color-accent); }
+.iris-panel :is(label, h2) { margin-block: .65rem .35rem; }
+.iris-grid {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  gap: .7rem;
+}
+.iris-grid li {
+  min-inline-size: 0;
+  overflow: hidden;
+  background: var(--color-surface-container);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-control);
+  padding: .55rem;
+  overflow-wrap: anywhere;
+}
+.iris-grid img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: var(--radius-action);
+  background: var(--color-bg);
+}
+.iris-check {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  line-height: 1.4;
+}
+.iris-check input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin: .12rem 0 0;
+  flex: none;
+  accent-color: var(--color-accent);
+}
+.iris-footer, .iris-download { margin-block-start: .9rem; }
+@media (max-width: 580px) {
+  .iris-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+}

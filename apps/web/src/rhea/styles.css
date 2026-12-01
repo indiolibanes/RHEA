@@ -160,17 +160,18 @@ footer { border-top: var(--rule); padding: .65rem clamp(1.1rem, 4vw, 4rem); colo
 
 /* Each destination keeps its own hue in the navigation, with white text: Telegram is blue and MEGA is red. */
 :is(.side-nav, .section-nav) a[href='/rhea/library'] { --nav-hue: #1a62c4; --nav-hue-deep: #14529f; }
+:is(.side-nav, .section-nav) a[href='/rhea/iris'] { --nav-hue: #64449a; --nav-hue-deep: #512f80; }
 :is(.side-nav, .section-nav) a[href='/rhea/mega'] { --nav-hue: #b3213f; --nav-hue-deep: #9c1a36; }
 
-:is(.side-nav, .section-nav) :is(a[href='/rhea/library'], a[href='/rhea/mega']) {
+:is(.side-nav, .section-nav) :is(a[href='/rhea/library'], a[href='/rhea/mega'], a[href='/rhea/iris']) {
   color: #fff;
   background: var(--nav-hue);
   border-radius: var(--radius-action);
 }
 
-.section-nav :is(a[href='/rhea/library'], a[href='/rhea/mega']) { padding-inline: .5rem; }
+.section-nav :is(a[href='/rhea/library'], a[href='/rhea/mega'], a[href='/rhea/iris']) { padding-inline: .5rem; }
 
-:is(.side-nav, .section-nav) :is(a[href='/rhea/library'], a[href='/rhea/mega']):is(:hover, :focus-visible, [aria-current]) {
+:is(.side-nav, .section-nav) :is(a[href='/rhea/library'], a[href='/rhea/mega'], a[href='/rhea/iris']):is(:hover, :focus-visible, [aria-current]) {
   color: #fff;
   border-color: #fff;
   background: var(--nav-hue-deep);

@@ -24,6 +24,8 @@ a portfolio subdomain later — serve an exact copy.
 
 - The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
 
+- Íris uses `fflate@0.8.2` and requires a protected `POST /<host API prefix>/iris` route calling the mirrored `irisRequest` with the verified Access subject, host cookie key, and optional `RHEA_IRIS_GALLERIES`.
+
 ## Mirroring
 
 From `apps/web` in a clean RHEA checkout:

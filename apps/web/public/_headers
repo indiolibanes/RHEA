@@ -13,3 +13,8 @@
   Cache-Control: no-store
 /rhea/mega/
   Cache-Control: no-store
+
+/rhea/iris
+  Cache-Control: no-store
+/rhea/iris/
+  Cache-Control: no-store

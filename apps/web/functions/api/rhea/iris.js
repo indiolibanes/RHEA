@@ -1,0 +1,7 @@
+import { irisRequest } from '../../../src/rhea/iris/server.mjs';
+
+export const onRequest = ({ request, data, env }) => irisRequest(request, {
+  sub: data.cloudflareAccess?.JWT?.payload?.sub,
+  secret: env.RHEA_COOKIE_KEY,
+  galleries: env.RHEA_IRIS_GALLERIES,
+});

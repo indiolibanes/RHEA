@@ -101,6 +101,52 @@ html[data-rhea-page='mega'][data-tone='marfim'] {
   --view-sky-b: rgb(255 255 255 / 70%);
 }
 
+html[data-rhea-page='iris']:not([data-tone='marfim']) {
+  color-scheme: dark;
+  --color-bg: #30204f;
+  --color-surface: #3c285e;
+  --color-surface-container: #47306b;
+  --color-surface-container-high: #523674;
+  --color-surface-container-highest: #5c3c84;
+  --color-text-primary: #fff;
+  --color-text-heading: #fff;
+  --color-text-muted: #e4d5fa;
+  --color-accent: #fff;
+  --color-accent-hover: #eee3ff;
+  --color-on-accent: #30204f;
+  --color-outline: #ba9ce8;
+  --color-outline-variant: #7859a5;
+  --color-accent-container: #66449a;
+  --color-on-accent-container: #fff;
+  --rhea-band: #8960c3;
+  --rhea-glow: rgb(175 125 255 / 40%);
+  --view-sky-a: rgb(142 94 230 / 36%);
+  --view-sky-b: rgb(177 150 255 / 20%);
+}
+
+html[data-rhea-page='iris'][data-tone='marfim'] {
+  color-scheme: light;
+  --color-bg: #f0e8fb;
+  --color-surface: #fff;
+  --color-surface-container: #f7f2ff;
+  --color-surface-container-high: #ebdefb;
+  --color-surface-container-highest: #dfcbf8;
+  --color-text-primary: #33224d;
+  --color-text-heading: #30204f;
+  --color-text-muted: #664d84;
+  --color-accent: #592b86;
+  --color-accent-hover: #481e70;
+  --color-on-accent: #fff;
+  --color-outline: #8d68ae;
+  --color-outline-variant: #d3bde9;
+  --color-accent-container: #edddff;
+  --color-on-accent-container: #30204f;
+  --rhea-band: #b593da;
+  --rhea-glow: rgb(169 120 220 / 30%);
+  --view-sky-a: rgb(195 154 255 / 38%);
+  --view-sky-b: rgb(255 255 255 / 70%);
+}
+
 /* The tinted sky behind the glass: two soft lights, fixed, so the translucent surfaces have something to show. */
 html[data-rhea-page][data-glass='on'] body {
   background:
@@ -110,17 +156,17 @@ html[data-rhea-page][data-glass='on'] body {
   background-attachment: fixed;
 }
 
-html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .library-letter-plans li) {
+html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .library-letter-plans li) {
   background-color: color-mix(in srgb, var(--color-surface) 74%, transparent);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel) { backdrop-filter: blur(10px); }
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel) { backdrop-filter: blur(10px); }
 }
 
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-rhea-page][data-glass='on'] body { background: var(--color-bg); }
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .library-letter-plans li) {
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .library-letter-plans li) {
     background-color: var(--color-surface);
     backdrop-filter: none;
   }
