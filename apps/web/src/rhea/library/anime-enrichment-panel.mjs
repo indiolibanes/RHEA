@@ -485,7 +485,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
     for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
       if (byLetter.has(letter)) continue;
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
-      if (current.topic && replacement.state === 'found') byLetter.set(letter, { letter, series: 0, files: 0 });
+      if (current.topic && ['found', 'missing'].includes(replacement.state)) byLetter.set(letter, { letter, series: 0, files: 0 });
     }
     let needsRefresh = byLetter.size === 0;
     const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
@@ -494,7 +494,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
       const currentLabel = current.topic?.title ? 'Tópico atual: ' + current.topic.title :
         current.state === 'missing' ? 'Sem tópico atual' : 'Confira qual é o tópico atual';
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
-        replacement.state === 'missing' ? 'Destino [NEW] ausente' :
+        replacement.state === 'missing' ? 'O destino [NEW] será criado ao escolher a letra' :
           replacement.state === 'closed' ? 'Destino [NEW] fechado' : 'Confira qual é o destino [NEW]';
       if (!current.topic || replacement.state !== 'found') needsRefresh = true;
       const button = node('button', 'Organizar letra ' + letter);
@@ -730,9 +730,25 @@ async function loadBackup(context) {
   clearRebuildWait('backup');
   context.backup = { state: 'checking' };
   get('backup').hidden = false;
+  get('retry-destinations').hidden = true;
   get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
-  const result = await inLane(() => request.signal.aborted ? { state: 'unavailable' } :
-    checkForum(context.letter, 'backup', request.signal)).catch(() => ({ state: 'unavailable' }));
+  const result = await inLane(async () => {
+    if (request.signal.aborted) return { state: 'unavailable' };
+    if (!context.target && context.current && context.replacementState === 'missing') {
+      get('backup-status').textContent = 'Preparando Letter ' + context.letter + ' [NEW] no grupo de origem…';
+      const local = await ensureDestination(context.letter, 'replacement', request.signal);
+      if (local.state !== 'found' || local.channelId !== context.channelId) return local.state === 'found' ?
+        { state: 'unavailable' } : local;
+      if (request.signal.aborted || rebuildSelection !== context) return { state: 'unavailable' };
+      context.target = local.topic;
+      get('rebuild-targets').textContent = context.current.title + ' + ' + source.title + ' → ' + local.topic.title;
+    }
+    if (!context.target || !context.current) return { state: context.current && ['closed', 'ambiguous'].includes(context.replacementState) ?
+      context.replacementState : 'missing_local' };
+    const backup = await checkForum(context.letter, 'backup', request.signal);
+    return backup.state === 'missing' && !request.signal.aborted ?
+      ensureDestination(context.letter, 'backup', request.signal) : backup;
+  }).catch(() => ({ state: 'unavailable' }));
   if (request.signal.aborted || rebuildSelection !== context) return;
   context.backup = result;
   get('backup-status').textContent = result.state === 'found' ? 'Backup localizado · ' + result.topic.title :
@@ -740,15 +756,97 @@ async function loadBackup(context) {
   if (result.state === 'rate_limited') pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
     if (rebuildSelection === context) void loadBackup(context);
   });
+  get('retry-destinations').hidden = ['found', 'rate_limited', 'missing_local'].includes(result.state);
   if (rebuildInventory) renderRebuildPlan(rebuildInventory);
 }
+
+async function maintenance(operation, body, signal) {
+  const response = await fetch(root.dataset.telegramEndpoint + '?op=' + operation, {
+    method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return response.json().catch(() => ({ state: 'unavailable' }));
+}
+
+async function ensureDestination(letter, target, signal) {
+  const result = await maintenance('rebuilddestinations', { letter, target }, signal);
+  if (result.state === 'rate_limited') return recordTelegramWait(result);
+  if (result.state === 'rebuild_topic_ready') return { ...result, state: 'found' };
+  if (result.state === 'rebuild_topic_blocked') return { state: result.reason ?? 'unavailable' };
+  return result;
+}
+
+get('retry-destinations').addEventListener('click', () => {
+  if (rebuildSelection) void loadBackup(rebuildSelection);
+});
+
+const cleanupLetter = get('cleanup-letter');
+const cleanupPreview = get('cleanup-preview');
+const cleanupDialog = get('cleanup-dialog');
+const cleanupStatus = get('cleanup-status');
+let cleanupApproval;
+cleanupLetter.append(...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => Object.assign(node('option', letter), { value: letter })));
+
+get('cleanup-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (cleanupPreview.disabled || cleanupDialog.open) return;
+  cleanupPreview.disabled = true;
+  cleanupStatus.textContent = 'Conferindo as publicações no [NEW] e no backup…';
+  try {
+    const letter = cleanupLetter.value;
+    const result = await inLane(() => maintenance('rebuildcleanuppreview', { letter, source: get('cleanup-source').value }));
+    if (result.state !== 'rebuild_cleanup_preview') {
+      if (result.state === 'rate_limited') recordTelegramWait(result);
+      cleanupStatus.textContent = result.state === 'rebuild_cleanup_blocked' ?
+        'Nenhuma limpeza verificável para esta letra e origem. Confira o registro e as duas cópias.' :
+        destinationMessage(result.state, letter);
+      return;
+    }
+    cleanupApproval = result.approval;
+    get('cleanup-summary').textContent = 'Letra ' + result.letter + ' · exclusão definitiva das publicações listadas.';
+    get('cleanup-topics').replaceChildren(...result.topics.map(topic => {
+      const item = node('li', topic.title + ' · ' + topic.ids.length + ' publicações');
+      const details = node('details');
+      details.append(node('summary', 'Ver IDs das publicações'), node('p', topic.ids.map(id => '#' + id).join(', ')));
+      item.append(details);
+      return item;
+    }));
+    cleanupStatus.textContent = '';
+    cleanupDialog.showModal();
+  } catch {
+    cleanupStatus.textContent = 'A prévia não ficou disponível. Tente novamente.';
+  } finally {
+    cleanupPreview.disabled = false;
+  }
+});
+get('cleanup-submit').addEventListener('click', async () => {
+  if (!cleanupDialog.open || !cleanupApproval) return;
+  const approval = cleanupApproval;
+  cleanupApproval = undefined;
+  cleanupDialog.close();
+  cleanupPreview.disabled = true;
+  cleanupStatus.textContent = 'Apagando as publicações selecionadas…';
+  try {
+    const result = await inLane(() => maintenance('rebuildcleanup', { approval, confirm: true }));
+    if (result.state === 'rate_limited') recordTelegramWait(result);
+    cleanupStatus.textContent = result.state === 'rebuild_cleanup_done' ? result.deleted + ' exclusões confirmadas no Telegram.' :
+      result.state === 'rebuild_cleanup_partial' ? result.deleted + ' de ' + result.total +
+        ' exclusões confirmadas. Confira o tópico de origem antes de tentar novamente.' :
+      result.state === 'rebuild_cleanup_blocked' ? 'A exclusão foi bloqueada. Gere outra prévia para conferir as cópias.' :
+      result.state === 'rate_limited' ? telegramWaitMessage() : 'Resultado indisponível. Confira o tópico de origem.';
+  } catch {
+    cleanupStatus.textContent = 'A resposta se perdeu. Confira o tópico de origem.';
+  } finally {
+    cleanupPreview.disabled = false;
+  }
+});
 
 function startRebuild(local, letter, confirmed) {
   // The Markdown may have changed on the Drive since this page loaded it: read it again, the plan follows a new version.
   root.dispatchEvent(new Event('rhea:reference-refresh'));
   const current = local.topic;
   const target = local.replacement.state === 'found' ? local.replacement.topic : undefined;
-  rebuildSelection = { channelId: local.channelId, current, target, letter, confirmed, requestsPages: 0 };
+  rebuildSelection = { channelId: local.channelId, current, target, replacementState: local.replacement.state, letter, confirmed, requestsPages: 0 };
   get('rebuild-title').textContent = 'Organizar letra ' + letter;
   get('rebuild-targets').textContent = [current?.title, source.title].filter(Boolean).join(' + ') + ' → ' +
     (target?.title ?? 'Letter ' + letter + ' [NEW]');
@@ -780,7 +878,8 @@ function renderRebuildPlan({ posts, complete }) {
   const plan = partial || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     intakePosts: source.posts, reference: source.reference, complete: true });
   const backupState = selection.backup?.state ?? 'checking';
-  const blocker = !selection.current || !selection.target ? 'A letra precisa do tópico atual e de um tópico [NEW] aberto.' :
+  const blocker = !selection.current ? 'A reconstrução precisa do tópico atual da letra.' :
+    !selection.target ? 'Aguardando a preparação do tópico [NEW].' :
     exceedsLimit ? limitMessage :
     partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
@@ -822,6 +921,9 @@ function destinationMessage(state, letter) {
     closed: 'O tópico Letter ' + letter + ' está fechado. Reabra-o e confira novamente.',
     ambiguous: 'Há mais de um tópico ativo com essa letra.',
     source: 'O tópico encontrado é a origem. Use outro tópico.',
+    missing_local: 'A preparação precisa do tópico atual da letra e de um destino [NEW] aberto.',
+    permission: 'A conta conectada precisa ser proprietária do grupo para preparar o tópico.',
+    unverified: 'O leitor não conseguiu confirmar o tópico no Telegram. Confira novamente antes de publicar.',
     unconfigured: 'O grupo de backup ainda precisa ser autorizado no Railway.',
     adapter_update: 'A consulta ao backup precisa da versão atual da RHEA no Railway e no Private.',
     unavailable: 'Não foi possível conferir o supergrupo.',
