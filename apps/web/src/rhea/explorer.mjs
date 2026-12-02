@@ -1,4 +1,4 @@
-import { driveAccount, enqueueFiles, json, openOnDrive, setUploadDestination, submitDrive } from './tools.mjs';
+import { bootstrapDriveWorkspace, driveAccount, enqueueFiles, json, openOnDrive, setUploadDestination, submitDrive } from './tools.mjs';
 import { apiPath, headerName } from './host.mjs';
 const folderType = 'application/vnd.google-apps.folder';
 
@@ -34,6 +34,7 @@ export function mountExplorer(openPreview) {
   const notice = byId('explorer-status');
   const more = byId('explorer-more');
   const create = byId('explorer-create');
+  const bootstrap = byId('explorer-bootstrap');
   const move = byId('explorer-move');
   const trash = byId('explorer-trash');
   const pick = byId('explorer-pick');
@@ -67,6 +68,7 @@ export function mountExplorer(openPreview) {
   let selectedAccount;
   let loadedFolder;
   let loaded = false;
+  let preparing = false;
 
   function setStatus(text) { notice.textContent = text; }
   function setSelection() {
@@ -164,6 +166,7 @@ export function mountExplorer(openPreview) {
       if (!preserveSelection) clearSelection();
       nav.replaceChildren();
       controls.hidden = true;
+      bootstrap.hidden = true;
       byId('explorer-upload').hidden = !account;
       folderButton.hidden = !account || !('webkitdirectory' in folderPick);
     }
@@ -189,6 +192,8 @@ export function mountExplorer(openPreview) {
       byId('explorer-default-destination').disabled = !loadedFolder;
       breadcrumb(folderChain);
       controls.hidden = !root;
+      bootstrap.hidden = Boolean(root);
+      bootstrap.disabled = preparing;
       create.disabled = !root;
       cursor = data.page;
       for (const file of data.files) {
@@ -198,7 +203,7 @@ export function mountExplorer(openPreview) {
       }
       more.hidden = !cursor;
       setStatus(root ? known.size ? known.size + ' item(ns) carregado(s) · Sincronizado com o Drive' :
-        'Nenhum item encontrado nesta pasta.' : 'Selecione arquivos para iniciar a pasta de trabalho.');
+        'Nenhum item encontrado nesta pasta.' : 'A pasta de trabalho da RHEA ainda não está disponível nesta conta Google. Prepare a pasta para começar a organizar os arquivos.');
     } catch (error) {
       if (generation === revision) { setStatus(error.message); more.hidden = true; }
     } finally { if (generation === revision) more.disabled = false; }
@@ -302,6 +307,20 @@ export function mountExplorer(openPreview) {
   });
 
   byId('explorer-queue-link').addEventListener('click', () => byId('enviar').scrollIntoView());
+  bootstrap.addEventListener('click', async () => {
+    const account = driveAccount();
+    const revision = generation;
+    preparing = bootstrap.disabled = true;
+    setStatus('Preparando a pasta de trabalho no Google Drive…');
+    try {
+      await bootstrapDriveWorkspace(account);
+      if (account === driveAccount() && !panel.hidden) await load();
+    } catch (error) {
+      if (generation === revision && account === driveAccount()) setStatus(error.message);
+    } finally {
+      preparing = bootstrap.disabled = false;
+    }
+  });
   create.addEventListener('click', event => showAction('folder', [], event.currentTarget));
   move.addEventListener('click', event => showAction('move', [...selected.values()], event.currentTarget));
   trash.addEventListener('click', event => showAction('trash', [...selected.values()], event.currentTarget));

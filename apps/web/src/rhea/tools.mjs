@@ -2,6 +2,7 @@ import { previewType } from './preview-types.mjs';
 import { driveStatusMessage } from './oauth-status.mjs';
 import { createDriveSmokeFile } from './drive-smoke.mjs';
 import { mountUploadPanel } from './upload-panel.mjs';
+import { withWorkspaceBootstrapLock } from './upload-queue.mjs';
 import { watchOAuthTabReturn } from './oauth-tab-sync.mjs';
 import { apiPath, headerName, host } from './host.mjs';
 
@@ -129,6 +130,13 @@ async function loadStatus() {
 export const submitDrive = (endpoint, body, extra = {}) =>
   json(endpoint, { ...submit(body), headers: { 'Content-Type': 'application/json', [headerName('Account')]: accountId ?? '', ...extra } });
 export const driveAccount = () => accountId;
+
+export function bootstrapDriveWorkspace(expectedAccount) {
+  if (!queueOwner || !expectedAccount || expectedAccount !== accountId) {
+    throw new Error('Atualize a conexão do Google Drive antes de preparar a pasta.');
+  }
+  return withWorkspaceBootstrapLock(navigator.locks, queueOwner, expectedAccount, () => uploadApi.bootstrap(expectedAccount));
+}
 const destinationKey = () => queueOwner && accountId ?
   [host.storage, 'upload-destination', queueOwner, accountId].map(encodeURIComponent).join(':') : null;
 
@@ -269,7 +277,7 @@ export function setUpTools() {
       const count = listing.files.length;
       result.textContent = 'Conexão validada: sessão reconhecida e listagem do Google Drive disponível. ' +
         count + ' arquivo(s) nesta página' + (listing.page ? ' (há mais páginas).' : '.') +
-        (listing.folderId ? ' A pasta de trabalho foi encontrada.' : ' A pasta será criada no primeiro envio.');
+        (listing.folderId ? ' A pasta de trabalho foi encontrada.' : ' Prepare a pasta de trabalho em Arquivos ou faça o primeiro envio.');
     } catch (error) {
       result.textContent = (account ? 'A sessão Google está presente. A consulta ao Drive falhou: ' : 'Teste não concluído: ') + error.message;
       if (error.status === 401) void refresh();
