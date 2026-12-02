@@ -197,16 +197,29 @@ export function driveFiles(token, fetcher = fetch, { mcp = false, beforeWrite } 
       file.parents[0] === parent && file.name === name);
   }
 
-  async function createFolder(parent, name) {
+  async function createFolder(parent, name, uploadId) {
     requireName(name);
+    if (uploadId !== undefined && (typeof uploadId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(uploadId))) {
+      throw new DriveError(400, 'Identificador de envio inválido.');
+    }
     const location = await authorize(parent, true);
     const { file } = location;
-    if ((await matches(file.id, name)).length) throw new DriveError(409, 'Já existe um item com este nome nesta pasta.', 'name_conflict');
+    if (uploadId && location.chain.length >= 31) {
+      throw new DriveError(400, 'A pasta de destino é profunda demais para este envio.');
+    }
+    const existing = await matches(file.id, name);
+    const ownFolder = uploadId && existing.find(entry => entry.mimeType === folderType && entry.appProperties?.rheaFolderUpload === uploadId);
+    if (existing.length && !ownFolder) throw new DriveError(409, 'Já existe um item com este nome nesta pasta.', 'name_conflict');
     await checkAncestry(location);
-    await beforeWrite?.();
-    const made = await read(api + '/files', jsonOptions({ name, parents: [file.id], mimeType: folderType }));
-    const verified = await authorize(made.id, true);
-    if (verified.file.parents[0] !== file.id || verified.file.name !== name) throw new DriveError(502, 'A pasta não foi confirmada pelo Drive.');
+    let created = ownFolder;
+    if (!created) {
+      await beforeWrite?.();
+      created = await read(api + '/files', jsonOptions({ name, parents: [file.id], mimeType: folderType,
+        ...(uploadId ? { appProperties: { rheaFolderUpload: uploadId } } : {}) }));
+    }
+    const verified = await authorize(created.id, true);
+    if (verified.file.parents[0] !== file.id || verified.file.name !== name ||
+        (uploadId && verified.file.appProperties?.rheaFolderUpload !== uploadId)) throw new DriveError(502, 'A pasta não foi confirmada pelo Drive.');
     return publicFile(verified.file);
   }
 

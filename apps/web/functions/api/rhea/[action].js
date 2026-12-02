@@ -485,7 +485,7 @@ export async function onRequest({ request, env, data, params }) {
     if (action === 'start') return await startUpload(env, request, sub, session, service);
     if (action === 'chunk') return await writeChunk(env, request, sub, session, service);
     const input = await bodyJson(request) ?? {};
-    if (action === 'folder') return json({ file: await service.createFolder(input.parent ?? null, input.name) }, 201);
+    if (action === 'folder') return json({ file: await service.createFolder(input.parent ?? null, input.name, input.uploadId) }, 201);
     return json({ file: await service.change(action, input.id, input) });
   } catch (error) {
     if (action === 'callback') return oauthFailure('oauth_exchange');

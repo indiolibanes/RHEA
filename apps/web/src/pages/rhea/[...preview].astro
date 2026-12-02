@@ -127,6 +127,10 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
                 <span>Adicionar arquivos</span><span class="action-arrow" aria-hidden="true">→</span>
               </button>
               <input type="file" multiple id="file-input" hidden>
+              <button class="editorial-action" type="button" id="pick-folder" aria-describedby="folder-hint" hidden>Adicionar pasta</button>
+              <input type="file" webkitdirectory multiple id="folder-input" hidden>
+              <p id="folder-hint" class="muted meta">O envio de pastas mantém as subpastas que contêm arquivos. Pastas vazias não aparecem na seleção.</p>
+              <p id="folder-status" class="meta" role="status"></p>
               <p id="pick-hint" class="muted meta">Ao escolher ou soltar arquivos, você autoriza o envio automático para a conta Google conectada. Até 512 MiB por arquivo.</p>
               <p id="upload-destination" class="meta" role="status"></p>
               <button class="editorial-action" id="upload-destination-reset" type="button" hidden>Voltar à pasta de trabalho</button>
@@ -145,8 +149,10 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           </div>
           <nav id="explorer-breadcrumbs" class="rhea-controls" aria-label="Pasta atual"></nav>
           <div class="rhea-controls">
-            <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar nesta pasta</button>
+            <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar arquivos nesta pasta</button>
             <input id="explorer-pick" type="file" multiple hidden>
+            <button class="editorial-action" id="explorer-upload-folder" type="button" hidden>Adicionar subpasta</button>
+            <input id="explorer-pick-folder" type="file" webkitdirectory multiple hidden>
             <a class="editorial-action" id="explorer-queue-link" href="#enviar">Ver fila</a>
             <a class="editorial-action" id="image-catalog-link" href="/rhea/image-catalog" hidden>Catálogo do Drive</a>
           </div>

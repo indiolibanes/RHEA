@@ -76,14 +76,15 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
         items.clear();
         if (owner) {
           const stored = await store.all(owner).catch(() => []);
+          const requiredFolders = new Set(stored.filter(record => !terminal.has(record.state)).map(record => record.folderId));
           for (const record of stored) {
-            if (terminal.has(record.state) && Date.now() - record.created > 7 * 86_400_000) {
+            if (terminal.has(record.state) && !requiredFolders.has(record.id) && Date.now() - record.created > 7 * 86_400_000) {
               await store.remove(record).catch(() => {});
               continue;
             }
             const item = { ...record, stored: Boolean(record.data) };
             if (['uploading', 'confirming'].includes(item.state)) item.state = 'waiting';
-            if (!terminal.has(item.state) && !item.data) {
+            if (!terminal.has(item.state) && !item.folder && !item.data) {
               item.state = 'failed';
               item.error = 'Os bytes deste arquivo não estavam preservados neste navegador.';
             }
@@ -91,7 +92,7 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
           }
           for (const item of staged) {
             item.owner = owner;
-            item.stored = canStore(item.size);
+            item.stored = Boolean(item.data && canStore(item.size));
             items.set(item.id, item);
             await persist(item);
           }
@@ -113,11 +114,33 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
   async function add(files, parent = null) {
     await contextChain;
     const batch = crypto.randomUUID();
+    const folders = new Map();
+    const validName = name => typeof name === 'string' && name.trim() && name.length <= 200 &&
+        !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name) && !['.', '..'].includes(name);
+    function folderFor(parts) {
+      let folderId;
+      for (let depth = 1; depth <= parts.length; depth++) {
+        const path = parts.slice(0, depth).join('/');
+        if (!folders.has(path)) {
+          const name = parts[depth - 1];
+          const valid = validName(name) && depth <= 30;
+          const id = crypto.randomUUID();
+          items.set(id, { id, batch, owner, account, parent, folderId, name, path, size: 0, folder: true,
+            created: Date.now(), state: valid ? 'waiting' : 'failed', offset: 0,
+            error: valid ? '' : 'Nome de pasta inválido ou caminho muito profundo.' });
+          folders.set(path, id);
+        }
+        folderId = folders.get(path);
+      }
+      return folderId;
+    }
     for (const data of files) {
-      const valid = typeof data?.name === 'string' && data.name.trim() && data.name.length <= 200 &&
-        !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(data.name) && !['.', '..'].includes(data.name) &&
+      const parts = data.webkitRelativePath ? data.webkitRelativePath.split('/').slice(0, -1) : [];
+      const folderId = folderFor(parts);
+      const valid = validName(data.name) &&
         data.size >= 1 && data.size <= 512 * MiB;
-      const item = { id: crypto.randomUUID(), batch, owner, account, parent, name: data.name, size: data.size,
+      const item = { id: crypto.randomUUID(), batch, owner, account, parent, folderId, name: data.name, size: data.size,
+        ...(parts.length ? { path: [...parts, data.name].join('/') } : {}),
         created: Date.now(), state: valid ? 'waiting' : 'failed', offset: 0, data: valid ? data : undefined,
         stored: Boolean(valid && owner && canStore(data.size)),
         error: valid ? '' : 'Arquivo vazio, acima de 512 MiB ou com nome inválido.' };
@@ -132,7 +155,8 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
   function availability(item) {
     if (!online()) return 'offline';
     if (!owner || !account) return 'login';
-    if (item.owner !== owner || (item.account && item.account !== account)) return 'paused';
+    const destinationAccount = item.account ?? items.get(item.folderId)?.account;
+    if (item.owner !== owner || (destinationAccount && destinationAccount !== account)) return 'paused';
     return 'waiting';
   }
 
@@ -147,6 +171,17 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
     for (const item of items.values()) {
       if (active.size >= maxActive) return;
       if (item.state !== 'waiting' || active.has(item.id)) continue;
+      const folder = items.get(item.folderId);
+      if (item.folderId && folder?.state !== 'synced') continue;
+      if (folder) {
+        item.parent = folder.remote.id;
+        item.account ??= folder.account;
+        if (item.account !== account) {
+          item.state = 'paused';
+          notify();
+          continue;
+        }
+      }
       const key = JSON.stringify([item.account ?? account, item.parent, item.name]);
       if (activeNames.has(key)) continue;
       active.add(item.id);
@@ -239,9 +274,16 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
     throw Object.assign(new Error('O Drive ainda não confirmou o arquivo.'), { status: 503 });
   }
 
+  async function createFolder(item) {
+    guard(item);
+    if (!item.parent) await bootstrap(item);
+    guard(item);
+    return (await api.folder(item)).file;
+  }
+
   async function run(item) {
     if (item.state !== 'waiting') return;
-    if (!item.data) {
+    if (!item.folder && !item.data) {
       item.state = 'failed';
       item.error = 'Selecione novamente o arquivo de origem.';
       notify();
@@ -254,8 +296,8 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
     await persist(item);
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const file = await transfer(item);
-        if (!file?.id || file.size !== item.size) throw new Error('Tamanho ou identificador sem confirmação no Google Drive.');
+        const file = item.folder ? await createFolder(item) : await transfer(item);
+        if (!file?.id || (!item.folder && file.size !== item.size)) throw new Error('Tamanho ou identificador sem confirmação no Google Drive.');
         Object.assign(item, { remote: file, state: 'synced', offset: item.size, data: undefined, stored: false,
           ticket: undefined, reservation: undefined });
         await persist(item);
@@ -273,7 +315,7 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
           await wait(Math.min(8000, 500 * 2 ** attempt) + Math.random() * 200);
           continue;
         }
-        item.state = stop ?? (error.code === 'name_conflict' ? 'conflict' : 'failed');
+        item.state = stop ?? (!item.folder && error.code === 'name_conflict' ? 'conflict' : 'failed');
         item.error = message(error);
         await persist(item);
         notify();
@@ -284,20 +326,33 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
 
   async function cancel(item) {
     if (active.has(item.id) || terminal.has(item.state)) return;
-    Object.assign(item, { state: 'cancelled', data: undefined, stored: false, reservation: undefined, ticket: undefined });
-    await persist(item);
+    const cancelled = [item];
+    for (const record of cancelled) {
+      Object.assign(record, { state: 'cancelled', data: undefined, stored: false, reservation: undefined, ticket: undefined });
+      if (record.folder) {
+        for (const child of items.values()) {
+          if (child.folderId === record.id && !terminal.has(child.state)) cancelled.push(child);
+        }
+      }
+    }
+    for (const record of cancelled) await persist(record);
     notify();
   }
 
   async function retry(item, keepBoth = false) {
-    if (active.has(item.id) || terminal.has(item.state) || !item.data) return;
+    if (active.has(item.id) || terminal.has(item.state) || (!item.data && !item.folder)) return;
     Object.assign(item, { state: 'paused', error: '', keepBoth: item.keepBoth || keepBoth });
     await persist(item);
     resume();
   }
 
+  function canRemove(item) {
+    return terminal.has(item.state) && (!item.folder ||
+      ![...items.values()].some(child => child.folderId === item.id && !terminal.has(child.state)));
+  }
+
   async function remove(item) {
-    if (!terminal.has(item.state) || active.has(item.id) || items.get(item.id) !== item) return;
+    if (!canRemove(item) || active.has(item.id) || items.get(item.id) !== item) return;
     if (item.owner) await store.remove(item);
     if (items.get(item.id) === item) {
       items.delete(item.id);
@@ -305,5 +360,5 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
     }
   }
 
-  return { add, cancel, remove, retry, resume, setContext, snapshot: () => [...items.values()] };
+  return { add, cancel, canRemove, remove, retry, resume, setContext, snapshot: () => [...items.values()] };
 }

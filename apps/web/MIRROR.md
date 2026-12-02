@@ -22,6 +22,8 @@ a portfolio subdomain later — serve an exact copy.
   `image-catalog-drive.mjs` and `character-reference.mjs` are host-owned. See
   [the catalog setup](../../docs/drive-explorer.md#catálogo-do-drive).
 
+- Directory upload uses the protected `POST /<host API prefix>/folder` route with the pinned account header and an optional `uploadId` UUID. Before mirroring, update the host's folder handler and Drive service to verify the folder and recognize the same upload ID on retries. A different upload ID must still receive a name conflict.
+
 - The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
 
 - Íris uses `fflate@0.8.2` and requires a protected `POST /<host API prefix>/iris` route calling the mirrored `irisRequest` with the verified Access subject, host cookie key, and optional `RHEA_IRIS_GALLERIES`.

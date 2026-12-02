@@ -165,6 +165,8 @@ export function enqueueFiles(files, parent = uploadDestination()?.id ?? null) {
 }
 const uploadApi = {
   bootstrap: destination => submitDrive('bootstrap', {}, { [headerName('Account')]: destination }),
+  folder: item => submitDrive('folder', { name: item.name, parent: item.parent, uploadId: item.id },
+    { [headerName('Account')]: item.account }),
   reserve: item => submitDrive('reserve', { name: item.name, size: item.size, mimeType: item.data.type, parent: item.parent },
     { [headerName('Account')]: item.account }),
   start: item => submitDrive('start', { keepBoth: item.keepBoth },
