@@ -37,6 +37,8 @@ export function mountExplorer(openPreview) {
   const move = byId('explorer-move');
   const trash = byId('explorer-trash');
   const pick = byId('explorer-pick');
+  const folderPick = byId('explorer-pick-folder');
+  const folderButton = byId('explorer-upload-folder');
   const filter = byId('explorer-filter');
   const search = byId('explorer-search');
   const order = byId('explorer-order');
@@ -154,7 +156,7 @@ export function mountExplorer(openPreview) {
     if (selectedAccount !== account) { clearSelection(); selectedAccount = account; }
     more.disabled = true;
     loaded = false;
-    byId('explorer-upload').disabled = true;
+    byId('explorer-upload').disabled = folderButton.disabled = true;
     byId('explorer-default-destination').disabled = true;
     if (!append) {
       known = new Set();
@@ -163,6 +165,7 @@ export function mountExplorer(openPreview) {
       nav.replaceChildren();
       controls.hidden = true;
       byId('explorer-upload').hidden = !account;
+      folderButton.hidden = !account || !('webkitdirectory' in folderPick);
     }
     if (!account) {
       setStatus('Conecte sua conta Google na seção Drive.');
@@ -182,7 +185,7 @@ export function mountExplorer(openPreview) {
       folderChain = data.breadcrumbs;
       loadedFolder = folderChain.at(-1)?.id ?? null;
       loaded = true;
-      byId('explorer-upload').disabled = false;
+      byId('explorer-upload').disabled = folderButton.disabled = false;
       byId('explorer-default-destination').disabled = !loadedFolder;
       breadcrumb(folderChain);
       controls.hidden = !root;
@@ -316,6 +319,18 @@ export function mountExplorer(openPreview) {
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => void load(), 250); });
   byId('explorer-view').addEventListener('change', event => { list.dataset.view = event.currentTarget.value; });
   byId('explorer-upload').addEventListener('click', () => pick.click());
+  folderButton.addEventListener('click', () => folderPick.click());
+  folderPick.addEventListener('change', () => {
+    const files = [...folderPick.files];
+    folderPick.value = '';
+    if (!loaded || selectedAccount !== driveAccount()) return;
+    if (!files.length || !files.every(file => file.webkitRelativePath)) {
+      setStatus('O navegador não forneceu arquivos com o caminho da pasta.');
+      return;
+    }
+    void enqueueFiles(files, loadedFolder);
+    setStatus('Pasta adicionada à fila de envio. Acompanhe o progresso na seção Enviar.');
+  });
   byId('explorer-default-destination').addEventListener('click', () => {
     const current = folderChain.at(-1);
     if (loaded && current && driveAccount() === selectedAccount) {

@@ -4,6 +4,9 @@ const byId = id => document.getElementById(id);
 const dialog = byId('file-dialog');
 const drop = byId('drop');
 const input = byId('file-input');
+const folderInput = byId('folder-input');
+const folderButton = byId('pick-folder');
+const folderStatus = byId('folder-status');
 const amount = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const views = [...document.querySelectorAll('[data-rhea-view]')];
 const navLinks = [...document.querySelectorAll('.side-nav a, .section-nav a')];
@@ -42,6 +45,17 @@ dialog.addEventListener('close', () => {
   opener = undefined;
 });
 byId('pick').addEventListener('click', () => input.click());
+folderButton.hidden = !('webkitdirectory' in folderInput);
+if (folderButton.hidden) byId('folder-hint').textContent = 'Este navegador não oferece seleção de pastas. Você pode adicionar vários arquivos.';
+folderButton.addEventListener('click', () => folderInput.click());
+folderInput.addEventListener('change', () => {
+  const files = [...folderInput.files];
+  folderInput.value = '';
+  folderStatus.textContent = files.length && files.every(file => file.webkitRelativePath)
+    ? ''
+    : 'O navegador não forneceu arquivos com o caminho da pasta.';
+  if (!folderStatus.textContent) addFiles(files);
+});
 input.addEventListener('change', () => {
   addFiles(input.files);
   input.value = '';
@@ -58,6 +72,12 @@ drop.addEventListener('drop', event => {
   delete drop.dataset.drag;
   if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
+  const items = Array.from(event.dataTransfer.items ?? []);
+  if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+    folderStatus.textContent = 'Use Adicionar pasta para manter a estrutura das subpastas.';
+    return;
+  }
+  folderStatus.textContent = '';
   addFiles(event.dataTransfer.files);
 });
 

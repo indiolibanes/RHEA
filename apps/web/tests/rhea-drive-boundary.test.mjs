@@ -101,3 +101,15 @@ test('a candidate that moved out after the provider applied the root filter is r
   await assert.rejects(f.service().media('inside-asset'), { status: 409, code: 'unapproved_root' });
   assert.equal(f.media(), 0);
 });
+
+test('folder upload recognizes its own previous write and refuses unrelated names or destinations', async () => {
+  const f = fixture();
+  const uploadId = 'a1b2c3d4-1234-4321-abcd-123456789abc';
+  const anotherId = '00000000-1234-4321-abcd-123456789abc';
+  const first = await f.service().createFolder('folder-deep', 'Trip', uploadId);
+  const resumed = await f.service().createFolder('folder-deep', 'Trip', uploadId);
+  assert.equal(resumed.id, first.id);
+  await assert.rejects(f.service().createFolder('folder-deep', 'Trip', anotherId), { code: 'name_conflict' });
+  await assert.rejects(f.service().createFolder('outside-folder', 'Trip', uploadId), { status: 404 });
+  assert.deepEqual(f.writes, [first.id]);
+});

@@ -117,3 +117,47 @@ test('expired Google session pauses work until the same account reconnects', asy
   await queue.setContext('actor', 'account');
   await until(() => queue.snapshot()[0]?.state === 'synced');
 });
+
+test('a directory selection creates its hierarchy once and restores files under the confirmed folders', async () => {
+  const { store, file, until } = fixture();
+  let online = true;
+  const created = [];
+  const destinations = [];
+  const api = {
+    bootstrap: async () => assert.fail('The selected destination already exists'),
+    folder: async item => {
+      created.push([item.name, item.parent]);
+      return { file: { id: 'drive-' + item.name } };
+    },
+    reserve: async item => {
+      destinations.push([item.path, item.parent, item.account]);
+      return { reservation: item.id };
+    },
+    start: async item => {
+      online = false;
+      return { file: { id: item.id, size: item.size } };
+    },
+  };
+  const selected = ['Trip/Photos/a.txt', 'Trip/Notes/a.txt', 'Trip/Notes/b.txt'].map(path =>
+    Object.defineProperty(file(path.split('/').at(-1)), 'webkitRelativePath', { value: path }));
+  const queue = uploadQueue({ api, store, online: () => online, concurrency: 1 });
+  await queue.setContext('actor', 'account');
+  await queue.add(selected, 'chosen-destination');
+  await until(() => queue.snapshot().filter(item => item.state === 'synced').length === 3);
+  assert.deepEqual(created, [['Trip', 'chosen-destination'], ['Photos', 'drive-Trip']]);
+
+  const restored = uploadQueue({ api: { ...api, start: async item => ({ file: { id: item.id, size: item.size } }) }, store, online: () => online });
+  online = true;
+  await restored.setContext('actor', 'another-account');
+  assert.equal(restored.snapshot().filter(item => item.state === 'paused').length, 3);
+  await restored.setContext('actor', 'account');
+  await until(() => restored.snapshot().every(item => item.state === 'synced'));
+  assert.deepEqual(created, [
+    ['Trip', 'chosen-destination'], ['Photos', 'drive-Trip'], ['Notes', 'drive-Trip'],
+  ]);
+  assert.deepEqual(destinations.sort(), [
+    ['Trip/Notes/a.txt', 'drive-Notes', 'account'],
+    ['Trip/Notes/b.txt', 'drive-Notes', 'account'],
+    ['Trip/Photos/a.txt', 'drive-Photos', 'account'],
+  ]);
+});

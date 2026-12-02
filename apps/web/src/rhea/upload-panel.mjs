@@ -41,7 +41,8 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       byId('abyss-bytes').textContent = items.length ? formatUploadBytes(scene.bytes) + ' de ' + formatUploadBytes(scene.total) : '';
     }
     panel.hidden = !items.length;
-    const visible = new Set(items.map(item => item.id));
+    const byUploadId = new Map(items.map(item => [item.id, item]));
+    const visible = new Set(byUploadId.keys());
     for (const [id, row] of rows) {
       if (!visible.has(id)) { row.node.remove(); rows.delete(id); }
     }
@@ -72,7 +73,7 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       stats.set(item.batch, batch);
       let row = rows.get(item.id);
       if (!row) {
-        const name = make('bdi', item.name);
+        const name = make('bdi', item.path ?? item.name);
         const status = make('p');
         const detail = make('p');
         const controls = make('div');
@@ -90,15 +91,19 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       }
       const percent = item.state === 'synced' ? 100 : Math.min(99, Math.floor((item.offset || 0) / Math.max(1, item.size) * 100));
       row.progress.value = percent;
-      row.status.textContent = size.format(item.size) + ' · ' + labels[item.state] + ' · ' + percent + '%';
-      row.detail.textContent = item.error || (item.data && !item.stored ? 'Abra esta aba até concluir. Os bytes não foram preservados.' :
-        item.state === 'paused' ? 'Reconecte a conta Google que recebeu este lote.' : '');
-      const stateKey = item.state + ':' + Boolean(item.data);
+      row.status.textContent = (item.folder ? 'Pasta' : size.format(item.size)) + ' · ' + labels[item.state] + ' · ' + percent + '%';
+      const parent = byUploadId.get(item.folderId);
+      const waitingForFolder = item.state === 'waiting' && parent && parent.state !== 'synced';
+      row.detail.textContent = item.error || (item.state === 'paused' ? 'Reconecte a conta Google que recebeu este lote.' :
+        waitingForFolder ? 'Aguardando a pasta: ' + parent.path :
+        item.data && !item.stored ? 'Abra esta aba até concluir. Os bytes não foram preservados.' : '');
+      const removable = queue.canRemove(item);
+      const stateKey = item.state + ':' + Boolean(item.data) + ':' + removable;
       if (row.stateKey === stateKey) continue;
       row.stateKey = stateKey;
       row.controls.replaceChildren();
       if (item.state === 'synced') row.controls.append(openOnDrive(item.remote));
-      if (['synced', 'cancelled'].includes(item.state)) {
+      if (removable) {
         row.controls.append(action('Remover do histórico', () => {
           void queue.remove(item).catch(() => { row.detail.textContent = 'Não foi possível remover o registro. Tente novamente.'; });
         }));
@@ -106,7 +111,7 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       if (item.state === 'conflict') {
         row.controls.append(action('Manter ambos', () => void queue.retry(item, true)), action('Ignorar', () => void queue.cancel(item)));
       }
-      if (item.state === 'failed' && item.data) row.controls.append(action('Tentar novamente', () => void queue.retry(item)));
+      if (item.state === 'failed' && (item.data || item.folder)) row.controls.append(action('Tentar novamente', () => void queue.retry(item)));
       if (['waiting', 'login', 'offline', 'paused', 'failed'].includes(item.state)) {
         row.controls.append(action('Cancelar', () => void queue.cancel(item)));
       }
@@ -121,7 +126,7 @@ export function mountUploadPanel({ api, complete, openOnDrive }) {
       pending += remaining;
       synced += count.sent;
       failed += count.failed;
-      const percent = Math.min(count.sent === count.total ? 100 : 99, Math.floor(count.confirmed / Math.max(1, count.bytes) * 100));
+      const percent = count.sent === count.total ? 100 : Math.min(99, Math.floor(count.confirmed / Math.max(1, count.bytes) * 100));
       group.progress.value = percent;
       group.info.textContent = `${percent}% · ${count.sent} enviados · ${remaining} pendentes · ${count.failed} falhas · ${count.cancelled} cancelados`;
     }
