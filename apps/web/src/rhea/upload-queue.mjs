@@ -8,6 +8,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const retryable = error => !error.status || error.status === 429 || error.status >= 500;
 const message = error => String(error?.message ?? 'O envio falhou.').slice(0, 260);
 
+export function withWorkspaceBootstrapLock(locks, owner, account, execute) {
+  return locks?.request ? locks.request('rhea-bootstrap-' + owner + '-' + account, execute) : execute();
+}
+
 export function indexedQueue(indexedDB) {
   const connection = new Promise((resolve, reject) => {
     if (!indexedDB) { reject(new Error('IndexedDB indisponível.')); return; }
@@ -212,7 +216,7 @@ export function uploadQueue({ api, store, update = () => {}, complete = () => {}
   async function bootstrap(item) {
     if (!boot || boot.account !== item.account || boot.owner !== item.owner) {
       const execute = () => api.bootstrap(item.account);
-      const result = locks?.request ? locks.request('rhea-bootstrap-' + item.owner + '-' + item.account, execute) : execute();
+      const result = withWorkspaceBootstrapLock(locks, item.owner, item.account, execute);
       boot = { account: item.account, owner: item.owner, result };
       const operation = boot;
       void result.catch(() => { if (boot === operation) boot = null; });

@@ -2,6 +2,7 @@ import json
 import re
 import os
 import functools
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,7 @@ base = f'http://127.0.0.1:{server.server_port}'
 account = 'mock-google-account'
 connected = True
 listing_error = False
+workspace_ready = True
 status_pending = False
 mcp_available = False
 mcp_legacy = False
@@ -86,7 +88,7 @@ def assert_header_motion(page, header, copy):
 
 
 def mock(route):
-    global files, status_pending, mcp_granted, mirror_steps
+    global files, status_pending, mcp_granted, mirror_steps, workspace_ready
     request = route.request
     action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
     if action == 'telegram-mtproto':
@@ -216,6 +218,8 @@ def mock(route):
         if listing_error:
             status = 404
             response = {'error': 'O recurso não está disponível no Drive.'}
+        elif not workspace_ready:
+            response = {'files': [], 'folderId': None, 'breadcrumbs': [], 'page': ''}
         else:
             response = {'files': files.copy(), 'folderId': root['id'], 'breadcrumbs': [root], 'page': ''}
     elif action == 'mcp-grants':
@@ -243,6 +247,8 @@ def mock(route):
         mcp_granted = False
         response = {'revoked': True}
     elif action == 'bootstrap':
+        assert request.headers[HEADER + '-account'] == account
+        workspace_ready = True
         response = {'folderId': root['id']}
     elif action == 'reserve':
         data = request.post_data_json
@@ -267,7 +273,14 @@ def mock(route):
                 files.append(file)
             response = {'file': file}
     elif action == 'folder':
-        new = {'id': 'new-folder', 'name': request.post_data_json['name'], 'mimeType': root['mimeType'], 'size': None}
+        data = request.post_data_json
+        new = {'id': 'new-folder-' + str(len(files)), 'name': data['name'], 'mimeType': root['mimeType'], 'size': None}
+        if 'uploadId' in data:
+            assert re.fullmatch(r'[0-9a-f-]{36}', data['uploadId'])
+            if data['name'] == 'Synthetic directory':
+                assert data['parent'] == root['id']
+            else:
+                assert data['parent'] == next(file['id'] for file in files if file['name'] == 'Synthetic directory')
         files.append(new)
         response = {'file': new}
     else:
@@ -375,7 +388,11 @@ with sync_playwright() as playwright:
     connected = True
     page.reload()
     expect(page.locator('.rhea-upload-row').filter(has_text='persisted.txt')).to_contain_text('SINCRONIZADO')
+    workspace_ready = False
     page.goto(base + '/rhea/arquivos/')
+    expect(page.locator('#explorer-status')).to_contain_text('ainda não está disponível')
+    page.get_by_role('button', name='Preparar pasta de trabalho').click()
+    expect(page.locator('#explorer-bootstrap')).to_be_hidden()
     expect(page.locator('#explorer-status')).to_contain_text('Sincronizado com o Drive')
     page.locator('#explorer-view').select_option('grid')
     expect(page.locator('#explorer-files')).to_have_attribute('data-view', 'grid')
@@ -384,6 +401,17 @@ with sync_playwright() as playwright:
     page.locator('#explorer-apply').click()
     expect(page.locator('#explorer-status')).to_contain_text('alteração(ões) confirmada(s)')
     expect(page.locator('#explorer-files')).to_contain_text('Synthetic folder')
+    page.locator('.section-nav a[href="#enviar"]').click()
+    expect(page.get_by_role('button', name='Adicionar pasta', exact=True)).to_be_visible()
+    with TemporaryDirectory() as directory:
+        selected_folder = Path(directory) / 'Synthetic directory'
+        subfolder = selected_folder / 'Subfolder'
+        subfolder.mkdir(parents=True)
+        (subfolder / 'nested-upload.txt').write_text('nested bytes')
+        page.locator('#folder-input').set_input_files(str(selected_folder))
+        expect(page.locator('.rhea-upload-row').filter(has_text='nested-upload.txt')).to_contain_text('SINCRONIZADO')
+        assert reservations['res-nested-upload.txt']['parent'] == next(file['id'] for file in files if file['name'] == 'Subfolder')
+    page.locator('.section-nav a[href="#explorador"]').click()
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     drive_requests_before_library = requests.copy()
     tab_style = '(link) => [getComputedStyle(link).color, getComputedStyle(link).backgroundColor, getComputedStyle(link).borderBottomColor]'
