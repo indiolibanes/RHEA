@@ -34,7 +34,7 @@ RHEA is software you deploy in your own infrastructure—not a hosted service th
 | **Execution monitoring** | Per-destination verified progress, active stage, estimated remaining time when available, read/write request counts, wait countdown and cancellation controls. | Counts are operations, not media throughput; cancellation does not undo published messages. |
 | **Remote MCP gateway** | Streamable HTTP, OAuth discovery, revocable read/propose/organize grants and scoped Drive tools. | No Telegram sessions or Google credentials exposed to assistants. |
 | **Local MCP server** | Allowlisted project documentation over stdio. | Separate from remote integrations. |
-| **Android prototype** | Local file intake and browsing with sample content and an optional hosted-workspace link. | Experimental; not a production Android Telegram client. |
+| **Android alpha** | Access the hosted Drive, MEGA, Íris, Telegram and MCP modules, plus local Shaft migration and file shortcuts. | Hosted modules use the browser session and deployment permissions. |
 
 ## Telegram Library
 
@@ -91,7 +91,7 @@ RHEA does not bypass forwarding restrictions, rename Telegram media files, autom
 | [Interface mirror tooling](apps/web/MIRROR.md) | Canonical UI manifest, host-owned configuration and SHA-256 verification. |
 | [Bot API sandbox Worker](apps/web/telegram-worker) | Independent read-only bot/channel connection diagnostics. |
 | [Local MCP server](apps/mcp) | Stdio documentation access. |
-| [Android prototype](apps/android) | Experimental mobile interface. |
+| [Android alpha](docs/android-alpha.md) | Android workspace and local tools. |
 
 The main workspace is served at `/rhea`, with the standalone Library at `/rhea/library` and protected web APIs under `/api/rhea/*`. A separately deployed HTTPS Worker serves the remote MCP endpoint at `/mcp`.
 
@@ -195,6 +195,8 @@ See the [MCP gateway security contract](docs/mcp-gateway.md), [Library MCP propo
 | Remote MCP endpoint, OAuth and D1 | [MCP gateway](docs/mcp-gateway.md) |
 | Assistant setup and revocable grants | [Assistant connections](docs/assistant-connections.md), [persistent connections](docs/persistent-connections.md) |
 | Drive explorer and uploads | [Drive explorer](docs/drive-explorer.md), [upload queue](docs/upload-queue.md) |
+| Android app | [Android alpha](docs/android-alpha.md) |
+| Local Pixiv artist migration | [Shaft migration on Android](docs/shaft-migration.md) |
 | Gemini CLI | [Gemini MCP integration](docs/gemini-mcp-integration.md) |
 | Telegram design and safe planning | [Architecture](docs/library/02-architecture.md), [security and recovery](docs/library/03-security-and-recovery.md) |
 | Telegram test connection and history | [Bot sandbox](docs/library/06-telegram-sandbox.md), [MTProto reader](docs/library/07-mtproto-sandbox.md) |

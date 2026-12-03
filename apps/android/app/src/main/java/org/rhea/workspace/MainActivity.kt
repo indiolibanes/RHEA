@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incoming = sharedUris(intent)
+        incoming = sharedUris(intent).take(8)
         enableEdgeToEdge()
         setContent { RheaScreen(incoming) { incoming = emptyList() } }
     }
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incoming = sharedUris(intent)
+        incoming = sharedUris(intent).take(8)
     }
 }
 
@@ -170,6 +170,8 @@ private fun RheaScreen(incoming: List<Uri>, consumeIncoming: () -> Unit) {
                         enabled = !transferring, shape = RheaActionShape) { Text("Selecionar arquivos") }
                     Text("Você também pode compartilhar a partir de outro app.",
                         Modifier.padding(top = 5.dp), style = typography.labelMedium, color = colors.muted)
+                    OutlinedButton({ context.startActivity(Intent(context, ShaftMigrationActivity::class.java)) }, minimumControl.then(width).fillMaxWidth(),
+                        enabled = !transferring, shape = RheaActionShape) { Text("Organizar pasta do Shaft") }
                 }
                 if (transferring) {
                     PrismGlassSurface(colors, glass, Modifier.fillMaxWidth().padding(top = 8.dp)) {

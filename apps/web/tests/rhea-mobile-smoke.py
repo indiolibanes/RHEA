@@ -274,7 +274,12 @@ def mock(route):
             response = {'file': file}
     elif action == 'folder':
         data = request.post_data_json
-        new = {'id': 'new-folder-' + str(len(files)), 'name': data['name'], 'mimeType': root['mimeType'], 'size': None}
+        # The Drive API resolves an omitted or null parent to the workspace root.
+        parent = data.get('parent')
+        if parent is None:
+            parent = root['id']
+        new = {'id': 'new-folder-' + str(len(files)), 'name': data['name'], 'mimeType': root['mimeType'],
+               'size': None, 'parent': parent}
         if 'uploadId' in data:
             assert re.fullmatch(r'[0-9a-f-]{36}', data['uploadId'])
             if data['name'] == 'Synthetic directory':
@@ -411,7 +416,11 @@ with sync_playwright() as playwright:
         (subfolder / 'nested-upload.txt').write_text('nested bytes')
         page.locator('#folder-input').set_input_files(str(selected_folder))
         expect(page.locator('.rhea-upload-row').filter(has_text='nested-upload.txt')).to_contain_text('SINCRONIZADO')
-        assert reservations['res-nested-upload.txt']['parent'] == next(file['id'] for file in files if file['name'] == 'Subfolder')
+        uploaded_folder = next(file for file in files if file['name'] == 'Synthetic directory')
+        uploaded_subfolder = next(file for file in files if file['name'] == 'Subfolder')
+        assert uploaded_folder['parent'] == root['id']
+        assert uploaded_subfolder['parent'] == uploaded_folder['id']
+        assert reservations['res-nested-upload.txt']['parent'] == uploaded_subfolder['id']
     page.locator('.section-nav a[href="#explorador"]').click()
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     drive_requests_before_library = requests.copy()

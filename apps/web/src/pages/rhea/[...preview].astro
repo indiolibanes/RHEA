@@ -56,9 +56,9 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
       <a class="brand" href={host.home} aria-label={host.homeLabel}><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
         <a href="#enviar" aria-current="location">Enviar</a>
-        <a href="#explorador"><BrandIcon provider="drive" />Arquivos do Drive</a>
+        <a href="#explorador"><BrandIcon provider="drive" />Google Drive</a>
         <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
-        <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
+
         <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
         <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
         <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
@@ -147,6 +147,16 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <h2 id="explorer-title" class="rhea-branded-heading"><BrandIcon provider="drive" />Arquivos do Drive</h2>
             <button class="editorial-action" id="explorer-refresh" type="button">Atualizar</button>
           </div>
+          <details id="cloud-browser">
+            <summary>Meu Drive · navegar pela raiz</summary>
+            <button type="button" id="cloud-open">Abrir Meu Drive</button>
+            <a href={apiPath('mobile-drive-connect') + '?from=web'}>Autorizar acesso ao Drive completo</a>
+            <p id="cloud-status" role="status"></p><div id="cloud-items" class="rhea-controls"></div>
+          </details>
+          <script>
+            import '../../rhea/cloud-browser.mjs';
+          </script>
+          <h3>Horologiarius RHEA</h3>
           <nav id="explorer-breadcrumbs" class="rhea-controls" aria-label="Pasta atual"></nav>
           <div class="rhea-controls">
             <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar arquivos nesta pasta</button>
