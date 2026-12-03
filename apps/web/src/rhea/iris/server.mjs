@@ -1,4 +1,6 @@
 import { maxFileBytes, maxItems, readBytes } from './limits.mjs';
+import { IrisError, publicNetwork, webUrl } from './public-network.mjs';
+import { discoverPublic } from './discovery.mjs';
 
 const boorus = new Set(['https://danbooru.donmai.us', 'https://safebooru.donmai.us']);
 const booruMedia = 'https://cdn.donmai.us';
@@ -16,25 +18,6 @@ const headers = {
   'Referrer-Policy': 'no-referrer',
 };
 const json = (body, status = 200) => Response.json(body, { status, headers });
-
-class IrisError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function webUrl(value, base) {
-  if (typeof value !== 'string' || !value || value.length > 1500) return null;
-  try {
-    const url = new URL(value, base);
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-    url.hash = '';
-    return url;
-  } catch {
-    return null;
-  }
-}
 
 // Additional galleries are exact, administrator-approved URLs with explicitly named CDNs.
 function galleryFor(url, rawConfig) {
@@ -189,19 +172,20 @@ const decoder = new TextDecoder();
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
 const signingKey = secret => crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
-const binding = (sub, token) => encoder.encode(JSON.stringify(['rhea-iris', sub, token]));
+const lifetime = 60 * 60 * 1000;
+const binding = (sub, token, purpose) => encoder.encode(JSON.stringify([purpose, sub, token]));
 
-async function signItem(key, sub, item) {
-  const token = encode(encoder.encode(JSON.stringify({ file: item.file, page: item.page, exp: Date.now() + 60 * 60 * 1000 })));
-  const signature = await crypto.subtle.sign('HMAC', key, binding(sub, token));
+async function sign(key, sub, data, purpose = 'rhea-iris') {
+  const token = encode(encoder.encode(JSON.stringify({ ...data, exp: Date.now() + lifetime })));
+  const signature = await crypto.subtle.sign('HMAC', key, binding(sub, token, purpose));
   return token + '.' + encode(new Uint8Array(signature));
 }
 
-async function verifiedItem(key, sub, value) {
-  if (typeof value !== 'string' || value.length > 4600 || !/^[\w-]+\.[\w-]{43}$/.test(value)) return null;
+async function verify(key, sub, value, purpose = 'rhea-iris') {
+  if (typeof value !== 'string' || value.length > 6500 || !/^[\w-]+\.[\w-]{43}$/.test(value)) return null;
   const [token, signature] = value.split('.');
   try {
-    if (!await crypto.subtle.verify('HMAC', key, decode(signature), binding(sub, token))) return null;
+    if (!await crypto.subtle.verify('HMAC', key, decode(signature), binding(sub, token, purpose))) return null;
     const item = JSON.parse(decoder.decode(decode(token)));
     return item.exp > Date.now() ? item : null;
   } catch {
@@ -209,15 +193,34 @@ async function verifiedItem(key, sub, value) {
   }
 }
 
-async function downloadFile(file, signal) {
-  const upstreamResponse = await upstream(file.href, 'image/avif,image/gif,image/jpeg,image/png,image/webp', signal);
-  const type = upstreamResponse.headers.get('Content-Type')?.split(';')[0].trim();
+async function matchesImageType(blob, type) {
+  const bytes = new Uint8Array(await blob.slice(0, 64).arrayBuffer());
+  const text = String.fromCharCode(...bytes);
+  if (type === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (type === 'image/png') return text.startsWith(String.fromCharCode(137) + 'PNG\r\n' + String.fromCharCode(26, 10));
+  if (type === 'image/gif') return /^GIF8[79]a/.test(text);
+  if (type === 'image/webp') return text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP';
+  return text.slice(4, 8) === 'ftyp' && /avi[fs]/.test(text.slice(8));
+}
+
+async function downloadFile(file, signal, network) {
+  const accept = 'image/avif,image/gif,image/jpeg,image/png,image/webp';
+  const upstreamResponse = network ? (await network.read(file, accept, signal)).response : await upstream(file.href, accept, signal);
+  if (!upstreamResponse.ok) {
+    await upstreamResponse.body?.cancel();
+    if (upstreamResponse.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
+    throw new IrisError(502, 'A fonte não disponibilizou esta imagem.');
+  }
+  const type = upstreamResponse.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   if (!imageType.test(type ?? '')) {
     await upstreamResponse.body?.cancel();
     throw new IrisError(415, 'A fonte retornou um formato de imagem não suportado.');
   }
   const image = await readBytes(upstreamResponse, maxFileBytes, signal);
   if (!image.size) throw new IrisError(502, 'A fonte retornou um arquivo vazio.');
+  if (network && !await matchesImageType(image, type)) {
+    throw new IrisError(415, 'A fonte não retornou uma imagem válida.');
+  }
   return new Response(image, {
     headers: {
       ...headers, 'Content-Type': type, 'Content-Length': String(image.size),
@@ -227,7 +230,7 @@ async function downloadFile(file, signal) {
 }
 
 // Hosts supply a verified Access subject and their existing private cookie key.
-export async function irisRequest(request, { sub, secret, galleries } = {}) {
+export async function irisRequest(request, { sub, secret, galleries, protectedDomains = '' } = {}) {
   if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
   if (request.headers.get('Origin') !== new URL(request.url).origin) {
@@ -240,13 +243,19 @@ export async function irisRequest(request, { sub, secret, galleries } = {}) {
     return json({ error: 'Envie os dados em JSON.' }, 415);
   }
   try {
-    const body = await readBytes(new Response(request.body, { headers: request.headers }), 8192, request.signal);
+    const body = await readBytes(new Response(request.body, { headers: request.headers }), 10 * 1024, request.signal);
     let data;
     try { data = JSON.parse(await body.text()); }
     catch { throw new IrisError(400, 'Dados da operação inválidos.'); }
     const key = await signingKey(secret);
     if (data?.mode === 'file') {
-      const item = await verifiedItem(key, sub, data.token);
+      const item = await verify(key, sub, data.token);
+      if (item?.public === true) {
+        const network = publicNetwork(new URL(request.url).hostname, fetch, protectedDomains);
+        const file = network.url(item.file);
+        if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+        return await downloadFile(file, request.signal, network);
+      }
       const page = webUrl(item?.page);
       const gallery = page && galleryFor(page, galleries);
       const file = page && (gallery || boorus.has(page.origin)) && mediaUrl(item.file, gallery);
@@ -257,11 +266,25 @@ export async function irisRequest(request, { sub, secret, galleries } = {}) {
     const page = webUrl(data.url);
     if (!page) throw new IrisError(400, 'Cole um endereço HTTPS válido.');
     const gallery = galleryFor(page, galleries);
-    if (!gallery && !boorus.has(page.origin)) throw new IrisError(422, 'Esta fonte ainda não está configurada na Íris.');
-    const result = gallery ? await scanGallery(gallery, data.before, request.signal) : await scanBooru(page, data.before, request.signal);
+    const general = !gallery && !boorus.has(page.origin);
+    let result;
+    if (general) {
+      const network = publicNetwork(new URL(request.url).hostname, fetch, protectedDomains);
+      if (!network.url(page.href)) throw new IrisError(422, 'A Íris só consulta endereços públicos HTTPS.');
+      const purpose = JSON.stringify(['rhea-iris-cursor', page.href]);
+      const state = data.before ? await verify(key, sub, data.before, purpose) : null;
+      if (data.before && !state?.cursor) {
+        throw new IrisError(403, 'A busca anterior expirou. Analise o endereço novamente.');
+      }
+      const { cursor, ...collection } = await discoverPublic(page, state?.cursor, network, request.signal);
+      const next = cursor ? await sign(key, sub, { cursor }, purpose) : null;
+      result = { ...collection, next };
+    } else {
+      result = gallery ? await scanGallery(gallery, data.before, request.signal) : await scanBooru(page, data.before, request.signal);
+    }
     const items = await Promise.all(result.items.map(async item => {
       const { file, ...metadata } = item;
-      const token = item.size > maxFileBytes ? null : await signItem(key, sub, item);
+      const token = item.size > maxFileBytes ? null : await sign(key, sub, { file, page: item.page, ...(general ? { public: true } : {}) });
       return { ...metadata, token };
     }));
     return json({ ...result, items });
