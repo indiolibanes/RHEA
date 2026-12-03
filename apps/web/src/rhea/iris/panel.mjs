@@ -162,8 +162,10 @@ async function scan(url, before) {
     sourceUrl = url;
     const count = value.items.length;
     status.textContent = count ? count + (count === 1 ? ' mídia encontrada.' : ' mídias encontradas.')
-      : 'Nenhuma imagem ou GIF disponível neste lote.';
-    if (value.next) status.textContent += ' Há mais resultados nesta fonte.';
+      : 'Nenhuma imagem ou GIF identificável neste lote.';
+    if (value.next) status.textContent += ' Continue a busca para consultar outras páginas.';
+    if (value.limited) status.textContent += ' A busca atingiu um limite de páginas, links ou imagens.';
+    if (value.skipped) status.textContent += ' Algumas páginas vinculadas não puderam ser lidas.';
     if (!count && !value.next) field.focus();
   } catch (error) {
     status.textContent = controller.signal.aborted ? 'Busca cancelada.' : error.message;
