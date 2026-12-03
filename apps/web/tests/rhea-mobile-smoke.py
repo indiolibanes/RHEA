@@ -335,7 +335,11 @@ with sync_playwright() as playwright:
     expect(page.locator('#assistant-mcp-state')).to_contain_text('leitura e organização')
     expect(page.locator('#mcp-notice')).to_contain_text('versão anterior')
     expect(page.locator('#mcp-provision')).to_be_hidden()
-    expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
+    expect(page.get_by_role('button', name='Revogar ChatGPT · conexão 1')).to_be_visible()
+    page.get_by_role('button', name='Renomear ChatGPT · conexão 1').click()
+    page.get_by_role('textbox', name='Nome desta conexão').fill('Celular')
+    page.get_by_role('button', name='Salvar', exact=True).click()
+    expect(page.get_by_role('button', name='Revogar Celular')).to_be_visible()
     mcp_legacy = False
     page.get_by_role('button', name='Atualizar conexões').click()
     expect(page.locator('#mcp-endpoint')).to_have_value('https://mcp.example.test/mcp')
@@ -346,8 +350,8 @@ with sync_playwright() as playwright:
     page.locator('#mcp-provision button').click()
     expect(page.locator('#mcp-notice')).to_contain_text('Conexão preparada')
     page.reload()
-    expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
-    page.get_by_role('button', name='Revogar ChatGPT').click()
+    expect(page.get_by_role('button', name='Revogar Celular')).to_be_visible()
+    page.get_by_role('button', name='Revogar Celular').click()
     expect(page.locator('#mcp-notice')).to_contain_text('Nenhum assistente autorizado')
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
     for name, provider in [('ChatGPT', 'gpt'), ('Claude', 'claude'), ('Gemini CLI', 'gemini')]:
