@@ -72,7 +72,7 @@ The activity dashboard reports the active letter, destination, verification coun
 
 ### Limits and safety
 
-The earlier three-post staging and disposable forum mirror pilots remain available as separate qualification paths. Letter reconstruction is governed by its own limits: up to **480 combined publications** per plan, with a legacy insertion limit of 60 selected Requests files and a scan budget of 1,200 recent Requests messages. See the current [organization contract](apps/web/src/rhea/library/organization-contract.mjs) and [forum mirror and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) for operation-specific bounds.
+The earlier three-post staging and disposable forum mirror pilots remain available as separate qualification paths. Letter reconstruction is governed by its own limits: up to **1,800 combined source publications** per plan, with a legacy insertion limit of 60 selected Requests files and a scan budget of 3,600 recent Requests messages. Titles starting outside A–Z use the **#** topic. See the current [organization contract](apps/web/src/rhea/library/organization-contract.mjs) and [forum mirror and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) for operation-specific bounds.
 
 Eligible media can be republished through existing MTProto references without downloading or recompressing it. The documented dual pilot supports files up to 4 GiB; Telegram restrictions and the selected operation's validation still apply. New messages have new IDs and dates. A Telegram backup topic is not an independent off-platform backup.
 

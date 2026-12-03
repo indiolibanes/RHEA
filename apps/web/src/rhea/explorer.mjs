@@ -306,7 +306,11 @@ export function mountExplorer(openPreview) {
     if (trigger?.isConnected) trigger.focus();
   });
 
-  byId('explorer-queue-link').addEventListener('click', () => byId('enviar').scrollIntoView());
+  byId('explorer-queue-link').addEventListener('click', () => {
+    const upload = byId('enviar');
+    upload.open = true;
+    upload.scrollIntoView();
+  });
   bootstrap.addEventListener('click', async () => {
     const account = driveAccount();
     const revision = generation;

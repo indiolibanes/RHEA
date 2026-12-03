@@ -16,7 +16,6 @@ import { rheaPages } from '../../rhea/host-site';
 export function getStaticPaths() {
   return rheaPages ? [{ params: { preview: undefined } }, { params: { preview: 'arquivos' } }] : [];
 }
-const initialExplorer = Astro.params.preview === 'arquivos';
 Astro.csp?.insertDirective("media-src 'self' blob:");
 ---
 <!doctype html>
@@ -55,10 +54,8 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
     <aside class="sidebar prism-surface">
       <a class="brand" href={host.home} aria-label={host.homeLabel}><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
-        <a href="#enviar" aria-current="location">Enviar</a>
-        <a href="#explorador"><BrandIcon provider="drive" />Google Drive</a>
+        <a href="#explorador" aria-current="location"><BrandIcon provider="drive" />Google Drive</a>
         <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
-
         <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
         <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
         <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
@@ -78,10 +75,8 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           </details>
         </div>
         <nav class="section-nav" aria-label="Navegação da RHEA">
-          <a href="#enviar" aria-current="location">Enviar</a>
-          <a href="#explorador"><BrandIcon provider="drive" />Arquivos</a>
+          <a href="#explorador" aria-current="location"><BrandIcon provider="drive" />Google Drive</a>
           <a href="#assistente"><span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>Assistente</a>
-          <a href="#armazenamento"><BrandIcon provider="drive" />Drive</a>
           <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
           <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
           <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
@@ -119,44 +114,61 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           </div>
           <p class="meta" id="drive-check-status" role="status" aria-live="polite"></p>
         </div>
-        <section id="enviar" hidden={initialExplorer} data-rhea-view aria-labelledby="rhea-title">
-          <div class="drop prism-surface" id="drop">
-            <UploadAbyss />
-            <div class="upload-entry">
-              <button class="editorial-action upload-action" type="button" id="pick" aria-describedby="pick-hint">
-                <span>Adicionar arquivos</span><span class="action-arrow" aria-hidden="true">→</span>
-              </button>
-              <input type="file" multiple id="file-input" hidden>
-              <button class="editorial-action" type="button" id="pick-folder" aria-describedby="folder-hint" hidden>Adicionar pasta</button>
-              <input type="file" webkitdirectory multiple id="folder-input" hidden>
-              <p id="folder-hint" class="muted meta">O envio de pastas mantém as subpastas que contêm arquivos. Pastas vazias não aparecem na seleção.</p>
-              <p id="folder-status" class="meta" role="status"></p>
-              <p id="pick-hint" class="muted meta">Ao escolher ou soltar arquivos, você autoriza o envio automático para a conta Google conectada. Até 512 MiB por arquivo.</p>
-              <p id="upload-destination" class="meta" role="status"></p>
-              <button class="editorial-action" id="upload-destination-reset" type="button" hidden>Voltar à pasta de trabalho</button>
-            </div>
-          </div>
-          <div id="upload-panel" hidden>
-            <h2>Fila de envio</h2>
-            <p id="upload-summary" class="meta" role="status"></p>
-            <div id="upload-batches"></div>
-          </div>
-        </section>
-        <section id="explorador" hidden={!initialExplorer} data-rhea-view aria-labelledby="explorer-title">
+        <section id="explorador" data-rhea-view aria-labelledby="explorer-title">
           <div class="section-line">
             <h2 id="explorer-title" class="rhea-branded-heading"><BrandIcon provider="drive" />Arquivos do Drive</h2>
             <button class="editorial-action" id="explorer-refresh" type="button">Atualizar</button>
           </div>
           <details id="cloud-browser">
-            <summary>Meu Drive · navegar pela raiz</summary>
-            <button type="button" id="cloud-open">Abrir Meu Drive</button>
-            <a href={apiPath('mobile-drive-connect') + '?from=web'}>Autorizar acesso ao Drive completo</a>
-            <p id="cloud-status" role="status"></p><div id="cloud-items" class="rhea-controls"></div>
+            <summary class="editorial-action">Meu Drive</summary>
+            <p id="cloud-status" role="status"></p>
+            <div class="rhea-controls">
+              <a id="cloud-connect" class="editorial-action" href={apiPath('mobile-drive-connect') + '?from=web'} hidden>Autorizar acesso ao Drive completo</a>
+              <button id="cloud-disconnect" class="editorial-action" type="button" hidden>Desconectar Meu Drive</button>
+            </div>
+            <div id="cloud-explorer" hidden>
+              <form id="cloud-search" class="rhea-controls">
+                <label>Nome no Meu Drive <input name="name" type="search" maxlength="150" required></label>
+                <button class="editorial-action" type="submit">Buscar</button>
+              </form>
+              <nav id="cloud-trail" class="rhea-controls" aria-label="Pasta no Meu Drive"></nav>
+              <div class="rhea-controls">
+                <p id="cloud-selection" role="status" hidden></p>
+                <button id="cloud-move" class="editorial-action" type="button" hidden>Mover para esta pasta</button>
+                <button id="cloud-cancel" class="editorial-action" type="button" hidden>Cancelar seleção</button>
+              </div>
+              <ul id="cloud-items" class="file-list" aria-label="Itens no Meu Drive"></ul>
+              <button id="cloud-next" class="editorial-action" type="button" hidden>Carregar próxima página</button>
+            </div>
           </details>
           <script>
             import '../../rhea/cloud-browser.mjs';
           </script>
-          <h3>Horologiarius RHEA</h3>
+          <details id="enviar">
+            <summary class="editorial-action">Envios e fila</summary>
+            <div class="drop prism-surface" id="drop">
+              <UploadAbyss />
+              <div class="upload-entry">
+                <button class="editorial-action upload-action" type="button" id="pick" aria-describedby="pick-hint">
+                  <span>Adicionar arquivos</span><span class="action-arrow" aria-hidden="true">→</span>
+                </button>
+                <input type="file" multiple id="file-input" hidden>
+                <button class="editorial-action" type="button" id="pick-folder" aria-describedby="folder-hint" hidden>Adicionar pasta</button>
+                <input type="file" webkitdirectory multiple id="folder-input" hidden>
+                <p id="folder-hint" class="muted meta">O envio de pastas mantém as subpastas que contêm arquivos. Pastas vazias não aparecem na seleção.</p>
+                <p id="folder-status" class="meta" role="status"></p>
+                <p id="pick-hint" class="muted meta">Ao escolher ou soltar arquivos, você autoriza o envio automático para a conta Google conectada. Até 512 MiB por arquivo.</p>
+                <p id="upload-destination" class="meta" role="status"></p>
+                <button class="editorial-action" id="upload-destination-reset" type="button" hidden>Voltar à pasta de trabalho</button>
+              </div>
+            </div>
+            <div id="upload-panel" hidden>
+              <h2>Fila de envio</h2>
+              <p id="upload-summary" class="meta" role="status"></p>
+              <div id="upload-batches"></div>
+            </div>
+          </details>
+          <h3>Pasta de trabalho da RHEA</h3>
           <nav id="explorer-breadcrumbs" class="rhea-controls" aria-label="Pasta atual"></nav>
           <div class="rhea-controls">
             <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar arquivos nesta pasta</button>

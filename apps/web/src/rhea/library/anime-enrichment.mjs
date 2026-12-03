@@ -1,5 +1,5 @@
 import { compareTitleOrder, letterFor, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
-import { forumId } from './forum-contract.mjs';
+import { forumId, forumLetter } from './forum-contract.mjs';
 import { archivePart, canonicalReleaseName, movieTitle, releaseFansub, stripFansubPrefix } from './forum-names.mjs';
 
 const filenameTitle = /^(?:\[[^\[\]]+\]\s*)*([^\[\]]+?)[ ._-]+[ST]\d{1,3}[ ._-]*E\d{1,4}(?=$|[^\p{L}\p{N}]|V\d)/iu;
@@ -25,8 +25,10 @@ export const sortAnimeEpisodes = posts => [...posts].sort(order);
 // strip the group tag and the technical tail, then read the last number as the episode.
 const releaseTail = /^(?:\d{3,4}x\d{3,4}|\d{3,4}p|bd(?:rip)?|blu-?ray|web(?:-?dl|rip)?|dvd(?:rip)?|hevc|x26[45]|h\.?26[45]|avc|\d{1,2}bit|flac|aac|ac3|eac3|opus|dual|multi|final|end|[0-9a-f]{8})$/iu;
 
+const normalizeCodec = value => value.replace(/(^|_)(E?AC)_3(?=_|$)/giu, (_match, separator, codec) => separator + codec + '3');
+
 function underscoreRelease(normalized) {
-  const base = normalized.replace(/\.(?:mkv|mp4|avi|webm)$/iu, '');
+  const base = normalizeCodec(normalized.replace(videoExtension, ''));
   if (/[\[\]()]/u.test(base) || !base.includes('_')) return null;
   const tokens = base.replace(/^#[^_\s]+[_\s]+/u, '').split(/[_\s]+/u).filter(Boolean);
   while (tokens.length > 2 && releaseTail.test(tokens.at(-1))) tokens.pop();
@@ -34,6 +36,17 @@ function underscoreRelease(normalized) {
   const title = tokens.slice(0, -1).join(' ');
   if (!episode || !/\p{L}/u.test(title) || /(?:^|\s)[ST]?\d{1,3}$/iu.test(title)) return null;
   return { title, episode: Number(episode[1]) };
+}
+
+// Only a known release prefix and an explicit encoding suffix qualify an unnumbered underscore filename.
+function unnumberedRelease(filename, reference) {
+  const base = filename.replace(videoExtension, '');
+  if (!base.includes('_') || !releaseFansub(base, reference)) return;
+  const label = normalizeCodec(stripFansubPrefix(base, reference));
+  const tokens = label.split(/_+/u).filter(Boolean);
+  const length = tokens.length;
+  while (tokens.length > 1 && releaseTail.test(tokens.at(-1))) tokens.pop();
+  if (tokens.length >= 2 && tokens.length < length && !/^\d+$/u.test(tokens.at(-1))) return movieTitle(tokens.join(' '));
 }
 
 // Release names from the Markdown also write "Title S2 - 03" or "Title - 19 [BD]": read them only for a name
@@ -163,7 +176,8 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
       (videoExtension.test(label) || archive.archive) &&
       !/\b(?:ovas?|oads?|specials?|especiais|extra|spin[ -]?off)\b/iu.test(label) &&
       (/(?:\b(?:movies?|filmes?|films?)\b|[\[(](?:19|20)\d{2}[\])]|[\[(](?:\d{3,4}p|bd(?:rip)?|blu-?ray|web(?:-?dl|rip)?)(?:[^\])]*[\])]))/iu.test(label)) ?
-      movieTitle(label) : undefined;
+      movieTitle(label) : unordered && !exact && metadata.episode === undefined
+        ? unnumberedRelease(canonical ?? parsedName, reference) : undefined;
     const detected = numbered?.title || (metadata.episode !== undefined && titleFromFilename(label)) ||
       (metadata.episode === undefined && !section && yearTitle(label)) || standalone;
     const explicit = exact && matchedTitle(exact, detected, label);
@@ -247,11 +261,11 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
 }
 
 export function alphabeticDestination(letter, topics, sourceTopicId, role = 'letter') {
-  if (!/^[A-Z]$/.test(letter)) return { state: 'unsupported' };
+  if (!forumLetter(letter)) return { state: 'unsupported' };
   const matches = topics.filter(topic => {
     if (!forumId(topic.id) || topic.id === 1 || topic.hidden || typeof topic.title !== 'string') return false;
     const label = titleKey(topic.title).replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
-    const match = /^(?:(?:letter|letra)(?:\s*[-–—:]\s*| ))?(?:([a-z])|"([a-z])"|'([a-z])')( *\[ *new *\])?$/.exec(label);
+    const match = /^(?:(?:letter|letra)(?:\s*[-–—:]\s*| ))?(?:([a-z#])|"([a-z#])"|'([a-z#])')( *\[ *new *\])?$/.exec(label);
     return match && (match[1] ?? match[2] ?? match[3]).toUpperCase() === letter &&
       (match[4] ? 'replacement' : 'letter') === role;
   });

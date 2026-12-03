@@ -24,6 +24,16 @@ a portfolio subdomain later — serve an exact copy.
 
 - Directory upload uses the protected `POST /<host API prefix>/folder` route with the pinned account header and an optional `uploadId` UUID. Before mirroring, update the host's folder handler and Drive service to verify the folder and recognize the same upload ID on retries. A different upload ID must still receive a name conflict.
 
+- The **Meu Drive** browser uses protected `mobile-drive`, `mobile-drive-connect`, `mobile-drive-callback`,
+  `mobile-drive-disconnect`, `mobile-drive-rename`, and `mobile-drive-move` actions under the host API prefix.
+  Keep this optional owner session separate from the workspace upload session and MCP grants. Use the full
+  OAuth scope only for the owner's explicit, browser-initiated consent. The UI surfaces a configuration
+  error when the host cannot provide this session. For Private, register
+  `https://private.horologiarius.com/api/relay/mobile-drive-callback` on a separate Google OAuth client.
+  Set `RHEA_FULL_DRIVE=true`, `RHEA_FULL_DRIVE_OWNER_SUB`, `RHEA_FULL_DRIVE_CLIENT_ID` and the secret
+  `RHEA_FULL_DRIVE_CLIENT_SECRET` on Private only. The Private session expires within an hour.
+  Keep the PIXIV image catalog collection configured separately with access to that specific folder.
+
 - The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
 
 - Íris uses `fflate@0.8.2` and requires a protected `POST /<host API prefix>/iris` route calling the mirrored `irisRequest` with the verified Access subject, host cookie key, and optional `RHEA_IRIS_GALLERIES`.

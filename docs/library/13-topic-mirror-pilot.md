@@ -213,7 +213,7 @@ headings, titled covers, known numbered filename formats, and exact user-supplie
 are considered. A cover with an unconfirmed label can appear for review without assigning its
 unknown files to a work. Posts remain visible when their title or episode cannot be determined.
 
-When opening the organizer from Requests, **Planos por letra** lists every detected initial A–Z
+When opening the organizer from Requests, **Planos por letra** lists every detected initial A–Z and the # group for other initials
 and matches each one to the corresponding current topic and replacement. Review one of the
 proposed plans to load that letter's history. All its detected series start selected and can be
 unchecked. Each selection includes its detected seasons. Entries with different initials go

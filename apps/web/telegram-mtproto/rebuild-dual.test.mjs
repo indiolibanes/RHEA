@@ -1217,3 +1217,24 @@ test('rebuilds a mixed source with a distant cover and a detached Series note in
   assert.deepEqual(w.sends, { 9: order, 18: order });
   assert.equal(w.store[1].length, items.length);
 });
+
+test('a 2,939-message Requests scan can publish a numeric work to both destinations', async t => {
+  const w = await world(t, { current: 0, selected: 0, requests: 2939,
+    titles: { 8: 'Letter #', 9: 'Letter # [NEW]', 18: 'Letter #' } });
+  const source = w.store[1];
+  const first = source[0].id;
+  const last = source.at(-1).id;
+  source[0] = doc(first, '5 Sparrows S00E02.mkv', 1);
+  source[source.length - 1] = doc(last, '5 Sparrows S00E03.mkv', 1);
+  const items = [{ id: last, kind: 'document', filename: '5 Sparrows S00E03.mkv' },
+    { id: first, kind: 'document', filename: '5 Sparrows S00E02.mkv' }];
+  const { groups } = recognizeUnorderedTopic(items);
+  const { ids, order, blockIds } = planLetterRebuild({ letter: '#', currentPosts: [], intakePosts: items,
+    intakeWorks: groups, unorderedIntake: true, complete: true });
+  assert.deepEqual(order, [first, last]);
+  const plan = { ...w.plan, letter: '#', ids, order, blockIds };
+  const result = await runToEnd(w, plan);
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  assert.equal(source.length, 2939);
+});

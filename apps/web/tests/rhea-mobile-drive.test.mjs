@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mobileDrive, mobileDriveConfiguration } from '../src/rhea/mobile-drive.mjs';
+import { mobileDrive } from '../src/rhea/mobile-drive.mjs';
+import { mobileDriveConfiguration } from '../src/rhea/mcp/full-drive-config.mjs';
 import { folderType } from '../src/rhea/drive-files.mjs';
 import { driveLinks, fullDriveLinks } from '../src/rhea/mcp/drive-link.mjs';
 
@@ -96,4 +97,26 @@ test('full-scope links are stored separately and do not mutate MCP grants', asyn
 
   assert.equal(mobileDriveConfiguration({ RHEA_FULL_DRIVE: 'true', RHEA_MCP_TENANT_ONLY: 'true' }), null);
   assert.equal(mobileDriveConfiguration({ RHEA_FULL_DRIVE: 'true' }), null);
+});
+
+test('web move validates the selected parent, revision and destination before writing', async () => {
+  for (const [version, collision, expectedStatus] of [['10', false, 200], ['11', false, 409], ['10', true, 409]]) {
+    let writes = 0;
+    const service = mobileDrive('fixture-token', async (url, options) => {
+      const path = new URL(url);
+      if (options.method === 'PATCH') {
+        writes++;
+        assert.equal(path.searchParams.get('addParents'), artist.id);
+        assert.equal(path.searchParams.get('removeParents'), source.id);
+        return Response.json({ ...artwork, parents: [artist.id] });
+      }
+      if (path.pathname.endsWith('/' + artist.id)) return Response.json(artist);
+      if (path.pathname.endsWith('/' + artwork.id)) return Response.json(artwork);
+      return Response.json({ files: collision ? [artwork] : [] });
+    });
+    const move = () => service.move({ folder: source.id, fileId: artwork.id, version, destination: artist.id });
+    if (expectedStatus === 200) assert.equal((await move()).id, artwork.id);
+    else await assert.rejects(move, { status: expectedStatus });
+    assert.equal(writes, Number(expectedStatus === 200));
+  }
 });

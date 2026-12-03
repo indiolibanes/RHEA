@@ -1,6 +1,4 @@
 import { DriveError, driveRequest, folderType, publicFile, requireName, validId } from './drive-files.mjs';
-import { fullDriveLinks } from './mcp/drive-link.mjs';
-import { configuration } from './mcp/security.mjs';
 
 const api = 'https://www.googleapis.com/drive/v3';
 const fields = 'id,name,mimeType,size,modifiedTime,parents,version,trashed,driveId,appProperties,capabilities(canAddChildren,canMoveItemWithinDrive)';
@@ -8,19 +6,6 @@ const quote = value => "'" + value.replaceAll('\\', '\\\\').replaceAll("'", "\\'
 const collectionName = /^.+ \([1-9][0-9]{0,19}\)$/u;
 const image = /^image\/[a-z0-9.+-]+$/i;
 const rootId = 'root';
-
-export function mobileDriveConfiguration(env) {
-  if (env.RHEA_FULL_DRIVE !== 'true' || env.RHEA_MCP_TENANT_ONLY === 'true' ||
-      !/^[A-Za-z0-9_-]{43,128}$/.test(env.RHEA_COOKIE_KEY ?? '')) return null;
-  const common = configuration(env);
-  const clientId = env.RHEA_FULL_DRIVE_CLIENT_ID;
-  const clientSecret = env.RHEA_FULL_DRIVE_CLIENT_SECRET;
-  if (!common || typeof clientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) ||
-      clientId === env.RHEA_GOOGLE_CLIENT_ID || typeof clientSecret !== 'string' || !clientSecret ||
-      /\s/.test(clientSecret)) return null;
-  const google = { clientId, clientSecret };
-  return { ...google, links: fullDriveLinks({ ...common, persistent: true, google }) };
-}
 
 function id(value, root = false) {
   if (!validId(value) && !(root && value === rootId)) throw new DriveError(400, 'Identificador do Drive inválido.');
@@ -186,7 +171,33 @@ export function mobileDrive(token, fetcher = fetch) {
     return result(updated);
   }
 
-  return { children, organize, rename, authorize, reserveId, matches, sharedDrives: true,
+  async function move({ folder, fileId, version, destination }) {
+    const original = await file(id(fileId));
+    id(folder);
+    const target = await file(id(destination));
+    if (original.trashed || original.mimeType === folderType ||
+        original.mimeType === 'application/vnd.google-apps.shortcut' || !version ||
+        original.version !== version || original.parents?.length !== 1 || original.parents[0] !== folder) {
+      throw new DriveError(409, 'Atualize a pasta de origem antes de mover o arquivo.');
+    }
+    if (target.trashed || target.mimeType !== folderType || !target.capabilities?.canAddChildren ||
+        !original.capabilities?.canMoveItemWithinDrive || (original.driveId ?? '') !== (target.driveId ?? '')) {
+      throw new DriveError(403, 'O Drive não permite mover este arquivo para a pasta selecionada.');
+    }
+    if (target.id === folder) return result(original);
+    if ((await matches(target.id, original.name)).length) {
+      throw new DriveError(409, 'Já existe um arquivo com esse nome no destino.');
+    }
+    const moved = await read('/files/' + original.id, {
+      addParents: target.id, removeParents: folder, fields, supportsAllDrives: 'true',
+    }, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (moved.id !== original.id || !moved.parents?.includes(target.id)) {
+      throw new DriveError(502, 'O Drive não confirmou o destino do arquivo.');
+    }
+    return result(moved);
+  }
+
+  return { children, organize, rename, move, authorize, reserveId, matches, sharedDrives: true,
     call: (url, options) => driveRequest(url, token, options, fetcher),
     media: idValue => driveRequest(api + '/files/' + id(idValue) + '?alt=media&supportsAllDrives=true', token, {}, fetcher),
   };

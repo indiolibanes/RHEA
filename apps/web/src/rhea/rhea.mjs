@@ -90,14 +90,13 @@ function reflectView() {
   if (!request && hash === '#armazenamento' && params.get('drive') === 'connected') {
     try { request = Boolean(sessionStorage.getItem('rhea-mcp-request')); } catch { /* Storage is optional. */ }
   }
-  const path = location.pathname.replace(/\/$/, '');
-  const view = hash === '#assistente' || hash === '#mcp-review' || request ? 'assistente'
-    : ['#explorador', '#arquivos'].includes(hash) || (!hash && path.endsWith('/arquivos')) ? 'explorador' : 'enviar';
+  const view = hash === '#assistente' || hash === '#mcp-review' || request ? 'assistente' : 'explorador';
+  if (view === 'explorador' && hash === '#enviar') byId('enviar').open = true;
   const changed = currentView !== view;
   currentView = view;
   for (const section of views) section.hidden = section.id !== view;
   for (const link of navLinks) {
-    const active = link.hash === (hash === '#armazenamento' ? hash : '#' + view);
+    const active = link.hash === '#' + view;
     if (active) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }

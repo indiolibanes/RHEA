@@ -1,5 +1,5 @@
 import { catalogCaptionInput, catalogCaptionResponse } from './catalog-caption-contract.mjs';
-import { forumId, forumInput, forumResponse, isForumOperation } from './forum-contract.mjs';
+import { forumId, forumInput, forumLetter, forumResponse, isForumOperation } from './forum-contract.mjs';
 import { isMirrorOperation, mirrorInput, mirrorIssue, mirrorResponse } from './mirror-contract.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, rebuildPublicationLimit } from './organization-contract.mjs';
 
@@ -48,12 +48,12 @@ const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(val
 
 export function inputFor(operation, value) {
   if (operation === 'rebuilddestinations') {
-    return value && typeof value.letter === 'string' && /^[A-Z]$/.test(value.letter) &&
+    return value && forumLetter(value.letter) &&
       ['replacement', 'backup'].includes(value.target) && Object.keys(value).length === 2 ?
       { letter: value.letter, target: value.target } : null;
   }
   if (operation === 'rebuildcleanuppreview') {
-    return value && typeof value.letter === 'string' && /^[A-Z]$/.test(value.letter) &&
+    return value && forumLetter(value.letter) &&
       ['requests', 'topic', 'both'].includes(value.source) &&
       Object.keys(value).every(key => ['letter', 'source', 'closeOriginal'].includes(key)) &&
       (!Object.hasOwn(value, 'closeOriginal') || (value.closeOriginal === true && value.source !== 'requests')) ?
@@ -123,7 +123,7 @@ function queueActivity(value) {
   const job = jobToken(value?.job) ? { job: value.job } : {};
   if (['idle', 'legacy', 'unreadable'].includes(phase) || (phase === 'cancelling' && value.letter === undefined)) return { phase, ...job };
   if (!['running', 'waiting', 'verifying', 'stopped', 'archived', 'done', 'cancelling'].includes(phase) ||
-      typeof value.letter !== 'string' || !/^[A-Z]$/.test(value.letter) ||
+      !forumLetter(value.letter) ||
       !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildPublicationLimit ||
       nonnegative(value.local) === undefined || value.local > value.total ||
       (value.backup !== undefined && (nonnegative(value.backup) === undefined || value.backup > value.total)) ||
@@ -158,7 +158,7 @@ export function mtprotoResult(state, extra = {}, operation) {
     .includes(extra.reason)) body.reason = extra.reason;
   if (state === 'rebuild_cleanup_preview') {
     if (operation !== 'rebuildcleanuppreview' || !approvalToken(extra.approval) ||
-        typeof extra.letter !== 'string' || !/^[A-Z]$/.test(extra.letter) ||
+        !forumLetter(extra.letter) ||
         !Array.isArray(extra.topics) || !extra.topics.length || extra.topics.length > 2 ||
         extra.topics.some(topic => !forumId(topic?.id) || typeof topic.title !== 'string' ||
           !Array.isArray(topic.ids) || !topic.ids.length || topic.ids.length > rebuildPublicationLimit ||

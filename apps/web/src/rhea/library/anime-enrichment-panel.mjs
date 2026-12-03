@@ -8,7 +8,7 @@ import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
 import { letterFor } from './catalog.mjs';
 import { rebuildIntakeScan, rebuildLetterPageLimit, rebuildLimit } from './organization-contract.mjs';
-import { forumPageSize } from './forum-contract.mjs';
+import { forumLetters, forumPageSize } from './forum-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
@@ -346,9 +346,7 @@ function show(candidate, manual = false) {
     candidate.year, candidate.episodes && candidate.episodes + ' episódios',
     candidate.duration && candidate.duration + ' min por episódio', candidate.studios[0],
     candidate.genres.join(', ')].filter(Boolean).join(' · ');
-  get('destination').textContent = plan.letter === '#' ?
-    'O título precisa começar com uma letra A–Z para sugerir um tópico.' :
-    'Origem · ' + source.title + ' · Letra sugerida · ' + plan.letter;
+  get('destination').textContent = 'Origem · ' + source.title + ' · Índice sugerido · ' + plan.letter;
   get('volume').textContent = plan.sizedCount ?
     formatSize(plan.totalBytes, { exact: true }) + ' em ' + plan.sizedCount + ' de ' +
       plan.sorted.length + ' arquivos.' : 'Tamanho dos arquivos pendente de conferência.';
@@ -490,7 +488,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
       return;
     }
     const byLetter = new Map(batches.map(batch => [batch.letter, batch]));
-    for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    for (const letter of forumLetters) {
       if (byLetter.has(letter)) continue;
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       if (current.topic && ['found', 'missing', 'closed'].includes(replacement.state)) byLetter.set(letter, { letter, series: 0, files: 0 });
@@ -800,7 +798,7 @@ cleanupSource.addEventListener('change', () => {
   if (closeOriginal.disabled) closeOriginal.checked = false;
 });
 let cleanupApproval;
-cleanupLetter.append(...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => Object.assign(node('option', letter), { value: letter })));
+cleanupLetter.append(...[...forumLetters].map(letter => Object.assign(node('option', letter), { value: letter })));
 
 get('cleanup-form').addEventListener('submit', async event => {
   event.preventDefault();
