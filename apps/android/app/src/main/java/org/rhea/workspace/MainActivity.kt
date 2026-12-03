@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incoming = sharedUris(intent)
+        incoming = sharedUris(intent).take(8)
         enableEdgeToEdge()
         setContent { RheaScreen(incoming) { incoming = emptyList() } }
     }
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incoming = sharedUris(intent)
+        incoming = sharedUris(intent).take(8)
     }
 }
 

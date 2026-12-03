@@ -36,6 +36,7 @@ internal data class ShaftOutcome(
     val moved: Int,
     val conflicts: Int,
     val failed: Int,
+    val paused: Boolean = false,
 )
 
 internal class ShaftStorage(private val context: Context, private val tree: Uri) {
@@ -81,7 +82,11 @@ internal class ShaftStorage(private val context: Context, private val tree: Uri)
             planShaftFiles(files.map(ShaftDocument::name).sorted(), index, lookup.authors, lookup.unavailable), lookup.pause)
     }
 
-    suspend fun apply(scan: ShaftScan, onProgress: suspend (Int, Int) -> Unit): ShaftOutcome =
+    suspend fun apply(
+        scan: ShaftScan,
+        shouldPause: () -> Boolean,
+        onProgress: suspend (Int, Int) -> Unit,
+    ): ShaftOutcome =
         withContext(Dispatchers.IO) {
             val pictures = children(root)
             val source = requireNotNull(directory(pictures, "ShaftImages")) { "A pasta ShaftImages está ausente." }
@@ -97,6 +102,7 @@ internal class ShaftStorage(private val context: Context, private val tree: Uri)
             var done = 0
             for ((name, entries) in scan.ready.groupBy { requireNotNull(it.folder) }) {
                 currentCoroutineContext().ensureActive()
+                if (shouldPause()) break
                 val sameArtist = byArtist[artistId(name)].orEmpty()
                 if (sameArtist.isNotEmpty() && (sameArtist.size != 1 || sameArtist.single().name != name)) {
                     conflicts += entries.size
@@ -115,6 +121,7 @@ internal class ShaftStorage(private val context: Context, private val tree: Uri)
                 val occupied = children(target.id).mapTo(mutableSetOf()) { it.name.lowercase(Locale.ROOT) }
                 for (entry in entries) {
                     currentCoroutineContext().ensureActive()
+                    if (shouldPause()) break
                     val file = current[entry.name]
                     val folded = entry.name.lowercase(Locale.ROOT)
                     if (folded in occupied || file == null || file != scan.documents[entry.name]) {
@@ -129,7 +136,7 @@ internal class ShaftStorage(private val context: Context, private val tree: Uri)
                     if (done % 20 == 0 || done == scan.ready.size) onProgress(done, scan.ready.size)
                 }
             }
-            ShaftOutcome(moved, conflicts, failed)
+            ShaftOutcome(moved, conflicts, failed, paused = done < scan.ready.size)
         }
 
     private fun document(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)

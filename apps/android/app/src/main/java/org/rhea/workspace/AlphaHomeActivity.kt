@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,9 +30,9 @@ class AlphaHomeActivity : Activity() {
         val body = alphaRoot()
         addHeading(body)
         addWorkspace(body)
-        addSection(body, "Neste aparelho", listOf(
-            Module("Organizar Shaft", "Mover ilustrações por artista", R.drawable.ic_alpha_shaft) {
-                startActivity(Intent(this, ShaftMigrationActivity::class.java))
+        addSection(body, "Biblioteca", listOf(
+            Module("Organizar biblioteca", "Shaft no aparelho e Pixiv no Drive", R.drawable.ic_alpha_shaft) {
+                startActivity(Intent(this, LibraryChooserActivity::class.java))
             },
             Module("Arquivos locais", "Abrir, compartilhar e salvar atalhos", R.drawable.ic_alpha_files) {
                 startActivity(Intent(this, AlphaFilesActivity::class.java))
@@ -45,11 +46,12 @@ class AlphaHomeActivity : Activity() {
         ))
         addSection(body, "Biblioteca e mídias", listOf(
             route("Telegram", "Catálogo, metadados e reconstrução", R.drawable.ic_alpha_telegram, AlphaDestination.TELEGRAM),
-            route("Íris", "Galerias públicas e pacotes de mídia", R.drawable.ic_alpha_iris, AlphaDestination.IRIS),
+            route("Íris", "Galerias públicas e pacotes de mídia", R.drawable.iris_original, AlphaDestination.IRIS),
             route("Catálogo do Drive", "Ilustrações e busca por referência", R.drawable.ic_alpha_catalog, AlphaDestination.CATALOG),
         ))
         addSection(body, "Assistentes", listOf(
-            route("Conexões MCP", "ChatGPT, Claude, Gemini e permissões", R.drawable.ic_alpha_link, AlphaDestination.ASSISTANTS),
+            route("Conexões MCP", "ChatGPT, Claude, Gemini e permissões", R.drawable.ic_alpha_assistant,
+                AlphaDestination.ASSISTANTS),
         ))
     }
 
@@ -58,14 +60,11 @@ class AlphaHomeActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heading.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rhea_mark)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(alphaDp(42), alphaDp(42)).apply { marginEnd = alphaDp(12) })
+        heading.addView(RheaBrand(this), LinearLayout.LayoutParams(alphaDp(62), alphaDp(62)).apply { marginEnd = alphaDp(12) })
         heading.addView(alphaTitle("RHEA"), LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(alphaText("Alpha", 13, AlphaPalette.mint, weight = true).apply {
-            background = alphaBackground(AlphaPalette.card, 12, AlphaPalette.rule)
-            setPadding(alphaDp(11), alphaDp(5), alphaDp(11), alphaDp(5))
+            background = alphaBackground(AlphaPalette.card, AlphaShape.TAG, AlphaPalette.rule)
+            setPadding(alphaDp(12), alphaDp(4), alphaDp(12), alphaDp(4))
         })
         body.alphaAdd(heading)
     }
@@ -73,25 +72,26 @@ class AlphaHomeActivity : Activity() {
     private fun addWorkspace(body: LinearLayout) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = alphaBackground(AlphaPalette.card, 18, AlphaPalette.rule)
-            setPadding(alphaDp(16), alphaDp(14), alphaDp(16), alphaDp(15))
+            background = alphaBackground(AlphaPalette.card, AlphaShape.SURFACE, AlphaPalette.rule)
+            setPadding(alphaDp(16), alphaDp(16), alphaDp(16), alphaDp(16))
         }
-        card.alphaAdd(alphaText("Workspace web", 16, weight = true))
+        card.alphaAdd(alphaText("Workspace", 16, weight = true))
         hostLabel = alphaText("", 14, AlphaPalette.muted)
         card.alphaAdd(hostLabel, 4)
         hostAction = alphaButton("", primary = true) {
-            if (workspace == null) configure(null) else open(AlphaDestination.HOME)
+            if (workspace == null) configure(null) else open(AlphaDestination.DRIVE)
         }
-        card.alphaAdd(hostAction, 11)
+        card.alphaAdd(hostAction, 12)
         changeHost = alphaButton("Alterar endereço") { configure(null) }
         card.alphaAdd(changeHost, 8)
-        body.alphaAdd(card, 17)
+        card.alphaAdd(alphaButton("Área de trabalho web") { open(AlphaDestination.HOME) }, 8)
+        body.alphaAdd(card, 16)
         refreshHost()
     }
 
     private fun refreshHost() {
         hostLabel.text = workspace?.label ?: "Informe o endereço da sua instalação."
-        hostAction.text = if (workspace == null) "Configurar endereço" else "Abrir a RHEA web"
+        hostAction.text = if (workspace == null) "Configurar endereço" else "Abrir o Drive"
         changeHost.visibility = if (workspace == null) View.GONE else View.VISIBLE
     }
 
@@ -102,7 +102,7 @@ class AlphaHomeActivity : Activity() {
 
     private fun addSection(body: LinearLayout, name: String, modules: List<Module>) {
         val label = alphaText(name, 20, weight = true).apply { alphaHeading() }
-        body.alphaAdd(label, 21)
+        body.alphaAdd(label, 24)
         val twoColumns = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.2f
         for (items in modules.chunked(if (twoColumns) 2 else 1)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -110,26 +110,23 @@ class AlphaHomeActivity : Activity() {
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     minimumHeight = alphaDp(116)
-                    setPadding(alphaDp(13), alphaDp(12), alphaDp(13), alphaDp(12))
-                    background = alphaRipple(AlphaPalette.card, 15, AlphaPalette.rule)
+                    setPadding(alphaDp(12), alphaDp(12), alphaDp(12), alphaDp(12))
+                    background = alphaRipple(AlphaPalette.card, AlphaShape.SURFACE, AlphaPalette.rule)
                     isFocusable = true
                     contentDescription = "${item.label}. ${item.description}"
                     accessibilityDelegate = alphaButtonAccessibility
                     setOnClickListener { item.open() }
                     addView(ImageView(this@AlphaHomeActivity).apply {
                         setImageResource(item.icon)
-                        setColorFilter(AlphaPalette.mint)
+                        if (item.icon != R.drawable.iris_original) setColorFilter(AlphaPalette.mint)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    }, LinearLayout.LayoutParams(alphaDp(21), alphaDp(21)))
-                    alphaAdd(alphaText(item.label, 16, weight = true), 7)
-                    alphaAdd(alphaText(item.description, 13, AlphaPalette.muted), 3)
+                    }, LinearLayout.LayoutParams(alphaDp(24), alphaDp(24)))
+                    alphaAdd(alphaText(item.label, 16, weight = true), 8)
+                    alphaAdd(alphaText(item.description, 13, AlphaPalette.muted), 4)
                 }
                 row.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply {
-                    if (row.childCount > 0) marginStart = alphaDp(9)
+                    if (row.childCount > 0) marginStart = alphaDp(8)
                 })
-            }
-            if (twoColumns && items.size == 1) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = alphaDp(9) })
             }
             body.alphaAdd(row, 8)
         }
@@ -140,6 +137,7 @@ class AlphaHomeActivity : Activity() {
             hint = "https://workspace.exemplo"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
             setText(workspace?.origin?.toString().orEmpty())
             setSelectAllOnFocus(true)
         }
@@ -165,19 +163,37 @@ class AlphaHomeActivity : Activity() {
                 }
             }
         }
+        field.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            true
+        }
         dialog.show()
     }
 
     private fun open(destination: AlphaDestination) {
+        if (destination == AlphaDestination.MEGA) {
+            startActivity(Intent(this, NativeMegaActivity::class.java))
+            return
+        }
         val configured = workspace
         if (configured == null) {
             configure(destination)
+            return
+        }
+        if (destination in setOf(AlphaDestination.DRIVE, AlphaDestination.DRIVE_SETTINGS, AlphaDestination.UPLOAD)) {
+            startActivity(Intent(this, NativeDriveActivity::class.java))
+            return
+        }
+        if (destination in NativeModuleActivity.supported) {
+            startActivity(Intent(this, NativeModuleActivity::class.java).putExtra("module", destination.name))
             return
         }
         val browser = Intent(Intent.ACTION_VIEW, Uri.parse(configured.url(destination))).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             // This is the public Custom Tabs protocol used by AndroidX; browsers can fall back to ACTION_VIEW.
             putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+            putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", AlphaPalette.background)
         }
         try {
             startActivity(browser)

@@ -6,6 +6,17 @@ import org.junit.Test
 
 class ShaftPlanTest {
     @Test
+    fun keepsCameraNamesOutOfPixivLookupWithoutRejectingValidShaftNames() {
+        for (name in listOf("IMG_20240131.jpg", "PXL_20240131_132005123.jpg", "Screenshot_20240131-132005.png",
+            "DSC_20240131.JPG")) {
+            assertNull(name, artworkId(name))
+        }
+        assertEquals("20240131", artworkId("20240131.jpg"))
+        assertEquals("12345678", artworkId("IMG 12345678 p1.jpg"))
+        assertEquals("12345678", artworkId("Camera study 12345678.jpg"))
+    }
+
+    @Test
     fun acceptsShaftNamesAndPages() {
         for (name in listOf("作品 12345678 p0.jpg", "作品 12345678 p1.png", "_12345678.JPG", "12345678_p0.webp")) {
             assertEquals("12345678", artworkId(name))
