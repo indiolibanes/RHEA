@@ -27,7 +27,9 @@ export function publicationPlan(plan, originalPosts, candidates, reference) {
     for (const post of group.posts) work.files.set(post.id, post);
   }
   for (const { candidate, groups, files } of works.values()) {
-    const group = groups.find(item => originals.get(item.header?.id)?.kind === 'cover') ?? groups[0];
+    const coverFor = group => [group.header, group.nextHeader].find(header => originals.get(header?.id)?.kind === 'cover');
+    const group = groups.find(coverFor) ?? groups[0];
+    const cover = coverFor(group);
     const title = (candidate.titles?.[0] ?? group.title).replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim();
     if (!title) continue;
     const sizes = [...files.values()].map(file => file.sizeBytes);
@@ -40,8 +42,8 @@ export function publicationPlan(plan, originalPosts, candidates, reference) {
     const sheet = coverDetails(candidate, { caption: heading, fansub, extended: true });
     if (!sheet) continue;
     const text = captionWithCoverDetails(heading, sheet);
-    if (originals.get(group.header?.id)?.kind === 'cover') {
-      publications.push({ id: group.header.id, kind: 'sheet', text, bold: title.length });
+    if (cover) {
+      publications.push({ id: cover.id, kind: 'sheet', text, bold: title.length });
     } else {
       const id = group.header?.id ?? group.lead?.[0] ?? group.posts[0]?.id;
       if (id !== undefined) publications.push({ id, kind: 'insert', text, bold: title.length,

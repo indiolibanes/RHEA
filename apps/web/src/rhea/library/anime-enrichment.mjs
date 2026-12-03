@@ -110,12 +110,13 @@ function splitReleases(groups, reference) {
   }
 }
 
-export function groupTopicDocuments(posts, reference) {
+export function groupTopicDocuments(posts, reference, { unordered = false, linkedTitles } = {}) {
   const groups = new Map();
   const sections = [];
   const albumGroups = new Map();
   let unassigned = 0;
   const unassignedPosts = [];
+  const conflicts = [];
   let section;
   for (const post of [...posts].sort((a, b) => a.id - b.id)) {
     const caption = seriesCaption.exec(post.caption?.split(/\r?\n/, 1)[0] ?? '')?.[1]?.trim();
@@ -125,8 +126,9 @@ export function groupTopicDocuments(posts, reference) {
       const hasSheet = post.kind === 'cover' && /(?:^|\n)Ficha técnica\b/iu.test(post.caption ?? '');
       const firstLine = post.caption?.split(/\r?\n/u, 1)[0];
       const hint = explicit || (post.kind === 'cover' ? coverHeading(hasSheet ? firstLine : post.caption) : undefined);
-      if (hint) sections.push({ id: post.id, title: hint, trusted: Boolean(explicit || hasSheet || post.declaredSize) });
-      section = explicit ? sections.at(-1) : undefined;
+      if (hint) sections.push({ id: post.id, title: hint, trusted: Boolean(explicit || hasSheet || post.declaredSize),
+        ...(unordered && { kind: post.kind, ...(caption && { season: parseEpisodeLabel(firstLine.split('|').at(-1)).season }) }) });
+      section = !unordered && explicit ? sections.at(-1) : undefined;
     }
     if (post.kind !== 'document') continue;
     const filename = post.filename ?? '';
@@ -165,7 +167,19 @@ export function groupTopicDocuments(posts, reference) {
     const explicit = exact && matchedTitle(exact, detected, label);
     const disc = !exact?.film && kokoroDiscEpisode.exec(label);
     const discEpisode = disc ? Number(disc[2]) : undefined;
-    const knownTitle = (explicit || (disc && !disc[1] && kokoroConnect) || captionTitle || detected || section?.title || '').trim();
+    const linked = linkedTitles?.get(post.id);
+    const ownTitles = [exact?.series, exact?.title, explicit, disc && kokoroConnect, detected].filter(Boolean);
+    if (unordered && (linked?.conflict || (captionTitle && ownTitles.length && !ownTitles.some(own =>
+      titleSortKey(own) === titleSortKey(captionTitle))))) {
+      const item = { id: post.id, filename, reason: 'conflicting_titles' };
+      unassigned++;
+      unassignedPosts.push(item);
+      conflicts.push(item);
+      continue;
+    }
+    if (linked && metadata.season === undefined) metadata.season = linked.season;
+    const knownTitle = (explicit || (disc && !disc[1] && kokoroConnect) || captionTitle || detected ||
+      section?.title || linked?.title || '').trim();
     // This disc release can continue the TV numbering (14–17) or number Michi Random separately (01–04).
     const episode = discEpisode ?? metadata.episode;
     if (metadata.episode === undefined && episode > 0) metadata.episode = episode;
@@ -177,12 +191,13 @@ export function groupTopicDocuments(posts, reference) {
       if (episode !== undefined) metadata.episode = numberedSpecial ? episode - 13 : episode;
     }
     const title = michi ? michiRandom : knownTitle;
-    if (metadata.episode === undefined && section && titleKey(title) === titleKey(section.title)) {
+    const numberedContext = section || (unordered && title ? { title } : undefined);
+    if (metadata.episode === undefined && numberedContext && titleKey(title) === titleKey(numberedContext.title)) {
       const number = episodeOnly.exec(parsedName.normalize('NFKC'))?.[1];
       if (number !== undefined) metadata.episode = Number(number);
     }
-    const edition = michi ? 'OVA' : exact?.edition;
-    const series = michi ? kokoroConnect : exact?.series;
+    const edition = michi ? 'OVA' : exact?.edition ?? linked?.edition;
+    const series = michi ? kokoroConnect : exact?.series ?? linked?.referenceSeries;
     // Every file of one Markdown edition (an "OVA 2" section, a "Movie") is one work, whatever its filename says.
     // Files the Markdown places under one work stay one work whatever their filenames say.
     const groupKey = title && JSON.stringify([titleKey(series ?? title, { foldDiacritics: false }),
@@ -202,7 +217,9 @@ export function groupTopicDocuments(posts, reference) {
     group.posts.push({ id: post.id, filename, ...(canonical && canonical !== filename && { referenceName: canonical }),
       ...(referenceReason && { referenceReason }),
       albumId: post.albumId, sizeBytes: post.sizeBytes,
-      protected: post.protected === true, ...metadata });
+      protected: post.protected === true,
+      ...(unordered && linked && { evidence: linked.evidence }),
+      ...metadata });
   }
   splitReleases(groups, reference);
   for (const group of groups.values()) {
@@ -220,7 +237,7 @@ export function groupTopicDocuments(posts, reference) {
     }
   }
   return { groups: [...groups.values()].sort((a, b) => compareTitleOrder(a.title, b.title) ||
-    (a.season ?? 1) - (b.season ?? 1)), sections, unassigned, unassignedPosts };
+    (a.season ?? 1) - (b.season ?? 1)), sections, unassigned, unassignedPosts, ...(unordered && { conflicts }) };
 }
 
 export function alphabeticDestination(letter, topics, sourceTopicId, role = 'letter') {

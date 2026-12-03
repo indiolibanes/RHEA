@@ -1,3 +1,4 @@
+import { recognizeUnorderedTopic } from './unordered-recognition.mjs';
 import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
 import { aniListIdFromLink, animeFormats, animeProviders, lookupAnime, lookupMessage, providerFallback,
   retryableLookup } from './anime-lookup.mjs';
@@ -285,13 +286,20 @@ function selectGroup() {
   if (item) status.textContent = 'Confira o título da obra. A busca envia apenas esse campo à fonte que você escolher.';
 }
 
+function recognizeSource(input) {
+  return get('unordered').checked ? recognizeUnorderedTopic(input.posts, input.reference) :
+    groupTopicDocuments(input.posts, input.reference);
+}
+
 function load(input, reuseIndex) {
   letterDiscovery?.abort();
   letterDiscovery = undefined;
   clearWait('letter-status', 'letters');
   discoveryRead = discoveredIndex = undefined;
   source = input;
-  const result = input ? groupTopicDocuments(input.posts, input.reference) : { groups: [], unassigned: 0 };
+  if (!input) get('unordered').checked = false;
+  get('unordered-control').hidden = get('unordered-help').hidden = !input;
+  const result = input ? recognizeSource(input) : { groups: [], unassigned: 0 };
   groups = result.groups;
   get('letter-plans').hidden = true;
   get('letter-options').replaceChildren();
@@ -310,7 +318,7 @@ function describeSource(input, result) {
     groups.length ? groups.length + (groups.length === 1 ? ' obra ou temporada detectada' : ' obras ou temporadas detectadas')
       : 'Nenhuma obra identificada. Confira os nomes dos arquivos ou carregue sua lista Markdown.',
     result.unassigned ? result.unassigned + (result.unassigned === 1 ? ' arquivo sem obra' : ' arquivos sem obra') : '',
-    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)')).join('; ') : '',
+    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)') + (post.reason === 'conflicting_titles' ? ' (títulos em conflito)' : '')).join('; ') : '',
     input.complete ? '' : 'Inventário parcial',
   ].filter(Boolean).join(' · ') : 'Escolha um tópico em Arquivos por tópico e toque em Organizar arquivos deste tópico.';
 }
@@ -560,7 +568,8 @@ function prepareReconstruction(plan) {
   const { current, target, letter } = rebuildSelection;
   const publications = publicationPlan(plan, [...source.posts, ...(rebuildInventory?.posts ?? [])],
     letterMetadata.result?.imported ?? new Map(), source.reference);
-  const coverIds = plan.groups.filter(group => group.header && group.posts.length).map(group => group.header.id);
+  const coverIds = plan.groups.filter(group => group.header && group.posts.length)
+    .flatMap(group => [group.header, group.nextHeader].filter(Boolean).map(header => header.id));
   const sheets = publications.filter(item => item.kind !== 'name').length;
   const pictures = publications.filter(item => item.url).length;
   const names = publications.length - sheets;
@@ -887,7 +896,7 @@ function renderRebuildPlan({ posts, complete }) {
   const exceedsLimit = posts.length > rebuildLimit;
   const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
   const plan = partial || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
-    intakePosts: source.posts, reference: source.reference, complete: true });
+    intakePosts: source.posts, reference: source.reference, complete: true, unorderedIntake: get('unordered').checked });
   const backupState = selection.backup?.state ?? 'checking';
   const blocker = !selection.current ? 'A reconstrução precisa do tópico atual da letra.' :
     !selection.target ? 'Aguardando a preparação do tópico [NEW].' :
@@ -914,7 +923,16 @@ function renderRebuildPlan({ posts, complete }) {
   if (plan?.heldAlbums.length) {
     summary.textContent += ' · álbuns mantidos em Requests: ' + plan.heldAlbums.map(({ ids, blockedBy, reason }) =>
       ids.map(id => '#' + id).join(', ') + (reason === 'other_letter' ?
-        ' (' + '#' + blockedBy + ' pertence a outra letra)' : ' (' + '#' + blockedBy + ' não pode ser copiado no álbum)')).join(' · ');
+        ' (' + '#' + blockedBy + ' pertence a outra letra)' : reason === 'mixed_identity' ?
+        ' (há membros sem vínculo ou de obras/edições diferentes)' : ' (' + '#' + blockedBy + ' não pode ser copiado no álbum)')).join(' · ');
+  }
+  if (plan?.heldHeaders.length) {
+    summary.textContent += ' · capas e legendas a conferir: ' +
+      plan.heldHeaders.map(({ id, title }) => '#' + id + ' ' + title).join('; ');
+  }
+  if (plan?.heldReplies.length) {
+    summary.textContent += ' · respostas mantidas na origem: ' +
+      plan.heldReplies.map(({ id, parentId }) => '#' + id + ' responde a #' + parentId).join('; ');
   }
   if (plan?.unassignedPosts.length) {
     summary.textContent += ' · Arquivos sem título reconhecível; confira a formatação: ' +
@@ -1043,7 +1061,8 @@ get('check-destinations').addEventListener('click', async () => {
       found + ' de 2 destinos encontrados. Veja o que falta abaixo.';
     if (found === 2) {
       const choice = group();
-      const blocker = !source.complete ? 'Toque em "Ler páginas anteriores do tópico" até o fim antes de publicar.' :
+      const blocker = get('unordered').checked ? 'Para origens misturadas, use a reconstrução em um tópico [NEW] para conferir os vínculos.' :
+        !source.complete ? 'Toque em "Ler páginas anteriores do tópico" até o fim antes de publicar.' :
         preview.sorted.length > mirrorLimit ? 'O piloto permite até ' + mirrorLimit + ' arquivos por obra.' :
         choice.posts.some(post => post.protected) ? 'O Telegram protege um ou mais arquivos contra cópia.' :
         choice.duplicate || choice.missingEpisode || choice.albumReview || preview.countMismatch || preview.editionReview ?
@@ -1274,7 +1293,7 @@ const reset = () => {
 // keeps its verified pages while Requests is still being read.
 function refreshSource(snapshot) {
   if (rebuildSelection) {
-    const result = groupTopicDocuments(snapshot.posts, snapshot.reference);
+    const result = recognizeSource(snapshot);
     const key = select.value;
     refreshRebuildSource(snapshot, result);
     select.replaceChildren(...groups.map(item => Object.assign(node('option', item.title +
@@ -1297,6 +1316,12 @@ function refreshSource(snapshot) {
       (snapshot.complete ? '. O tópico está completo.' : '. Ainda há páginas anteriores.') + ' Busque ou confirme a obra novamente.';
   }
 }
+
+get('unordered').addEventListener('change', () => {
+  if (!source) return;
+  clearRebuild();
+  load(source, discoveredIndex);
+});
 
 get('load-more').addEventListener('click', () => {
   const more = root.querySelector('#forum-more-posts');
