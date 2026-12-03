@@ -1,4 +1,5 @@
 import { readBytes } from './limits.mjs';
+import { crawlPolicy, crawlerAgent } from './crawl-policy.mjs';
 
 export class IrisError extends Error {
   constructor(status, message) {
@@ -90,17 +91,18 @@ export function publicNetwork(host, fetcher = fetch, protectedDomains = '') {
     await lookups.get(target.hostname);
   }
 
-  async function read(start, accept, signal, allowRedirect = () => true) {
+  async function rawRead(start, accept, signal, allowRedirect = () => true, guard = null) {
     const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7500)]) : AbortSignal.timeout(7500);
     let target = url(start.href);
     for (let hop = 0; hop < 4; hop++) {
       if (!target) throw originError();
       await resolve(target, deadline);
+      if (guard) await guard(target, deadline);
       let response;
       try {
         response = await fetcher(target.href, {
           redirect: 'manual', credentials: 'omit', signal: deadline,
-          headers: { Accept: accept }, cf: { cacheTtl: 0 },
+          headers: { Accept: accept, 'User-Agent': crawlerAgent }, cf: { cacheTtl: 0 },
         });
       } catch {
         signal?.throwIfAborted();
@@ -115,5 +117,7 @@ export function publicNetwork(host, fetcher = fetch, protectedDomains = '') {
     throw new IrisError(502, 'A fonte redirecionou a consulta vezes demais.');
   }
 
+  const assertAllowed = crawlPolicy(rawRead, (status, message) => new IrisError(status, message));
+  const read = (start, accept, signal, allowRedirect) => rawRead(start, accept, signal, allowRedirect, assertAllowed);
   return { url, read };
 }
