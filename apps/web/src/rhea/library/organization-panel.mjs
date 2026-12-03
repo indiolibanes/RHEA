@@ -365,7 +365,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       group_not_forum: 'o grupo cadastrado precisa ter tópicos habilitados.',
       destination_not_empty: 'o tópico precisa estar vazio para o piloto.',
       group_protected: 'o Telegram impede a cópia de conteúdo protegido.',
-      group_not_owned: 'a conta conectada precisa ser proprietária do grupo.',
+      group_not_owned: rebuild ? 'a conta conectada precisa ter permissão para gerenciar tópicos nos grupos.' :
+        'a conta conectada precisa ser proprietária do grupo.',
       backup_unconfigured: 'o grupo de backup não está configurado no Railway. É preciso configurar o grupo para publicar.',
       history_limit: rebuild ? (result.issue?.detail === 'scan_budget' ?
         'há um arquivo da letra além das últimas ' + rebuildIntakeScan.toLocaleString('pt-BR') + ' mensagens de Requests.' :
@@ -396,7 +397,13 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
       status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
         queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
-      if (isAutomaticRebuild()) notify(result.state === 'mirror_done' ? 'done' : 'writing');
+      if (isAutomaticRebuild()) {
+        const complete = result.state === 'mirror_done' && hasBackup() && details.total > 0 &&
+          local === details.total && backup === details.total;
+        notify(result.state === 'mirror_done' ? 'done' : 'writing', complete ? {
+          cleanup: { letter: selection.letter, fromRequests: selection.ids.length > 0 },
+        } : {});
+      }
       return;
     }
     // A letter is written only into empty topics: name each one that still holds posts.

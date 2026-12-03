@@ -31,9 +31,9 @@
         <input id="enrich-unordered" type="checkbox" aria-describedby="enrich-unordered-help"> Origem com publicações misturadas
       </label>
       <p id="enrich-unordered-help" class="library-note" hidden>Leia o tópico completo. A RHEA usa os títulos e vínculos entre posts e lista os casos sem associação segura.</p>
-      <details class="library-card">
+      <details id="enrich-cleanup-options" class="library-card">
         <summary>Limpar origem após uma reconstrução</summary>
-        <p>Disponível para publicações copiadas e verificadas no [NEW] e no backup.</p>
+        <p>Confira as publicações copiadas no [NEW] e no backup antes de autorizar a exclusão da origem.</p>
         <form id="enrich-cleanup-form" class="library-form">
           <label>Letra <select id="enrich-cleanup-letter" required><option value="">Escolher</option></select></label>
           <label>Origem
@@ -188,6 +188,9 @@
       <li><span>Backup</span><progress class="visually-hidden" id="enrich-progress-backup" max="1" value="0"></progress><strong id="enrich-progress-backup-text"></strong></li>
     </ul>
     <p id="enrich-publish-status" role="status" tabindex="-1"></p>
+    <div class="library-actions">
+      <button class="editorial-action" id="enrich-cleanup-after-copy" type="button" hidden>Revisar exclusão na origem</button>
+    </div>
     <p id="enrich-publish-wait" class="library-wait" role="timer" hidden></p>
   </div>
 </div>

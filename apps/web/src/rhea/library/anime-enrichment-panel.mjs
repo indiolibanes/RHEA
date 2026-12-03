@@ -574,7 +574,7 @@ function prepareReconstruction(plan) {
   if (sheets) get('rebuild-summary').textContent += ' · ' + sheets + ' fichas · ' + pictures + ' capas novas do MAL';
   if (names) get('rebuild-summary').textContent += ' · ' + names + (names === 1 ?
     ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown');
-  publication.prepare({ currentTopicId: current.id, replacementTopicId: target.id, sourceTopicId: source.topicId,
+  publication.prepare({ currentTopicId: current?.id ?? null, replacementTopicId: target.id, sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
     ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
     ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }), ...(publications.length && { publications }) }, plan.order);
@@ -741,16 +741,16 @@ async function loadBackup(context) {
   get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
   const result = await inLane(async () => {
     if (request.signal.aborted) return { state: 'unavailable' };
-    if (!context.target && context.current && ['missing', 'closed'].includes(context.replacementState)) {
+    if (!context.target && ['missing', 'closed'].includes(context.replacementState)) {
       get('backup-status').textContent = 'Preparando Letter ' + context.letter + ' [NEW] no grupo de origem…';
       const local = await ensureDestination(context.letter, 'replacement', request.signal);
       if (local.state !== 'found' || local.channelId !== context.channelId) return local.state === 'found' ?
         { state: 'unavailable' } : local;
       if (request.signal.aborted || rebuildSelection !== context) return { state: 'unavailable' };
       context.target = local.topic;
-      get('rebuild-targets').textContent = context.current.title + ' + ' + source.title + ' → ' + local.topic.title;
+      get('rebuild-targets').textContent = [context.current?.title, source.title].filter(Boolean).join(' + ') + ' → ' + local.topic.title;
     }
-    if (!context.target || !context.current) return { state: context.current && ['closed', 'ambiguous'].includes(context.replacementState) ?
+    if (!context.target) return { state: ['closed', 'ambiguous'].includes(context.replacementState) ?
       context.replacementState : 'missing_local' };
     const backup = await checkForum(context.letter, 'backup', request.signal);
     return ['missing', 'closed'].includes(backup.state) && !request.signal.aborted ?
@@ -800,6 +800,19 @@ cleanupSource.addEventListener('change', () => {
 let cleanupApproval;
 cleanupLetter.append(...[...forumLetters].map(letter => Object.assign(node('option', letter), { value: letter })));
 
+get('cleanup-after-copy').addEventListener('click', () => {
+  const { cleanup } = writeState.detail;
+  if (!cleanup) return;
+  cleanupLetter.value = cleanup.letter;
+  cleanupSource.value = cleanup.fromRequests ? 'requests' : 'topic';
+  closeOriginal.checked = false;
+  cleanupSource.dispatchEvent(new Event('change'));
+  cleanupStatus.textContent = 'Escolha a origem e confira quais publicações foram verificadas nos dois destinos.';
+  get('cleanup-options').open = true;
+  root.querySelector('#library-flow [data-flow-go="3"]')?.click();
+  cleanupLetter.focus();
+});
+
 get('cleanup-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (cleanupPreview.disabled || cleanupDialog.open) return;
@@ -818,7 +831,8 @@ get('cleanup-form').addEventListener('submit', async event => {
       return;
     }
     cleanupApproval = result.approval;
-    get('cleanup-summary').textContent = 'Letra ' + result.letter + ' · exclusão definitiva das publicações listadas.' +
+    get('cleanup-summary').textContent = 'Letra ' + result.letter +
+      ' · exclusão definitiva das publicações listadas. O [NEW] e o backup mantêm as cópias verificadas.' +
       (result.closeOriginal ? ' O tópico original será fechado se ficar vazio.' : '');
     get('cleanup-topics').replaceChildren(...result.topics.map(topic => {
       const item = node('li', topic.title + ' · ' + topic.ids.length + ' publicações');
@@ -896,8 +910,7 @@ function renderRebuildPlan({ posts, complete }) {
   const plan = partial || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     intakePosts: source.posts, reference: source.reference, complete: true, unorderedIntake: get('unordered').checked });
   const backupState = selection.backup?.state ?? 'checking';
-  const blocker = !selection.current ? 'A reconstrução precisa do tópico atual da letra.' :
-    !selection.target ? 'Aguardando a preparação do tópico [NEW].' :
+  const blocker = !selection.target ? 'Aguardando a preparação do tópico [NEW].' :
     exceedsLimit ? limitMessage :
     partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
@@ -948,8 +961,8 @@ function destinationMessage(state, letter) {
     closed: 'O tópico Letter ' + letter + ' está fechado. Reabra-o e confira novamente.',
     ambiguous: 'Há mais de um tópico ativo com essa letra.',
     source: 'O tópico encontrado é a origem. Use outro tópico.',
-    missing_local: 'A preparação precisa do tópico atual da letra e de um destino [NEW] aberto.',
-    permission: 'A conta conectada precisa ser proprietária do grupo para preparar o tópico.',
+    missing_local: 'A preparação precisa de um destino [NEW] aberto.',
+    permission: 'A conta conectada precisa ter permissão para gerenciar tópicos neste grupo.',
     occupied: 'O destino fechado ainda contém publicações. Confira o conteúdo antes de reabrir o tópico.',
     unverified: 'O leitor não conseguiu confirmar o tópico no Telegram. Confira novamente antes de publicar.',
     unconfigured: 'O grupo de backup ainda precisa ser autorizado no Railway.',
@@ -1546,6 +1559,7 @@ function renderWriteActions() {
   const hint = get('write-hint');
   const alert = get('write-alert');
   const gate = sheetGate();
+  get('cleanup-after-copy').hidden = state !== 'done' || !detail.cleanup;
   actions.hidden = !rebuildSelection || state === 'idle';
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
   redo.disabled = ['checking', 'writing', 'activity'].includes(state);

@@ -101,9 +101,9 @@ export function telegramClient(config, makeClient = (session, options) =>
       entry.owner = { value, at: Date.now() };
       return value;
     };
-    const privateChat = async ({ inviteHash, channelId }) => {
+    const privateChat = async ({ inviteHash, channelId }, { refresh = false } = {}) => {
       const cached = entry.chats.get(inviteHash);
-      if (cached && fresh(cached.at) && cached.channel.id?.toString() === channelId) return cached.channel;
+      if (!refresh && cached && fresh(cached.at) && cached.channel.id?.toString() === channelId) return cached.channel;
       const invite = await invoke(new Api.messages.CheckChatInvite({ hash: inviteHash }));
       const channel = invite.chat;
       if (invite.className !== 'ChatInviteAlready' || channel?.className !== 'Channel' ||
@@ -180,8 +180,8 @@ export function telegramClient(config, makeClient = (session, options) =>
             const blocked = reason => ({ state: 'rebuild_topic_blocked', reason });
             if (!forum) return blocked('unconfigured');
             if (!await isOwner()) return blocked('permission');
-            const chat = await privateChat(forum);
-            if (!chat?.creator || !chat.megagroup || !chat.forum || chat.broadcast || chat.noforwards) return blocked('permission');
+            const chat = await privateChat(forum, { refresh: true });
+            if (!(chat?.creator || chat?.adminRights?.manageTopics) || !chat.megagroup || !chat.forum || chat.broadcast || chat.noforwards) return blocked('permission');
             const topics = new Map();
             let cursor = null;
             for (let page = 0; page < 12; page++) {

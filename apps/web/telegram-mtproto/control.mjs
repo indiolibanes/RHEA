@@ -343,6 +343,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           return { state: 'rebuild_cleanup_blocked' };
         }
         cleanupApproval = undefined;
+        const latest = await completedLetter(config, approved.selection.letter);
+        if (latest?.evidence !== approved.evidence) return { state: 'rebuild_cleanup_blocked' };
       }
       const { selection, evidence, source, closeOriginal } = approved;
       const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, selection, selection) }, now);

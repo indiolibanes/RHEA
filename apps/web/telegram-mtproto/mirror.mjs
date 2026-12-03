@@ -158,7 +158,7 @@ export async function completedLetter(config, letter) {
     !log.blocked && log.validated === log.units.length * 2;
   const current = await rebuildRecord(config);
   if (complete(current)) return current;
-  if (current === false || (current && !current.selection)) return null;
+  if (current === false || (current && !current.selection) || current?.selection?.letter === letter) return null;
   const directory = dirname(config.file);
   let latest;
   for (const name of await readdir(directory)) {
@@ -435,8 +435,8 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
     return { state, mirror: { total: log.total, ...verifiedCopies(log, Boolean(local)) } };
   }
 
-  async function inspect(client) {
-    const transport = ordered ? await client.organize(config.mirror) : await client.mirror();
+  async function inspect(client, cleanup = false) {
+    const transport = ordered ? await client.organize(cleanup ? { ...config.mirror, cleanup } : config.mirror) : await client.mirror();
     if (!transport) throw new MirrorPreflightError('account', 'account_unverified');
     const posts = await transport.readSource();
     if (!posts) throw new MirrorPreflightError('source', 'history_unverified');
@@ -741,12 +741,12 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
         if (!rebuild?.selection || !local || result.state !== 'mirror_done' ||
             !previous?.batch || previous.validated !== previous.units.length * 2 ||
             previous.evidence !== input.evidence) return { state: 'rebuild_cleanup_blocked' };
-        const plan = await inspect(client);
-        if (!matchesApproval(previous, plan) ||
-            (await verifyResume(previous, client, plan)).state !== 'mirror_progress') return { state: 'rebuild_cleanup_blocked' };
+        const plan = await inspect(client, true);
         const topics = plan.transport.cleanupTargets(input.source);
         const total = topics.reduce((sum, topic) => sum + topic.ids.length, 0);
-        if (!total) return { state: 'rebuild_cleanup_blocked' };
+        if (!total || topics.some(topic => !topic.canDelete) || (input.closeOriginal && !plan.transport.closeOriginal) ||
+            !matchesApproval(previous, plan) ||
+            (await verifyResume(previous, client, plan)).state !== 'mirror_progress') return { state: 'rebuild_cleanup_blocked' };
         if (operation === 'cleanup-preview') {
           return { state: 'rebuild_cleanup_preview', topics: topics.map(({ id, title, ids }) => ({ id, title, ids })) };
         }

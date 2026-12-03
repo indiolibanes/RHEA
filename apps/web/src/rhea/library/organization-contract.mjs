@@ -70,7 +70,8 @@ export function organizationInput(operation, value) {
     if (Object.keys(value).length !== (approving ? 8 : 6) + Number(insertions !== undefined) + Number(order !== undefined) +
         Number(backupTopicId !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) +
         Number(excludeIds !== undefined) + Number(publications !== undefined) ||
-        ![currentTopicId, sourceTopicId, replacementTopicId].every(forumId) ||
+        ![sourceTopicId, replacementTopicId].every(forumId) ||
+        !(forumId(currentTopicId) || (currentTopicId === null && order !== undefined && ids?.length && excludeIds === undefined)) ||
         currentTopicId === 1 || replacementTopicId === 1 || (backupTopicId !== undefined && (!forumId(backupTopicId) || backupTopicId === 1)) ||
         new Set([currentTopicId, sourceTopicId, replacementTopicId]).size !== 3 ||
         (beforeId !== null && !forumId(beforeId)) || !forumLetter(letter) ||

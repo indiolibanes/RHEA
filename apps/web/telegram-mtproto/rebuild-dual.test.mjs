@@ -45,7 +45,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         if (fault.accessRevoked && query.hash === 'test-backup') throw Object.assign(Error('private'), { errorMessage: 'CHANNEL_PRIVATE' });
         const titular = query.hash === 'test-titular';
         return { className: 'ChatInviteAlready', chat: { className: 'Channel', id: titular ? 11111n : 22222n, accessHash: 4n,
-          title: titular ? 'Fixture titular' : 'Fixture backup', forum: true, megagroup: true, creator: true } };
+          title: titular ? 'Fixture titular' : 'Fixture backup', forum: true, megagroup: true, creator: !fault.adminRights, adminRights: fault.adminRights } };
       }
       if (query instanceof Api.messages.GetForumTopics) {
         const backup = query.peer.channelId.toString() === '22222';
@@ -1237,4 +1237,42 @@ test('a 2,939-message Requests scan can publish a numeric work to both destinati
   assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
   assert.deepEqual(w.sends, { 9: order, 18: order });
   assert.equal(source.length, 2939);
+});
+
+test('a topic administrator can start a letter directly from Requests and clean up only with delete rights', async t => {
+  const w = await world(t, { current: 0, selected: 2, requests: 4 });
+  delete w.names[8];
+  delete w.names[9];
+  w.fault.adminRights = { manageTopics: true, deleteMessages: false };
+
+  const local = await w.call('destinations', { letter: 'K', target: 'replacement' });
+  assert.deepEqual(local.topic, { id: 9, title: 'Letter K [NEW]' });
+  assert.deepEqual(await w.call('destinations', { letter: 'K', target: 'replacement' }), local);
+  const plan = { ...w.plan, currentTopicId: null, order: w.plan.ids };
+  await w.enableQueue();
+  assert.equal((await w.call('cleanuppreview', { letter: 'K', source: 'requests' })).state, 'rebuild_cleanup_blocked');
+  const review = await w.call('preview', plan);
+  assert.equal(review.state, 'mirror_preview', JSON.stringify(review.issue));
+  assert.equal((await w.call('approve', { ...plan, approval: review.mirror.approval, confirm: true })).queued, true);
+  for (let i = 0; i < 100 && (await w.queue()).activity.phase !== 'done'; i++) await delay(50);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.equal((await w.call('cleanuppreview', { letter: 'K', source: 'requests' })).state, 'rebuild_cleanup_blocked');
+
+  w.fault.adminRights = { manageTopics: true, deleteMessages: true };
+  assert.equal((await w.call('cleanuppreview', { letter: 'K', source: 'topic' })).state, 'rebuild_cleanup_blocked');
+  const cleanup = await w.call('cleanuppreview', { letter: 'K', source: 'requests' });
+  assert.equal(cleanup.state, 'rebuild_cleanup_preview');
+  assert.deepEqual(cleanup.topics.map(({ id, ids }) => [id, ids]), [[1, plan.ids]]);
+  w.fault.adminRights = { manageTopics: true, deleteMessages: false };
+  assert.equal((await w.call('cleanup', { approval: cleanup.approval, confirm: true })).state, 'rebuild_cleanup_blocked');
+  assert.equal(w.store[1].length, 4);
+
+  w.fault.adminRights = { manageTopics: true, deleteMessages: true };
+  const fresh = await w.call('cleanuppreview', { letter: 'K', source: 'requests' });
+  assert.deepEqual(await w.call('cleanup', { approval: fresh.approval, confirm: true }),
+    { state: 'rebuild_cleanup_done', deleted: 2, total: 2 });
+  assert.equal(w.store[1].length, 2);
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+  assert.equal(w.store[9].length, 2);
+  assert.equal(w.store[18].length, 2);
 });
