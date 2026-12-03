@@ -83,7 +83,8 @@ test('detects every intake initial and counts a series once across seasons', () 
     { title: 'Kumo', posts: [{ id: 5 }] },
   ];
   assert.deepEqual(intakeLetterBatches(groups), [
-    { letter: 'E', series: 1, files: 3 }, { letter: 'K', series: 1, files: 1 }, { letter: 'Z', series: 1, files: 1 },
+    { letter: '#', series: 1, files: 1 }, { letter: 'E', series: 1, files: 3 },
+    { letter: 'K', series: 1, files: 1 }, { letter: 'Z', series: 1, files: 1 },
   ]);
 });
 

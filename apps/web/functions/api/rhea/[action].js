@@ -1,7 +1,8 @@
 import { intentLifetime } from '../../../src/rhea/mcp/admission.mjs';
 import { storage } from '../../../src/rhea/mcp/storage.mjs';
 import { driveLinks, fullDriveScope } from '../../../src/rhea/mcp/drive-link.mjs';
-import { mobileDrive, mobileDriveConfiguration } from '../../../src/rhea/mobile-drive.mjs';
+import { mobileDrive } from '../../../src/rhea/mobile-drive.mjs';
+import { mobileDriveConfiguration } from '../../../src/rhea/mcp/full-drive-config.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
@@ -141,7 +142,7 @@ async function connect(env, sub, callbackUrl, full = null, web = false) {
 async function callback(env, request, url, sub, full = null) {
   const callbackUrl = url.origin + (full ? '/api/rhea/mobile-drive-callback' : '/api/rhea/callback');
   const proofCookie = full ? fullStateCookie : stateCookie;
-  const failOAuth = (reason, clear = true) => oauthFailure(reason, clear, Boolean(full));
+
   // Only bounded presence flags, never OAuth codes/state values, credentials or cookies.
   console.info('[rhea-oauth] callback_received', {
     oauthProofCookiePresent: Boolean(readCookie(request, proofCookie)),
@@ -149,6 +150,9 @@ async function callback(env, request, url, sub, full = null) {
     providerErrorPresent: url.searchParams.has('error'),
   });
   const proof = await open(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', readCookie(request, proofCookie), sub);
+  const failOAuth = (reason, clear = true) => full && proof?.web
+    ? redirect('/rhea/arquivos?cloud-drive=' + reason + '#explorador', clear ? [cookie(fullStateCookie, '', 0)] : [])
+    : oauthFailure(reason, clear, Boolean(full));
   if (!proof || Boolean(proof.full) !== Boolean(full) || proof.state !== url.searchParams.get('state')) return failOAuth('oauth_state', false);
   if (url.searchParams.get('error') === 'access_denied') return failOAuth('oauth_consent');
   const code = url.searchParams.get('code');
@@ -205,7 +209,7 @@ async function callback(env, request, url, sub, full = null) {
     }
     const linked = await (full?.links ?? persistentDrive(env))?.connect(sub, values, payload.refresh_token);
     if (!linked) return failOAuth('oauth_link_changed');
-    if (full && proof.web) return redirect('/rhea/arquivos#explorador', [cookie(fullStateCookie, '', 0)]);
+    if (full && proof.web) return redirect('/rhea/arquivos?cloud-drive=connected#explorador', [cookie(fullStateCookie, '', 0)]);
     if (full) return mobileOAuthResult(true);
     return redirect('/rhea?drive=connected#armazenamento', [cookie(stateCookie, '', 0), cookie(sessionCookie, '', 0)]);
   }
@@ -367,7 +371,7 @@ async function download(url, service) {
 }
 
 const methods = { 'mobile-drive': 'GET', 'mobile-drive-connect': 'GET', 'mobile-drive-callback': 'GET',
-  'mobile-drive-rename': 'POST', 'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
+  'mobile-drive-rename': 'POST', 'mobile-drive-move': 'POST', 'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
   'mobile-drive-reserve': 'POST', 'mobile-drive-start': 'POST', 'mobile-drive-chunk': 'PUT', status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
   'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
@@ -391,7 +395,8 @@ export async function onRequest({ request, env, data, params }) {
         return json({ connected: false });
       }
       const { session } = await full.links.session(sub);
-      if (!session) return json({ configured: true, connected: false });
+      if (!session) return action === 'mobile-drive' ? json({ configured: true, connected: false })
+        : json({ error: 'Reconecte sua conta Google.' }, 401);
       const service = mobileDrive(session.token);
       const subject = 'full-drive:' + sub + ':' + session.linkId;
       if (action === 'mobile-drive-download') {
@@ -404,10 +409,10 @@ export async function onRequest({ request, env, data, params }) {
         if (action === 'mobile-drive-start') return await startUpload(env, request, subject, session, service);
         return await writeChunk(env, request, subject, session, service);
       }
-      if (action === 'mobile-drive-rename') {
+      if (action === 'mobile-drive-rename' || action === 'mobile-drive-move') {
         const input = await bodyJson(request);
         if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou.');
-        return json(await service.rename(input));
+        return json(await (action === 'mobile-drive-rename' ? service.rename(input) : service.move(input)));
       }
       if (action === 'mobile-drive-organize') {
         const input = await bodyJson(request);

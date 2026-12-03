@@ -1,4 +1,4 @@
-import { forumId, forumPageSize } from './forum-contract.mjs';
+import { forumId, forumLetter, forumPageSize } from './forum-contract.mjs';
 import { mirrorLimit, mirrorInput } from './mirror-contract.mjs';
 import { validMalCover } from './catalog-caption-contract.mjs';
 
@@ -70,10 +70,11 @@ export function organizationInput(operation, value) {
     if (Object.keys(value).length !== (approving ? 8 : 6) + Number(insertions !== undefined) + Number(order !== undefined) +
         Number(backupTopicId !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) +
         Number(excludeIds !== undefined) + Number(publications !== undefined) ||
-        ![currentTopicId, sourceTopicId, replacementTopicId].every(forumId) ||
+        ![sourceTopicId, replacementTopicId].every(forumId) ||
+        !(forumId(currentTopicId) || (currentTopicId === null && order !== undefined && ids?.length && excludeIds === undefined)) ||
         currentTopicId === 1 || replacementTopicId === 1 || (backupTopicId !== undefined && (!forumId(backupTopicId) || backupTopicId === 1)) ||
         new Set([currentTopicId, sourceTopicId, replacementTopicId]).size !== 3 ||
-        (beforeId !== null && !forumId(beforeId)) || typeof letter !== 'string' || !/^[A-Z]$/.test(letter) ||
+        (beforeId !== null && !forumId(beforeId)) || !forumLetter(letter) ||
         !Array.isArray(ids) || (order === undefined && !ids.length) || ids.length > (order === undefined ? rebuildIntakeLimit : rebuildLimit) ||
         !ids.every(forumId) || new Set(ids).size !== ids.length) return null;
     if (order !== undefined) {
@@ -108,7 +109,7 @@ export function organizationInput(operation, value) {
   const approving = operation === 'organizeapprove';
   if (Object.keys(value).length !== (approving ? 7 : 5) || !forumId(sourceTopicId) || !forumId(localTopicId) ||
       !forumId(backupTopicId) || localTopicId === 1 || backupTopicId === 1 || localTopicId === sourceTopicId ||
-      typeof letter !== 'string' || !/^[A-Z]$/.test(letter) || !Array.isArray(ids) ||
+      !forumLetter(letter) || !Array.isArray(ids) ||
       !ids.length || ids.length > mirrorLimit || !ids.every(forumId) || new Set(ids).size !== ids.length) return null;
   const confirmation = approving ? mirrorInput('mirrorapprove', { approval, confirm }) : {};
   if (!confirmation) return null;

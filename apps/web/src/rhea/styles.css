@@ -286,3 +286,8 @@ main > .intro { margin-block-start: clamp(.8rem, 2.5vw, 1.5rem); }
 
 /* The ChatGPT knot stays white on the amber navigation link. */
 :root[data-theme='light'] .rhea-brand-icon[src$='/gpt.svg']:not(.rhea-brand-stack *) { filter: invert(1); }
+
+#cloud-browser { margin-block: 1rem; }
+#cloud-trail, #cloud-search { margin-block: .75rem; }
+#cloud-items li { padding-block: .5rem; overflow-wrap: anywhere; }
+#cloud-items .rhea-controls { margin-block-start: .25rem; }

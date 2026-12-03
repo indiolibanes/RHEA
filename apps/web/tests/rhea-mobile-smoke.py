@@ -41,6 +41,15 @@ organization_steps = []
 reservations = {}
 files = []
 seen = set()
+cloud_connected = False
+cloud_items = {
+    'root': [{'id': 'cloud-pixiv', 'name': 'PIXIV', 'mimeType': 'application/vnd.google-apps.folder'}],
+    'cloud-pixiv': [
+        {'id': 'cloud-artist', 'name': 'Artist', 'mimeType': 'application/vnd.google-apps.folder'},
+        {'id': 'cloud-image', 'name': 'Synthetic image.jpg', 'mimeType': 'image/jpeg', 'version': '10'},
+    ],
+    'cloud-artist': [],
+}
 root = {'id': 'rhea-root', 'name': 'RHEA', 'mimeType': 'application/vnd.google-apps.folder', 'size': None}
 
 mega_key = 'AAECAwQFBgcICQoLDA0ODw'
@@ -214,6 +223,22 @@ def mock(route):
                     'account': 'Mock Drive test account' if connected else None,
                     'persistentDrive': True, 'persistentSession': connected,
                     'sessionState': 'connected' if connected else 'absent'}
+    elif action == 'mobile-drive':
+        query = parse_qs(urlsplit(request.url).query)
+        folder = query['folder'][0]
+        search = query.get('search', [''])[0]
+        response = {'configured': True, 'connected': cloud_connected}
+        if cloud_connected:
+            items = cloud_items[folder]
+            response.update(account='cloud-account', name='Cloud test account',
+                            folder=None if search else {'id': folder, 'name': 'Artist' if folder == 'cloud-artist' else folder},
+                            files=[item for item in items if search.lower() in item['name'].lower()], next='')
+    elif action == 'mobile-drive-move':
+        assert request.post_data_json == dict(account='cloud-account', folder='cloud-pixiv', fileId='cloud-image',
+                                              version='10', name='Synthetic image.jpg', destination='cloud-artist')
+        image = cloud_items['cloud-pixiv'].pop()
+        cloud_items['cloud-artist'].append(image)
+        response = image
     elif action == 'files':
         if listing_error:
             status = 404
@@ -309,7 +334,7 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name=NAME, exact=True)).to_be_visible()
     assert_header_motion(page, '.intro', '.intro-copy')
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
-    assert requests == ['status'], requests
+    assert 'connect' not in requests and set(requests) <= {'status', 'files'}, requests
     status_pending = True
     page.reload()
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
@@ -370,7 +395,8 @@ with sync_playwright() as playwright:
     expect(page.locator('#assistant-external')).to_have_attribute('href', 'https://geminicli.com/docs/tools/mcp-server/')
     expect(page.locator('#mcp-copy-url, #mcp-copy-setup, #mcp-copy-cli, #assistant-api')).to_have_count(0)
     assert 'rhea_organize_files' in page.evaluate('navigator.clipboard.readText()')
-    page.locator('.section-nav a[href="#enviar"]').click()
+    page.locator('.section-nav a[href="#explorador"]').click()
+    page.locator('#enviar summary').click()
     selection = [{'name': f'synthetic-{i}.txt', 'mimeType': 'text/plain', 'buffer': b'synthetic original bytes'} for i in range(10)]
     page.locator('#file-input').set_input_files(selection)
     expect(page.locator('#upload-summary')).to_contain_text('9 sincronizados · 0 pendentes · 1 falhas')
@@ -407,7 +433,8 @@ with sync_playwright() as playwright:
     page.locator('#explorer-apply').click()
     expect(page.locator('#explorer-status')).to_contain_text('alteração(ões) confirmada(s)')
     expect(page.locator('#explorer-files')).to_contain_text('Synthetic folder')
-    page.locator('.section-nav a[href="#enviar"]').click()
+    page.locator('.section-nav a[href="#explorador"]').click()
+    page.locator('#enviar summary').click()
     expect(page.get_by_role('button', name='Adicionar pasta', exact=True)).to_be_visible()
     with TemporaryDirectory() as directory:
         selected_folder = Path(directory) / 'Synthetic directory'
@@ -422,6 +449,25 @@ with sync_playwright() as playwright:
         assert uploaded_subfolder['parent'] == uploaded_folder['id']
         assert reservations['res-nested-upload.txt']['parent'] == uploaded_subfolder['id']
     page.locator('.section-nav a[href="#explorador"]').click()
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    for navigation in ['.section-nav', '.side-nav']:
+        expect(page.locator(navigation + ' a[href="#explorador"]')).to_have_count(1)
+        expect(page.locator(navigation + ' a[href="#enviar"], ' + navigation + ' a[href="#armazenamento"]')).to_have_count(0)
+    page.locator('#cloud-browser summary').click()
+    expect(page.locator('#cloud-connect')).to_have_attribute('href', API + '/mobile-drive-connect?from=web')
+    cloud_connected = True
+    page.goto(base + '/rhea/arquivos/?cloud-drive=connected#explorador')
+    expect(page.locator('#cloud-browser')).to_have_attribute('open', '')
+    page.locator('#cloud-search input').fill('PIXIV')
+    page.locator('#cloud-search button').click()
+    page.get_by_role('button', name='Abrir PIXIV').click()
+    page.get_by_role('button', name='Selecionar Synthetic image.jpg para mover').click()
+    page.get_by_role('button', name='Abrir Artist').click()
+    expect(page.locator('#cloud-selection')).to_contain_text('Synthetic image.jpg')
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.locator('#cloud-move').click()
+    expect(page.locator('#cloud-items')).to_contain_text('Synthetic image.jpg')
+    expect(page.locator('#cloud-selection')).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     drive_requests_before_library = requests.copy()
     tab_style = '(link) => [getComputedStyle(link).color, getComputedStyle(link).backgroundColor, getComputedStyle(link).borderBottomColor]'

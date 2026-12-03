@@ -288,6 +288,14 @@ def respond(route):
         receipts = [{'sourceId': id, 'destinationId': 4000 + i} for i, id in enumerate(state['destination_order'])]
         route.fulfill(json={'state': 'mirror_done', 'mirror': {
             'total': len(receipts), 'copies': receipts, 'localCopies': receipts}})
+    elif operation == 'rebuildcleanuppreview':
+        assert data == {'letter': 'K', 'source': 'both'}
+        route.fulfill(json={'state': 'rebuild_cleanup_preview', 'letter': 'K', 'approval': 'cleanup-fixture',
+                            'topics': [{'id': 1, 'title': 'Requests', 'ids': [2024]},
+                                       {'id': 30, 'title': 'Letter K', 'ids': [2051]}]})
+    elif operation == 'rebuildcleanup':
+        assert data == {'approval': 'cleanup-fixture', 'confirm': True}
+        route.fulfill(json={'state': 'rebuild_cleanup_done', 'deleted': 2, 'total': 2})
     else:
         route.fulfill(status=404, json={'state': 'unexpected'})
 
@@ -454,6 +462,19 @@ def scenario_execute(playwright):
     expect(page.locator('#enrich-progress-backup-text')).to_have_text('272 de 272 verificadas · concluído')
     assert [call[0] for call in copies()] == ['rebuildapprove'], calls
     assert len(telegram(operation='rebuildstatus')) == 2
+    expect(page.locator('#enrich-cleanup-dialog')).to_be_hidden()
+    page.locator('#enrich-cleanup-after-copy').click()
+    expect(page.locator('#enrich-cleanup-letter')).to_have_value('K')
+    expect(page.locator('#enrich-cleanup-letter')).to_be_focused()
+    page.locator('#enrich-cleanup-source').select_option('both')
+    page.locator('#enrich-cleanup-preview').click()
+    expect(page.locator('#enrich-cleanup-dialog')).to_be_visible()
+    expect(page.locator('#enrich-cleanup-topics')).to_contain_text('Requests')
+    expect(page.locator('#enrich-cleanup-topics')).to_contain_text('Letter K')
+    assert not telegram(operation='rebuildcleanup')
+    page.locator('#enrich-cleanup-submit').click()
+    expect(page.locator('#enrich-cleanup-status')).to_contain_text('2 exclusões confirmadas')
+    assert len(telegram(operation='rebuildcleanup')) == 1
     assert not errors, errors
     browser.close()
 

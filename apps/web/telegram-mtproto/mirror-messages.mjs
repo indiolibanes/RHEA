@@ -532,14 +532,14 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     };
     let chat;
     try {
-      chat = chats.get(scope.channelId) ?? await privateChat(scope);
+      chat = chats.get(scope.channelId) ?? await privateChat(scope, { refresh: Boolean(config.cleanup) });
     } catch (error) {
       if (unavailablePeer.has(error?.errorMessage)) reject('group_unavailable');
       throw error;
     }
     if (!chat) reject('group_unavailable');
     if (!chat.megagroup || !chat.forum || chat.broadcast) reject('group_not_forum');
-    if (!chat.creator) reject('group_not_owned');
+    if (!chat.creator && !(rebuild && chat.adminRights?.manageTopics)) reject('group_not_owned');
     if (chat.noforwards) reject('group_protected');
     chats.set(scope.channelId, chat);
 
@@ -572,7 +572,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
       if (side !== 'source' && alphabeticDestination(organization.letter, [entry]).state !== 'found') reject('topic_name');
     } else if (entry.title !== names[side]) reject(dual && side !== 'source' ? 'dual_topic_name' : 'topic_name');
     return {
-      peer, topicId, title: chat.title + ' / ' + entry.title,
+      peer, topicId, title: chat.title + ' / ' + entry.title, canDelete: Boolean(chat.creator || chat.adminRights?.deleteMessages),
       async closeIfEmpty() {
         const history = await invoke(new Api.messages.GetReplies({ peer, msgId: topicId, offsetId: 0, limit: 2,
           offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0 }));
@@ -648,18 +648,18 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     };
   }
 
-  const from = await topic('source');
+  const from = rebuild && config.source.topicId === null ? null : await topic('source');
   const backup = await topic('destination');
   const local = dual ? await topic('local') : undefined;
   const intake = rebuild ? await topic('intake') : undefined;
 
   async function readSource() {
-    const current = await from.read();
+    const current = from ? await from.read() : [];
     if (!rebuild) return current;
     const incoming = rebuild.order && !rebuild.ids.length ? [] : await intake.read();
     if (current.length + incoming.length > rebuildLimit) throw new MirrorPreflightError('source', 'history_limit');
     if (rebuild.order) {
-      const timeline = rebuildTimeline(current, incoming, { ...rebuild, currentTopicId: from.topicId, sourceTopicId: intake.topicId });
+      const timeline = rebuildTimeline(current, incoming, { ...rebuild, currentTopicId: from?.topicId, sourceTopicId: intake.topicId });
       return enrichTimeline(timeline, rebuild);
     }
     const byId = new Map(incoming.map(post => [post.id, post]));
@@ -704,17 +704,17 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   }
   const target = destinationTransport(backup);
   return {
-    sourceTitle: intake ? from.title + ' + ' + intake.title : from.title, destinationTitle: target.title,
+    sourceTitle: [from?.title, intake?.title].filter(Boolean).join(' + '), destinationTitle: target.title,
     readSource, readDestination: target.read, copy: target.copy,
     get sourceRevision() { return sourceRevision; },
-    ...(rebuild?.order && dual && { closeOriginal: from.closeIfEmpty, cleanupTargets(source) {
+    ...(rebuild?.order && dual && { closeOriginal: from?.closeIfEmpty, cleanupTargets(source) {
       const incoming = new Set(rebuild.ids);
       const targets = [
         ...(source === 'requests' || source === 'both' ? [[intake, rebuild.ids]] : []),
-        ...(source === 'topic' || source === 'both' ? [[from, rebuild.order.filter(id => !incoming.has(id))]] : []),
+        ...(from && (source === 'topic' || source === 'both') ? [[from, rebuild.order.filter(id => !incoming.has(id))]] : []),
       ];
       return targets.filter(([, ids]) => ids.length)
-        .map(([topic, ids]) => ({ id: topic.topicId, title: topic.title, ids, remove: topic.remove }));
+        .map(([topic, ids]) => ({ id: topic.topicId, title: topic.title, ids, canDelete: topic.canDelete, remove: topic.remove }));
     } }),
     ...(dual && { local: destinationTransport(local) }),
     async verifyMedia(posts) {

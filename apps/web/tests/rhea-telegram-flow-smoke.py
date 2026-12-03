@@ -488,7 +488,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
-        expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ser proprietária do grupo')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 

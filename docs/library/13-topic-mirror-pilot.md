@@ -213,14 +213,23 @@ headings, titled covers, known numbered filename formats, and exact user-supplie
 are considered. A cover with an unconfirmed label can appear for review without assigning its
 unknown files to a work. Posts remain visible when their title or episode cannot be determined.
 
-When opening the organizer from Requests, **Planos por letra** lists every detected initial A–Z
+When opening the organizer from Requests, **Planos por letra** lists every detected initial A–Z and the # group for other initials
 and matches each one to the corresponding current topic and replacement. Review one of the
 proposed plans to load that letter's history. All its detected series start selected and can be
 unchecked. Each selection includes its detected seasons. Entries with different initials go
 into their own plans. A closed current topic can still be read. The preview remains available
-while the replacement topic is missing. A letter with no current topic shows the Requests
-selection in its preview. Publication requires both topics.
+while the replacement topic is missing. A letter with no current topic starts directly from
+Requests. RHEA creates its [NEW] topic if needed and verifies both writing destinations before
+approval. The connected Telegram account must be the owner or have permission to manage topics
+in the configured private forums.
 An incomplete Requests inventory must be fully loaded before publication review.
+
+After both copies show all publications verified, **Revisar exclusão na origem** opens the cleanup
+form for the completed letter. Choose Requests, the old letter, or both. The reader uses the completed
+journal to verify the copies again, checks the connected account's delete permission, and previews the
+exact source message IDs for a separate confirmation. Cleanup preserves the [NEW] topic, the backup,
+and any publications that were outside the verified plan. You can also close the old topic if it is
+empty after cleanup.
 
 Selecting a series in **Organizar por letra** queries the active metadata provider using its
 detected title. A unique exact title match is shown alongside the selection. Ambiguous matches and

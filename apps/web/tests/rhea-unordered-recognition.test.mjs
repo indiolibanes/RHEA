@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recognizeUnorderedTopic } from '../src/rhea/library/unordered-recognition.mjs';
-import { planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
+import { filenameReference } from '../src/rhea/library/forum-names.mjs';
+import { intakeLetterBatches, planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
 
 const doc = (id, filename, props = {}) => ({ id, filename, kind: 'document', ...props });
 const cover = (id, title) => ({ id, kind: 'cover', caption: 'Series: ' + title });
@@ -74,4 +75,31 @@ test('leaves incompatible numbering from a caption or linked season for review',
   assert.deepEqual(inventory.conflicts.map(post => post.id), [10, 11]);
   assert.equal(inventory.groups[0].posts[0].episode, 4);
   assert.deepEqual(rebuild.ids, [9, 12]);
+});
+
+test('recognizes flattened releases, specials and split archives without treating size notes as titles', () => {
+  const reference = filenameReference([
+    '## Animes', '### Naming reference',
+    '- `[Fixture] Naming Reference - 01 [BD]`',
+  ].join('\n'));
+  const posts = [
+    doc(10, 'Fixture_Kestrel_Go_Specials_01_BD_1080p.mkv', { albumId: '11' }),
+    doc(11, 'Fixture_Kestrel_Go_Specials_02_BD_1080p.mkv', { albumId: '11' }),
+    doc(12, 'Fixture_Acacia_01_WEB_1080p_HEVC_EAC_3_912CB8ED.mkv'),
+    doc(13, 'Fixture_Kestrel_Memory_of_Winter_BD_1080p_FLAC_D0BCA3C6.mkv'),
+    doc(14, 'Fixture_Kestrel_River_Story_BD_1080p.part1.rar', { albumId: '12' }),
+    doc(15, 'Fixture_Kestrel_River_Story_BD_1080p.part2.rar', { albumId: '12' }),
+    { id: 16, kind: 'note', caption: 'Kestrel 6.63GB' },
+    doc(17, 'Fixture_5_Sparrows_S00E02_BD_1080p.mkv', { albumId: '13' }),
+    doc(18, 'Fixture_5_Sparrows_S00E03_BD_1080p.mkv', { albumId: '13' }),
+  ];
+  const { groups, unassignedPosts } = recognizeUnorderedTopic(posts.toReversed(), reference);
+  assert.deepEqual(unassignedPosts, []);
+  assert.equal(groups.find(group => group.title === 'Acacia').posts[0].episode, 1);
+  assert.deepEqual(groups.find(group => group.title === 'Kestrel River Story').posts.map(post => post.part), [1, 2]);
+  assert.deepEqual(intakeLetterBatches(groups).map(batch => [batch.letter, batch.files]), [['#', 2], ['A', 1], ['K', 5]]);
+  const rebuild = planLetterRebuild({ letter: '#', currentPosts: [], intakePosts: posts,
+    intakeWorks: groups, unorderedIntake: true, complete: true });
+  assert.deepEqual(rebuild.order, [17, 18]);
+  assert.deepEqual(rebuild.heldAlbums, []);
 });
