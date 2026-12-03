@@ -23,9 +23,10 @@ android {
         applicationId = "org.rhea.workspace"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-local"
+        versionCode = 2
+        versionName = "0.2.0-alpha.1"
         buildConfigField("String", "RHEA_WORKSPACE_URL", "\"$workspaceUrl\"")
+        resValue("string", "rhea_workspace_default", workspaceOrigin)
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

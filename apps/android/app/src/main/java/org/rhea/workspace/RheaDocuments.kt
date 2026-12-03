@@ -30,11 +30,6 @@ internal data class RheaDoc(
     val backing: File? = null,
 )
 
-internal fun cleanDocumentName(value: String): String =
-    value.replace(Regex("[\\x00-\\x1f\\x7f/\\\\\\u202a-\\u202e\\u2066-\\u2069]"), "_")
-        .trim().take(150).trimEnd { Character.isHighSurrogate(it) }
-        .takeUnless { it.isBlank() || it == "." || it == ".." } ?: "arquivo"
-
 internal fun formatSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val unit = if (bytes < 1024 * 1024) "KiB" else "MiB"

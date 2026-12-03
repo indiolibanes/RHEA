@@ -170,6 +170,8 @@ private fun RheaScreen(incoming: List<Uri>, consumeIncoming: () -> Unit) {
                         enabled = !transferring, shape = RheaActionShape) { Text("Selecionar arquivos") }
                     Text("Você também pode compartilhar a partir de outro app.",
                         Modifier.padding(top = 5.dp), style = typography.labelMedium, color = colors.muted)
+                    OutlinedButton({ context.startActivity(Intent(context, ShaftMigrationActivity::class.java)) }, minimumControl.then(width).fillMaxWidth(),
+                        enabled = !transferring, shape = RheaActionShape) { Text("Organizar pasta do Shaft") }
                 }
                 if (transferring) {
                     PrismGlassSurface(colors, glass, Modifier.fillMaxWidth().padding(top = 8.dp)) {
