@@ -3,7 +3,6 @@ package org.rhea.workspace
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
@@ -26,6 +25,13 @@ internal object AlphaPalette {
     val onMint = Color.rgb(13, 43, 36)
 }
 
+/** Corner radii shared by every alpha screen. */
+internal object AlphaShape {
+    const val SURFACE = 16
+    const val CONTROL = 12
+    const val TAG = 6
+}
+
 internal fun Context.alphaDp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
 internal fun Context.alphaBackground(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -34,9 +40,12 @@ internal fun Context.alphaBackground(color: Int, radius: Int, stroke: Int? = nul
     if (stroke != null) setStroke(alphaDp(1), stroke)
 }
 
-internal fun Context.alphaRipple(color: Int, radius: Int, stroke: Int? = null) = RippleDrawable(
-    ColorStateList.valueOf(Color.argb(44, 255, 255, 255)), alphaBackground(color, radius, stroke), null,
-)
+internal fun Context.alphaRipple(
+    color: Int,
+    radius: Int,
+    stroke: Int? = null,
+    ripple: Int = Color.argb(44, 255, 255, 255),
+) = RippleDrawable(ColorStateList.valueOf(ripple), alphaBackground(color, radius, stroke), null)
 
 internal fun Activity.alphaRoot(): LinearLayout {
     val content = LinearLayout(this).apply {
@@ -44,8 +53,9 @@ internal fun Activity.alphaRoot(): LinearLayout {
         setPadding(alphaDp(20), alphaDp(19), alphaDp(20), alphaDp(24))
     }
     val scroll = ScrollView(this).apply {
+        // An id lets Android restore the scroll position after the screen is recreated.
+        id = R.id.alpha_scroll
         isFillViewport = true
-        clipToPadding = false
         setBackgroundColor(AlphaPalette.background)
         addView(content)
     }
@@ -65,7 +75,7 @@ internal fun Context.alphaText(value: String, size: Int, color: Int = AlphaPalet
         text = value
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size.toFloat())
         setTextColor(color)
-        if (weight) typeface = Typeface.DEFAULT_BOLD
+        typeface = resources.getFont(if (weight) R.font.atkinson_bold else R.font.atkinson_regular)
     }
 
 internal fun Context.alphaTitle(value: String): TextView = alphaText(value, 36).apply {
@@ -83,12 +93,23 @@ internal fun Context.alphaButton(value: String, primary: Boolean = false, action
         gravity = Gravity.CENTER
         minimumHeight = alphaDp(48)
         setPadding(alphaDp(16), alphaDp(10), alphaDp(16), alphaDp(10))
-        background = if (primary) alphaRipple(AlphaPalette.mint, 13)
-            else alphaRipple(AlphaPalette.card, 13, AlphaPalette.rule)
+        // A white ripple is nearly invisible on mint, so the filled button darkens when pressed.
+        background = if (primary) alphaRipple(AlphaPalette.mint, AlphaShape.CONTROL, ripple = Color.argb(44, 0, 0, 0))
+            else alphaRipple(AlphaPalette.card, AlphaShape.CONTROL, AlphaPalette.rule)
         isFocusable = true
         setOnClickListener { action() }
         accessibilityDelegate = alphaButtonAccessibility
     }
+
+internal fun Activity.alphaBack(body: LinearLayout, action: () -> Unit = { finish() }) {
+    val back = alphaButton("‹ Voltar", action = action).apply { contentDescription = "Voltar" }
+    body.alphaAdd(back, width = -2)
+}
+
+internal fun View.alphaEnabled(enabled: Boolean) {
+    isEnabled = enabled
+    alpha = if (enabled) 1f else .5f
+}
 
 internal val alphaButtonAccessibility = object : View.AccessibilityDelegate() {
     override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {

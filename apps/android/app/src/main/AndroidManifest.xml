@@ -3,14 +3,14 @@
     <application android:label="RHEA" android:theme="@style/RheaWindow" android:icon="@drawable/rhea_mark"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction" android:usesCleartextTraffic="false">
         <activity android:name=".AlphaHomeActivity" android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar">
+            android:theme="@style/RheaAlpha">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <activity android:name=".AlphaFilesActivity" android:exported="false"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@style/RheaAlpha" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -24,8 +24,10 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>
+        <!-- Rotating or a night-mode switch must not recreate the screen and cancel a running move. -->
         <activity android:name=".ShaftMigrationActivity" android:exported="false"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@style/RheaAlpha" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />

@@ -1,22 +1,19 @@
 package org.rhea.workspace
 
+import android.animation.LayoutTransition
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
+import java.io.IOException
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +29,7 @@ import kotlinx.coroutines.withContext
 class ShaftMigrationActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pauseQuery = AtomicBoolean()
+    private val pauseMove = AtomicBoolean()
     private val numbers = NumberFormat.getIntegerInstance(Locale.forLanguageTag("pt-BR"))
     private val preferences by lazy { getSharedPreferences("shaft", Context.MODE_PRIVATE) }
     private val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -39,9 +37,10 @@ class ShaftMigrationActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progressLabel: TextView
     private lateinit var progressBar: ProgressBar
-    private lateinit var primary: Button
-    private lateinit var secondary: Button
-    private lateinit var alternate: Button
+    private lateinit var primary: TextView
+    private lateinit var preview: TextView
+    private lateinit var secondary: TextView
+    private lateinit var alternate: TextView
 
     private var tree: Uri? = null
     private var scan: ShaftScan? = null
@@ -52,41 +51,78 @@ class ShaftMigrationActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(28), dp(24), dp(20))
-        }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.rgb(16, 25, 35))
-            addView(content)
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            scroll.setOnApplyWindowInsetsListener { view, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                insets
-            }
-        }
-        setContentView(scroll)
-        content.addView(label("RHEA", 15, 0).apply { setTextColor(Color.rgb(162, 222, 199)) })
-        content.addView(label("Organizar Shaft por artista", 30, 12).apply { typeface = Typeface.DEFAULT_BOLD })
-        content.addView(label("ShaftImages → Shaft/Illusts/Artista (ID)", 16, 10))
-        status = label("", 17, 20).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        content.addView(status)
+        val content = alphaRoot()
+        content.layoutTransition = LayoutTransition()
+        alphaBack(content, ::leave)
+        content.alphaAdd(alphaTitle("Organizar Shaft"), 16)
+        content.alphaAdd(alphaText("ShaftImages → Shaft/Illusts/Artista (ID)", 15, AlphaPalette.muted), 8)
+        status = alphaText("", 16).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        content.alphaAdd(status, 24)
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
-            minimumHeight = dp(12)
+            minimumHeight = alphaDp(12)
         }
-        content.addView(progressBar)
-        progressLabel = label("", 15, 8).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        content.addView(progressLabel)
-        primary = addButton(content)
-        secondary = addButton(content)
-        alternate = addButton(content)
+        content.alphaAdd(progressBar, 16)
+        progressLabel = alphaText("", 14, AlphaPalette.muted).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        content.alphaAdd(progressLabel, 8)
+        primary = alphaButton("", primary = true) {}
+        content.alphaAdd(primary, 16)
+        preview = alphaButton("Ver prévia por artista", action = ::showPreview)
+        content.alphaAdd(preview, 8)
+        secondary = alphaButton("") {}
+        content.alphaAdd(secondary, 8)
+        alternate = alphaButton("") {}
+        content.alphaAdd(alternate, 8)
         tree = preferences.getString("pictures", null)?.let(Uri::parse)
         render()
         tree?.let(::readFolder)
+    }
+
+    private fun leave() {
+        if (stage != Stage.MOVING) {
+            finish()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Interromper a movimentação?")
+            .setMessage("Sair agora para a movimentação. As imagens já movidas continuam no destino.")
+            .setNegativeButton("Continuar movendo", null)
+            .setPositiveButton("Sair") { _, _ -> finish() }
+            .show()
+    }
+
+    @Deprecated("Kept while the app targets the activity-based back callback.")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (stage == Stage.MOVING) leave() else super.onBackPressed()
+    }
+
+    private fun showPreview() {
+        val folders = previewFolders(scan?.entries.orEmpty())
+        if (folders.isEmpty()) return
+        val labels = folders.map { (folder, files) -> "$folder · ${images(files.size)}" }
+        AlertDialog.Builder(this).setTitle("Prévia por artista")
+            .setItems(labels.toTypedArray()) { _, index ->
+                val (folder, files) = folders[index]
+                AlertDialog.Builder(this).setTitle(folder)
+                    .setItems(files.toTypedArray(), null)
+                    .setPositiveButton("Voltar à lista") { _, _ -> showPreview() }
+                    .show()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun confirmMove() {
+        val ready = scan?.ready ?: return
+        val folders = previewFolders(ready).size
+        AlertDialog.Builder(this).setTitle("Mover ${images(ready.size)}?")
+            .setMessage("Os arquivos saem de ShaftImages para ${counted(folders, "pasta", "pastas")} de artista. " +
+                "A RHEA ainda não desfaz a movimentação.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Mover") { _, _ -> moveReady() }
+            .show()
     }
 
     @Suppress("DEPRECATION")
@@ -141,15 +177,12 @@ class ShaftMigrationActivity : Activity() {
         val ready = scan ?: return
         val uri = tree ?: return
         scan = null
+        pauseMove.set(false)
         runStage(Stage.MOVING) {
-            val outcome = ShaftStorage(applicationContext, uri).apply(ready) { done, total ->
+            val outcome = ShaftStorage(applicationContext, uri).apply(ready, pauseMove::get) { done, total ->
                 updateProgress("Arquivos processados", done, total)
             }
-            notice = buildString {
-                append("${numbers.format(outcome.moved)} imagens movidas.")
-                if (outcome.conflicts > 0) append(" ${numbers.format(outcome.conflicts)} conflitos ignorados.")
-                if (outcome.failed > 0) append(" O Android não moveu ${numbers.format(outcome.failed)} imagens.")
-            }
+            notice = moveSummary(outcome.moved, outcome.conflicts, outcome.failed, outcome.paused)
         }
     }
 
@@ -171,6 +204,8 @@ class ShaftMigrationActivity : Activity() {
                 notice = "Selecione Pictures novamente para permitir a leitura e a gravação."
             } catch (error: IllegalArgumentException) {
                 notice = error.message ?: "Verifique a pasta selecionada."
+            } catch (error: IOException) {
+                notice = error.message ?: "A operação foi interrompida. Verifique a pasta para retomar."
             } catch (_: Exception) {
                 notice = "A operação foi interrompida. Verifique a pasta para retomar."
             } finally {
@@ -183,7 +218,7 @@ class ShaftMigrationActivity : Activity() {
 
     private suspend fun updateProgress(label: String, done: Int, total: Int) = withContext(Dispatchers.Main) {
         progressBar.isIndeterminate = total <= 0
-        if (total > 0) progressBar.progress = (1000L * done / total).toInt()
+        if (total > 0) progressBar.setProgress((1000L * done / total).toInt(), true)
         progressLabel.text = "$label: ${numbers.format(done)} de ${numbers.format(total)}"
     }
 
@@ -197,13 +232,21 @@ class ShaftMigrationActivity : Activity() {
         val remaining = (result?.entries?.size ?: 0) - ready - pending
         status.text = listOfNotNull(
             if (tree == null) "Selecione Pictures. Somente os IDs das obras são consultados no Pixiv." else null,
-            result?.let { "${numbers.format(ready)} de ${numbers.format(it.entries.size)} imagens prontas para mover." },
+            result?.let {
+                "${numbers.format(ready)} de ${images(it.entries.size)} " +
+                    if (ready == 1) "pronta para mover." else "prontas para mover."
+            },
             result?.ready?.takeIf { ready > 0 }?.let { entries ->
                 val folders = entries.mapNotNull(ShaftEntry::folder).distinct()
-                "${numbers.format(folders.size)} artistas. Exemplo: ${folders.take(3).joinToString()}."
+                "${counted(folders.size, "artista", "artistas")}. Exemplo: ${folders.take(3).joinToString()}."
             },
-            if (pending > 0) "${numbers.format(pending)} imagens aguardam consulta de autoria." else null,
-            if (remaining > 0) "${numbers.format(remaining)} ficam na origem por falta de ID, autoria incerta ou conflito." else null,
+            if (pending > 0) {
+                "${images(pending)} ${if (pending == 1) "aguarda" else "aguardam"} consulta de autoria."
+            } else null,
+            if (remaining > 0) {
+                "${images(remaining)} ${if (remaining == 1) "fica" else "ficam"} na origem por falta de ID, " +
+                    "autoria incerta ou conflito."
+            } else null,
             result?.pause,
             notice.takeIf(String::isNotBlank),
         ).joinToString("\n\n")
@@ -212,39 +255,30 @@ class ShaftMigrationActivity : Activity() {
         when {
             stage == Stage.CHECKING -> action(primary, "Pausar consulta") {
                 pauseQuery.set(true)
-                primary.isEnabled = false
+                primary.alphaEnabled(false)
                 progressLabel.text = "Pausando após a consulta atual…"
             }
-            stage == Stage.MOVING -> action(primary, "Pausar movimentação") { task?.cancel() }
+            stage == Stage.MOVING -> action(primary, "Pausar movimentação") {
+                pauseMove.set(true)
+                primary.alphaEnabled(false)
+                progressLabel.text = "Pausando após o arquivo atual…"
+            }
             tree == null -> action(primary, "Selecionar Pictures", ::selectFolder)
-            ready > 0 -> action(primary, "Mover ${numbers.format(ready)} imagens", ::moveReady)
+            ready > 0 -> action(primary, "Mover ${images(ready)}", ::confirmMove)
+            pending > 0 -> action(primary, "Retomar consultas") { tree?.let(::readFolder) }
             else -> action(primary, "Verificar a pasta") { tree?.let(::readFolder) }
         }
+        preview.visibility = if (!busy && ready > 0) View.VISIBLE else View.GONE
         action(secondary, if (!busy && ready > 0 && pending > 0) "Retomar consultas" else null) { tree?.let(::readFolder) }
         action(alternate, if (!busy && tree != null) "Trocar pasta" else null, ::selectFolder)
     }
 
-    private fun label(message: String, size: Int, top: Int) = TextView(this).apply {
-        text = message
-        textSize = size.toFloat()
-        setTextColor(Color.rgb(237, 245, 249))
-        setPadding(0, dp(top), 0, dp(8))
-    }
-
-    private fun addButton(parent: LinearLayout): Button = Button(this).apply {
-        isAllCaps = false
-        minHeight = dp(48)
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-    }
-
-    private fun action(button: Button, title: String?, callback: () -> Unit) {
+    private fun action(button: TextView, title: String?, callback: () -> Unit) {
         button.visibility = if (title == null) View.GONE else View.VISIBLE
         button.text = title.orEmpty()
-        button.isEnabled = true
+        button.alphaEnabled(true)
         button.setOnClickListener { callback() }
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         scope.cancel()

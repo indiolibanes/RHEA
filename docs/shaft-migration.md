@@ -11,9 +11,10 @@ envia somente o ID da obra e guarda os pares obra–autor num cache local.
 
 ## Pelo app Android da RHEA
 
-1. Abra **RHEA Shaft** ou toque em **Organizar pasta do Shaft** na tela principal do app da RHEA.
+1. Na tela inicial do app da RHEA, toque em **Organizar Shaft**.
 2. Selecione **Pictures** no armazenamento interno e permita o acesso à pasta.
-3. A RHEA prepara a prévia assim que você autoriza. Toque em **Mover imagens** para aplicar.
+3. A RHEA prepara a prévia assim que você autoriza. Confira **Ver prévia por artista**,
+   toque em **Mover** e confirme para aplicar.
 
 O seletor do Android concede à RHEA acesso à pasta. O app move os arquivos
 diretamente no armazenamento do aparelho. As obras são consultadas uma por vez
@@ -68,7 +69,8 @@ da pasta `Pictures` de uma cópia local que contenha `ShaftImages` e, se dispon�
 - O modo online faz consultas sequenciais, com pelo menos um segundo entre
   pedidos. Em caso de limitação do Pixiv, aguarde e rode a prévia de novo.
   A próxima execução reaproveita as autorias já confirmadas.
-- Ao aplicar, a RHEA grava cada arquivo em um destino livre, verifica a cópia e
+- No Android, o sistema move cada arquivo diretamente e ainda não há como desfazer.
+- Ao aplicar pelo terminal, a RHEA grava cada arquivo em um destino livre, verifica a cópia e
   só então remove a origem. O armazenamento precisa ter espaço para uma cópia
   temporária do maior arquivo a migrar. Se uma interrupção brusca deixar a origem
   e o destino presentes, confira a cópia. O script trata esse caso como destino

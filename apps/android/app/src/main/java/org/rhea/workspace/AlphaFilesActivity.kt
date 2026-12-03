@@ -33,12 +33,13 @@ class AlphaFilesActivity : Activity() {
         super.onCreate(savedInstanceState)
         links = readLinks()
         val body = alphaRoot()
-        body.alphaAdd(alphaTitle("Arquivos locais"))
+        alphaBack(body)
+        body.alphaAdd(alphaTitle("Arquivos locais"), 16)
         body.alphaAdd(alphaText("Abra ou compartilhe arquivos com o seletor do Android. Os atalhos apontam para os arquivos originais.",
             15, AlphaPalette.muted), 7)
-        body.alphaAdd(alphaButton("Selecionar arquivos", primary = true, action = ::pick), 17)
+        body.alphaAdd(alphaButton("Selecionar arquivos", primary = true, action = ::pick), 16)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.alphaAdd(list, 14)
+        body.alphaAdd(list, 16)
         render()
     }
 
