@@ -278,7 +278,8 @@ def mock(route):
         if 'uploadId' in data:
             assert re.fullmatch(r'[0-9a-f-]{36}', data['uploadId'])
             if data['name'] == 'Synthetic directory':
-                assert data['parent'] == root['id']
+                # The API resolves a null upload destination to the workspace root.
+                assert data['parent'] in (None, root['id'])
             else:
                 assert data['parent'] == next(file['id'] for file in files if file['name'] == 'Synthetic directory')
         files.append(new)
