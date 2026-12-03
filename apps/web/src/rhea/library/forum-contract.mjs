@@ -37,7 +37,9 @@ export function forumResponse(state, value) {
       value.posts.some((post, index) => !forumId(post?.id) || !kinds.has(post.kind) ||
         (index > 0 && value.posts[index - 1].id <= post.id))) return null;
   return { ...result, topicId: value.topicId, posts: value.posts.map(post => ({
-    id: post.id, kind: post.kind, caption: optional(post.caption, 1024),
+    id: post.id, kind: post.kind,
+    ...(forumId(post.replyToId) && post.replyToId > value.topicId && post.replyToId < post.id && { replyToId: post.replyToId }),
+    caption: optional(post.caption, 1024),
     heading: optional(post.heading, 128), declaredSize: optional(post.declaredSize, 36),
     filename: optional(post.filename, 512), albumId: optional(post.albumId, 22),
     sizeBytes: bytes(post.sizeBytes), protected: post.protected === true,

@@ -22,7 +22,8 @@ test('public fetch rejects non-public addresses, mixed DNS results, and unsafe r
     }
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'manual');
-    assert.deepEqual(Object.keys(init.headers), ['Accept']);
+    assert.deepEqual(Object.keys(init.headers), ['Accept', 'User-Agent']);
+    if (url.pathname === '/robots.txt') return new Response(null, { status: 404 });
     return new Response(null, { status: 302, headers: { Location: 'https://metadata.internal/resource' } });
   };
   const transport = publicNetwork('private.rhea.com', fetcher, 'organization.com');

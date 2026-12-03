@@ -31,6 +31,13 @@ and choose **Buscar no AniList**. The public lookup receives only the reviewed t
 matching work to preview episode order, the reported document size total, and a possible caption.
 Numbered fansub filenames can supply an episode without asserting a season.
 
+For a topic with interleaved works, enable **Origem com publicações misturadas** and read the complete
+source. Files can be identified by a recognized filename, the Markdown, an explicit `Series:` caption,
+a direct reply to an identified post, or an album with consistent evidence. A distant cover and an
+explicit text header can lead the same work. When titles or editions conflict, the preview lists
+unresolved posts and keeps them in the source. Use the [NEW] rebuild preview to check the proposed order.
+This mode reads one source topic and uses the reader's existing publication approval.
+
 To enable **Conferir destinos** for a second private supergroup, set these optional secrets on the Node
 adapter. An absent or invalid pair leaves the primary inventory available.
 

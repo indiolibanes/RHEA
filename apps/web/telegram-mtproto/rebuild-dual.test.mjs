@@ -9,6 +9,7 @@ import { FloodWaitError, RPCMessageToError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
 import { markRebuildCancellation } from './mirror.mjs';
 import { telegramClient } from './telegram.mjs';
+import { recognizeUnorderedTopic } from '../src/rhea/library/unordered-recognition.mjs';
 import { planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
 import { rebuildJournalLimit } from '../src/rhea/library/organization-contract.mjs';
 
@@ -1177,4 +1178,42 @@ test('only deletes publications from the approved letter and closes the empty or
   assert.deepEqual(w.store[1].map(post => post.id), unselected);
   assert.equal(w.store[9].length, 4);
   assert.equal(w.store[18].length, 4);
+});
+
+test('rebuilds a mixed source with a distant cover and a detached Series note in both destinations', async t => {
+  const w = await world(t, { current: 1, selected: 0, requests: 0 });
+  const items = [
+    { id: 2001, kind: 'document', filename: 'Kestrel-S01E03.mkv' },
+    { id: 2003, kind: 'note', caption: 'Series: Kite | S02E01' },
+    { id: 2008, kind: 'document', filename: '02.mkv', replyToId: 2003 },
+    { id: 2009, kind: 'document', filename: 'Kestrel-S01E01.mkv' },
+    { id: 2011, kind: 'document', filename: '01.mkv' },
+    { id: 2015, kind: 'cover', caption: 'Series: Kestrel' },
+  ];
+  for (const post of items) {
+    if (post.kind === 'document') {
+      w.store[1].push(doc(post.id, post.filename, 1, 11111n, post.replyToId && {
+        replyTo: { replyToTopId: 1, replyToMsgId: post.replyToId },
+      }));
+      continue;
+    }
+    const photo = post.kind === 'cover' ? { media: { className: 'MessageMediaPhoto',
+      photo: { className: 'Photo', id: BigInt(post.id), accessHash: 33n, fileReference: Buffer.from([1]) } } } : {};
+    w.store[1].push({ className: 'Message', id: post.id, message: post.caption, peerId: { channelId: 11111n },
+      replyTo: { replyToMsgId: 1 }, ...photo });
+  }
+  const { groups, unassigned } = recognizeUnorderedTopic(items);
+  assert.equal(unassigned, 1);
+  const { ids, order, blockIds } = planLetterRebuild({ letter: 'K', intakePosts: items, intakeWorks: groups,
+    currentPosts: [{ id: w.store[8][0].id, kind: 'document', filename: 'Kalmia-S01E01.mkv' }],
+    unorderedIntake: true, complete: true });
+  const plan = { ...w.plan, ids, order, blockIds, coverIds: [2015, 2003] };
+  assert.deepEqual(order, [1000, 2015, 2009, 2001, 2003, 2008]);
+  const before = await w.call('preview', plan);
+  assert.equal(before.state, 'mirror_preview', JSON.stringify(before.issue));
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  const result = await runToEnd(w, plan);
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  assert.equal(w.store[1].length, items.length);
 });

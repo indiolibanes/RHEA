@@ -282,9 +282,11 @@ def mock(route):
                'size': None, 'parent': parent}
         if 'uploadId' in data:
             assert re.fullmatch(r'[0-9a-f-]{36}', data['uploadId'])
-            if parent != root['id'] and not any(file['id'] == parent and file['mimeType'] == root['mimeType'] for file in files):
-                route.fulfill(status=404, json={'error': 'Pasta de destino indisponível.'})
-                return
+            if data['name'] == 'Synthetic directory':
+                # The API resolves a null upload destination to the workspace root.
+                assert data['parent'] in (None, root['id'])
+            else:
+                assert data['parent'] == next(file['id'] for file in files if file['name'] == 'Synthetic directory')
         files.append(new)
         response = {'file': new}
     else:

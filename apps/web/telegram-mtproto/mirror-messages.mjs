@@ -443,7 +443,10 @@ function organizedSource(result, channelId, topicId, orderedIds, reject, {
       albums.get(album).unshift(id);
     }
     if (!selected.has(id)) continue;
-    const cover = covers.has(id) && message.media?.photo && album == null && message.message?.trim();
+    // The plan may name a standalone Series header as the anchor for the cover block.
+    const textHeader = (!message.media || message.media.className === 'MessageMediaEmpty') &&
+      /^Series:[ \t]*\S/iu.test(message.message ?? '');
+    const cover = covers.has(id) && album == null && ((message.media?.photo && message.message?.trim()) || textHeader);
     if (message.className !== 'Message' || (!message.media?.document && !cover) || id === topicId) return reject('selection_changed');
     const post = describe(message, topicId, detail => reject('unsupported_post', id, detail), largeFixtureBytes);
     posts.set(id, post);

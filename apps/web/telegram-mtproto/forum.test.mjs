@@ -159,6 +159,7 @@ test('reads General even when named Requests and advances past service-only page
   assert.ok(first.forum.next);
   assert.equal((await read('forumpage', { topicId, cursor: first.forum.next })).state, 'forum_cursor_invalid');
   const second = await read('forumpage', { topicId: 1, cursor: first.forum.next });
+  assert.equal(second.forum.posts.find(post => post.id === 82).replyToId, 80);
   assert.deepEqual(second.forum.posts.map(({ id, caption }) => [id, caption]), [
     [83, 'General document'], [82, 'General reply'], [81, 'General reply'],
   ]);

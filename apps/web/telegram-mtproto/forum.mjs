@@ -39,7 +39,7 @@ const signers = ({ actor, ownerId, key, forum }) => {
   };
 };
 
-function forumPost(message, protectedForum) {
+function forumPost(message, protectedForum, topicId) {
   const raw = message.message ?? '';
   const bold = message.entities?.find(entity => entity.className === 'MessageEntityBold' &&
     Number.isInteger(entity.offset) && entity.offset >= 0 && positive(entity.length));
@@ -48,9 +48,14 @@ function forumPost(message, protectedForum) {
   const document = message.media?.document;
   const filename = document?.attributes?.find(a => a.className === 'DocumentAttributeFilename')?.fileName;
   const group = message.groupedId?.toString();
+  const reply = message.replyTo;
+  const parent = reply?.replyToMsgId;
+  const replyToId = !reply?.replyToPeerId && forumId(parent) && parent >= topicId &&
+    parent < message.id && parent !== topicId ? parent : undefined;
   const cover = Boolean(message.media?.photo || (typeof document?.mimeType === 'string' && document.mimeType.startsWith('image/') && heading));
   const sizeBytes = Number(document?.size);
   return { id: message.id, kind: cover ? 'cover' : document ? 'document' : message.media ? 'media' : 'note',
+    ...(replyToId !== undefined && { replyToId }),
     caption: raw.slice(0, 1024), heading, declaredSize: sizes.length === 1 ? sizes[0][1] : undefined,
     filename: typeof filename === 'string' ? filename.slice(0, 512) : undefined,
     sizeBytes: Number.isSafeInteger(sizeBytes) ? sizeBytes : undefined,
@@ -104,7 +109,7 @@ export function forumReader(config, transport) {
       const matchesTopic = general ? belongsToGeneral(message) :
         (message.replyTo?.replyToTopId ?? message.replyTo?.replyToMsgId) === topicId;
       if (!matchesTopic) return { state: 'forum_changed' };
-      posts.push(forumPost(message, transport.protected));
+      posts.push(forumPost(message, transport.protected, topicId));
     }
     // Advance through the response even if the page contained only service posts.
     const lastId = raw.at(-1)?.id;
