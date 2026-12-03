@@ -26,7 +26,7 @@ test('guard users against loss of non-persistent local selections', () => {
 
 test('callback logs only fixed fields, not token or state values', () => {
   assert.match(api, /\[rhea-oauth\] callback_received/);
-  assert.match(api, /oauthProofCookiePresent: Boolean\(readCookie\(request, stateCookie\)\)/);
+  assert.match(api, /oauthProofCookiePresent: Boolean\(readCookie\(request, proofCookie\)\)/);
   assert.match(api, /\[rhea-oauth\] session_cookie_issued/);
   assert.match(api, /oauthStateCookiePresent/);
   assert.doesNotMatch(api, /console\.(info|log|warn)\([^\n]*\b(token|sessionCookie|proof\.state)\b/);

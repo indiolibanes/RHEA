@@ -11,7 +11,7 @@ envia somente o ID da obra e guarda os pares obra–autor num cache local.
 
 ## Pelo app Android da RHEA
 
-1. Na tela inicial do app da RHEA, toque em **Organizar Shaft**.
+1. Na tela inicial do app da RHEA, toque em **Organizar biblioteca** e escolha **Neste aparelho · Shaft**.
 2. Selecione **Pictures** no armazenamento interno e permita o acesso à pasta.
 3. A RHEA prepara a prévia assim que você autoriza. Confira **Ver prévia por artista**,
    toque em **Mover** e confirme para aplicar.

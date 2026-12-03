@@ -60,7 +60,7 @@ export async function guardRhea(context, { origin, productionBranch, accessPlugi
   }
 
   const fetchSite = request.headers.get('Sec-Fetch-Site');
-  const callback = url.pathname === '/api/rhea/callback' && request.method === 'GET';
+  const callback = ['/api/rhea/callback', '/api/rhea/mobile-drive-callback'].includes(url.pathname) && request.method === 'GET';
   if ((request.method !== 'GET' && request.headers.get('Origin') !== origin) ||
       (fetchSite && !['same-origin', 'none'].includes(fetchSite) && !callback)) {
     return fail(403, 'RHEA_REQUEST_ORIGIN', 'Abra a operação a partir da página da RHEA.');
@@ -89,7 +89,7 @@ export async function guardRhea(context, { origin, productionBranch, accessPlugi
     });
     if (checkedClaims) return response;
     if (!assertion && request.method === 'GET' &&
-        ['/api/rhea/connect', '/api/rhea/callback'].includes(url.pathname) && response.status === 302) return response;
+        ['/api/rhea/connect', '/api/rhea/callback', '/api/rhea/mobile-drive-connect', '/api/rhea/mobile-drive-callback'].includes(url.pathname) && response.status === 302) return response;
     if (!assertion) return fail(401, 'RHEA_ACCESS_SESSION', 'Entre na RHEA novamente e atualize a conexão.');
     console.warn('[rhea-gate] access_assertion_rejected');
     return fail(403, 'RHEA_ACCESS_REJECTED',

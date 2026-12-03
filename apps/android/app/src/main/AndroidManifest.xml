@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="RHEA" android:theme="@style/RheaWindow" android:icon="@drawable/rhea_mark"
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="RHEA" android:theme="@style/RheaWindow" android:icon="@drawable/rhea_original"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction" android:usesCleartextTraffic="false">
         <activity android:name=".AlphaHomeActivity" android:exported="true"
             android:theme="@style/RheaAlpha">
@@ -27,6 +30,20 @@
         <activity android:name=".ShaftMigrationActivity" android:exported="false"
             android:enableOnBackInvokedCallback="true"
             android:theme="@style/RheaAlpha" />
+        <activity android:name=".LibraryChooserActivity" android:exported="false" android:theme="@style/RheaAlpha" />
+        <activity android:name=".NativeMegaActivity" android:exported="false" android:theme="@style/RheaAlpha" />
+        <activity android:name=".NativeModuleActivity" android:exported="false" android:theme="@style/RheaAlpha" />
+        <activity android:name=".NativeDriveActivity" android:exported="true"
+            android:launchMode="singleTop" android:theme="@style/RheaAlpha">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="org.rhea.workspace" />
+            </intent-filter>
+        </activity>
+        <service android:name=".LibraryWorkService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />

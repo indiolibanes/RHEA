@@ -16,13 +16,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 internal object AlphaPalette {
-    val background = Color.rgb(14, 23, 32)
-    val card = Color.rgb(25, 39, 49)
-    val rule = Color.rgb(49, 70, 81)
-    val text = Color.rgb(244, 248, 244)
-    val muted = Color.rgb(185, 204, 207)
-    val mint = Color.rgb(164, 231, 201)
-    val onMint = Color.rgb(13, 43, 36)
+    val background = Color.rgb(9, 28, 23)
+    val card = Color.rgb(20, 51, 40)
+    val rule = Color.rgb(62, 107, 84)
+    val text = Color.rgb(245, 251, 244)
+    val muted = Color.rgb(193, 220, 200)
+    val mint = Color.rgb(158, 236, 174)
+    val onMint = Color.rgb(11, 39, 26)
 }
 
 /** Corner radii shared by every alpha screen. */

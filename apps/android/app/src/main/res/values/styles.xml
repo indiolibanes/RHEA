@@ -5,17 +5,17 @@
     </style>
     <!-- Alpha screens: same background from launch to content, mint accent in dialogs and progress. -->
     <style name="RheaAlpha" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0e1720</item>
-        <item name="android:statusBarColor">#0e1720</item>
-        <item name="android:navigationBarColor">#0e1720</item>
-        <item name="android:colorAccent">#a4e7c9</item>
+        <item name="android:windowBackground">#091c17</item>
+        <item name="android:statusBarColor">#091c17</item>
+        <item name="android:navigationBarColor">#091c17</item>
+        <item name="android:colorAccent">#9eecae</item>
         <item name="android:alertDialogTheme">@style/RheaAlphaDialog</item>
     </style>
     <style name="RheaAlphaDialog" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorBackground">#192731</item>
-        <item name="android:colorBackgroundFloating">#192731</item>
-        <item name="android:colorAccent">#a4e7c9</item>
-        <item name="android:textColorPrimary">#f4f8f4</item>
-        <item name="android:textColorSecondary">#b9cccf</item>
+        <item name="android:colorBackground">#143328</item>
+        <item name="android:colorBackgroundFloating">#143328</item>
+        <item name="android:colorAccent">#9eecae</item>
+        <item name="android:textColorPrimary">#f5fbf4</item>
+        <item name="android:textColorSecondary">#c1dcc8</item>
     </style>
 </resources>
