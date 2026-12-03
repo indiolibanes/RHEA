@@ -1,10 +1,11 @@
 import { IrisError } from './public-network.mjs';
 import { maxItems, readBytes } from './limits.mjs';
+import { structuredEvidence, robotDirectives } from './strategies.mjs';
 
 const formats = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
 const imageType = /^image\/(?:avif|gif|jpeg|png|webp)$/i;
 const contentPath = /\/(?:albums?|artworks?|collections?|galler(?:y|ies)|illustrations?|media|photo(?:s)?|portfolio|posts?|projects?|works?)(?:\/|$)/i;
-const excludedPath = /\/(?:api|account|auth|comments|contact|explore|followers|following|legal|likes|login|logout|privacy|register|search|settings|signup|terms)(?:\/|$)/i;
+const excludedPath = /\/(?:api|account|auth|comments|contact|explore|followers|following|legal|likes|login|logout|privacy|register|search|settings|signup|terms|share|reposts|recommendations|notifications|messages)(?:\/|$)/i;
 const decorative = /(?:^|[\s/._-])(?:avatar|profile[- ]?(?:picture|pic|photo)|user[- ]?icon|favicon|logo|sprite|placeholder|tracking|pixel|emoji|badge)(?:[\s/._-]|$)/i;
 const attachments = /\.(?:css|js|pdf|zip|svg|ico|woff2?|mp4|webm|xml)$/i;
 
@@ -39,17 +40,25 @@ export async function inspectPage(html, page, network) {
   const pictures = new Map();
   const links = new Map();
   let embedded = '';
+  let embeddedStrategy = '';
   let anchor;
+  let nofollow = false;
+  let noimageindex = false;
+  let extractionLimited = false;
 
-  function image(value, title, rank, linked) {
+  function image(value, title, rank, linked, strategy = 'html-img', credit = '') {
     const file = network.url(value, page);
     if (!file || decorative.test((title ?? '') + ' ' + file.pathname)) return;
     const previous = pictures.get(file.href);
-    if (previous && previous.rank >= rank) return;
-    if (!previous && pictures.size >= 250) return;
+    if (previous && previous.rank >= rank) {
+      previous.item.title ||= titleText(title);
+      previous.item.credit ||= credit;
+      return;
+    }
+    if (!previous && pictures.size >= 250) { extractionLimited = true; return; }
     pictures.set(file.href, {
-      item: { file: file.href, name: filename(file), title: titleText(title), page: page.href,
-        source: null, credit: '', preview: null, size: null },
+      item: { file: file.href, name: filename(file), title: titleText(title) || previous?.item.title || null, page: page.href,
+        source: null, credit: credit || previous?.item.credit || '', preview: null, size: null, discovery: { strategy } },
       rank, linked,
     });
   }
@@ -60,8 +69,10 @@ export async function inspectPage(html, page, network) {
       attachments.test(target.pathname) || formats.test(target.pathname)) return null;
     if (links.size < 250 || links.has(target.href)) {
       links.set(target.href, Math.max(priority, links.get(target.href) ?? 0));
+      return target.href;
     }
-    return target.href;
+    extractionLimited = true;
+    return null;
   }
 
   function readImage(element, rank, linked = null) {
@@ -71,41 +82,38 @@ export async function inspectPage(html, page, network) {
       .map(attribute => element.getAttribute(attribute))
       .concat(...['data-srcset', 'srcset'].map(attribute => pictureSources(element.getAttribute(attribute))))
       .concat(element.getAttribute('src'));
-    const source = choices.find(value => network.url(value, page));
-    image(source, title, rank, linked);
+    const source = choices.find(value => {
+      const target = network.url(value, page);
+      return target && !decorative.test(target.pathname);
+    });
+    image(source, title, rank, linked, 'html-img');
   }
 
-  function structuredImages(raw) {
-    let value;
-    try { value = JSON.parse(raw.trim()); } catch { return; }
-    const pending = [value];
-    for (let inspected = 0; pending.length && inspected < 500; inspected++) {
-      const node = pending.shift();
-      if (Array.isArray(node)) { pending.push(...node.slice(0, 120)); continue; }
-      if (!node || typeof node !== 'object') continue;
-      const types = [node['@type']].flat();
-      if (types.some(type => /(?:^|\/)ImageObject$/.test(type ?? ''))) {
-        image(node.contentUrl || node.url, node.caption || node.name, 3, null);
-      }
-      for (const key of ['image', 'primaryImageOfPage']) {
-        for (const result of [node[key]].flat().slice(0, 100)) {
-          if (typeof result === 'string') image(result, node.headline || node.name, 3, null);
-          else pending.push(result);
-        }
-      }
-      for (const key of ['@graph', 'mainEntity', 'itemListElement', 'item', 'hasPart', 'associatedMedia']) {
-        if (node[key]) pending.push(node[key]);
-      }
+  function structuredImages(raw, strategy) {
+    const evidence = structuredEvidence(raw, strategy);
+    extractionLimited ||= evidence.limited;
+    for (const candidate of evidence.images) {
+      image(candidate.value, candidate.title, 4, null, candidate.strategy, candidate.credit);
     }
+    for (const candidate of evidence.links) if (related(candidate)) link(candidate, 2);
+  }
+
+  function related(value) {
+    const target = network.url(value, page);
+    if (!target || target.origin !== page.origin) return false;
+    const subpath = page.pathname.replace(/\/$/, '') + '/';
+    return contentPath.test(target.pathname) ||
+      (subpath !== '/' && target.pathname.startsWith(subpath));
   }
 
   const rewriter = new HTMLRewriter()
     .on('a[href]', { element(element) {
       const value = element.getAttribute('href');
       const target = network.url(value, page);
-      const rel = element.getAttribute('rel')?.split(/\s+/) ?? [];
+      const rel = element.getAttribute('rel')?.toLowerCase().split(/\s+/) ?? [];
+      if (rel.includes('nofollow')) { anchor = null; return; }
       if (target && formats.test(target.pathname)) {
-        image(value, element.getAttribute('title'), 5, null);
+        image(value, element.getAttribute('title'), 5, null, 'direct-link');
         return;
       }
       if (rel.includes('next')) link(value, 4);
@@ -115,38 +123,52 @@ export async function inspectPage(html, page, network) {
     .on('main a[href], article a[href], [role="main"] a[href]', { element(element) {
       const value = element.getAttribute('href');
       const target = network.url(value, page);
-      const subpath = page.pathname.replace(/\/$/, '') + '/';
-      if (!target) return;
+      if (!target || /(?:^|\s)nofollow(?:\s|$)/i.test(element.getAttribute('rel') ?? '')) return;
       const pagination = target.pathname === page.pathname &&
         ['page', 'pagina', 'offset', 'cursor'].some(key => target.searchParams.has(key) &&
           target.searchParams.get(key) !== page.searchParams.get(key));
       if (pagination) link(value, 3);
-      else if (contentPath.test(target.pathname) || (subpath !== '/' && target.pathname.startsWith(subpath))) link(value, 2);
+      else if (related(value)) link(value, 2);
     } })
-    .on('link[rel~="next"]', { element(element) { link(element.getAttribute('href'), 4); } })
-    .on('img', { element(element) { readImage(element, 1, anchor ? link(anchor.value, 1) : null); } })
+    .on('link[rel~="next"]', { element(element) {
+      if (!/(?:^|\s)nofollow(?:\s|$)/i.test(element.getAttribute('rel') ?? '')) link(element.getAttribute('href'), 4);
+    } })
+    .on('img', { element(element) { readImage(element, 1); } })
     .on('main img, article img, [role="main"] img, figure img', { element(element) {
-      const linked = anchor ? link(anchor.value, 3) : null;
+      const linked = anchor && related(anchor.value) ? link(anchor.value, 3) : null;
       readImage(element, 4, linked);
     } })
     .on('picture source[srcset]', { element(element) {
-      image(pictureSources(element.getAttribute('srcset')).find(value => network.url(value, page)), null, 1,
-        anchor ? link(anchor.value, 1) : null);
+      image(pictureSources(element.getAttribute('srcset')).find(value => network.url(value, page)), null, 1, null, 'picture-srcset');
+    } })
+    .on('main picture source[srcset], article picture source[srcset], figure picture source[srcset], [role="main"] picture source[srcset]', { element(element) {
+      image(pictureSources(element.getAttribute('srcset')).find(value => network.url(value, page)), null, 4,
+        anchor && related(anchor.value) ? link(anchor.value, 3) : null, 'picture-srcset');
     } })
     .on('meta[property="og:image"], meta[property="og:image:secure_url"], meta[name="twitter:image"]', {
-      element: element => image(element.getAttribute('content'), null, 2, null),
+      element: element => image(element.getAttribute('content'), null, 2, null, 'social-metadata'),
     })
-    .on('script[type="application/ld+json"]', {
-      element() { embedded = ''; },
+    .on('meta[name="robots"], meta[name="rhea-iris"]', { element(element) {
+      const policy = robotDirectives(element.getAttribute('content'));
+      nofollow ||= policy.nofollow;
+      noimageindex ||= policy.noimageindex;
+    } })
+    .on('script[type="application/ld+json"], script[type="application/json"]', {
+      element(element) {
+        embedded = '';
+        embeddedStrategy = element.getAttribute('type') === 'application/ld+json' ? 'json-ld' : 'embedded-json';
+      },
       text(chunk) {
         if (embedded.length <= 64 * 1024) embedded += chunk.text.slice(0, 64 * 1024 + 1);
-        if (chunk.lastInTextNode && embedded.length <= 64 * 1024) structuredImages(embedded);
+        if (chunk.lastInTextNode && embedded.length <= 64 * 1024) structuredImages(embedded, embeddedStrategy);
+        if (embedded.length > 64 * 1024) extractionLimited = true;
       },
     });
 
   await rewriter.transform(new Response(html.stream(), { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })).arrayBuffer();
   const prioritized = [...links].sort((a, b) => b[1] - a[1]).map(([href]) => href);
-  return { pictures: [...pictures.values()], links: prioritized };
+  return { pictures: noimageindex ? [] : [...pictures.values()], links: nofollow ? [] : prioritized,
+    policy: { nofollow, noimageindex }, limited: extractionLimited };
 }
 
 function pageFailure(status) {
@@ -164,83 +186,115 @@ async function readPage(url, network, signal, parse, root) {
     throw pageFailure(response.status);
   }
   const type = response.headers.get('Content-Type')?.split(';')[0].trim() ?? '';
+  const headerPolicy = robotDirectives(response.headers.get('X-Robots-Tag'));
   if (imageType.test(type)) {
     await response.body?.cancel();
-    return { page, pictures: [{ rank: 5, linked: null, item: {
+    return { page, pictures: headerPolicy.noimageindex ? [] : [{ rank: 5, linked: null, item: {
       file: page.href, name: filename(page), title: null, page: page.href, source: null, credit: '', preview: null, size: null,
-    } }], links: [] };
+      discovery: { strategy: 'direct-image' },
+    } }], links: [], policy: headerPolicy };
   }
   if (!/^(?:text\/html|application\/xhtml\+xml)$/i.test(type)) {
     await response.body?.cancel();
     throw new IrisError(415, 'A fonte não retornou HTML ou uma imagem compatível.');
   }
-  return { page, ...await parse(await readBytes(response, htmlBudget, signal), page, network) };
+  const result = await parse(await readBytes(response, htmlBudget, signal), page, network);
+  return { page, ...result, pictures: headerPolicy.noimageindex || result.policy?.noimageindex ? [] : result.pictures,
+    links: headerPolicy.nofollow || result.policy?.nofollow ? [] : result.links, policy: {
+      nofollow: headerPolicy.nofollow || result.policy?.nofollow || false,
+      noimageindex: headerPolicy.noimageindex || result.policy?.noimageindex || false,
+    } };
 }
 
 export async function discoverPublic(root, cursor, network, signal, parse = inspectPage) {
   const initial = cursor ?? { queue: [[root.pathname + root.search, 0]], visited: [], origin: root.origin, limited: false };
-  const queue = initial.queue;
+  const queue = initial.queue.map(entry => [...entry]);
   const visited = new Set(initial.visited);
   const items = new Map();
+  const reasons = new Set(initial.reasons ?? []);
   let limited = initial.limited;
   let origin = initial.origin;
   let skipped = 0;
+  let scanned = 0;
+  let reads = initial.reads ?? visited.size;
+  let policyRestricted = 0;
   const deadline = Date.now() + batchTime;
+  const markLimit = reason => { limited = true; reasons.add(reason); };
+  const state = () => ({ queue, visited: [...visited], origin, limited, reads, reasons: [...reasons] });
+  const stateBytes = () => new TextEncoder().encode(JSON.stringify(state())).length;
 
-  // The next batch retains the frontier rather than making earlier requests again.
-  for (let count = 0; queue.length && count < pageBudget && visited.size < totalBudget; count++) {
+  // Retain the frontier. A partially consumed page is read again with an
+  // offset; the extra read counts against the same global exploration budget.
+  for (let count = 0; queue.length && count < pageBudget && reads < totalBudget; count++) {
     signal.throwIfAborted();
     if (count > 0 && Date.now() >= deadline) break;
-    const [path, depth] = queue.shift();
-    const isFirst = !visited.size;
+    const [path, depth, offset = 0] = queue.shift();
+    const isFirst = !reads;
     const current = network.url(origin + path);
-    if (!current || current.origin !== origin || visited.has(path)) continue;
+    if (!current || current.origin !== origin || (visited.has(path) && !offset)) continue;
     visited.add(path);
+    reads++;
     let result;
     try { result = await readPage(current, network, signal, parse, root); }
     catch (error) {
       signal.throwIfAborted();
       if (isFirst || error.status === 429) throw error;
       skipped++;
+      if (error.status === 403) policyRestricted++;
+      if (offset) markLimit('resume-unavailable');
       continue;
     }
+    scanned++;
     if (isFirst) origin = result.page.origin;
-    visited.add(result.page.pathname + result.page.search);
-    const scheduled = new Set();
-    for (const href of result.links) {
+    const finalPath = result.page.pathname + result.page.search;
+    if (!offset && finalPath !== path && visited.has(finalPath)) continue;
+    visited.add(finalPath);
+    if (result.limited) markLimit('extraction');
+    if (result.policy?.nofollow || result.policy?.noimageindex) policyRestricted++;
+    if (!offset) for (const href of result.links) {
       const url = network.url(href);
       if (!url || url.origin !== origin) continue;
       const candidate = url.pathname + url.search;
-      if (url.href === result.page.href || visited.has(candidate)) continue;
-      if (queue.some(([queued]) => queued === candidate)) {
-        scheduled.add(href);
-        continue;
-      }
-      if (depth >= maxDepth || queue.length >= queueBudget) { limited = true; continue; }
-      const entry = [candidate, depth + 1];
-      queue.push(entry);
-      if (new TextEncoder().encode(JSON.stringify({ queue, visited: [...visited] })).length > cursorBudget) {
-        queue.pop();
-        limited = true;
-        continue;
-      }
-      scheduled.add(href);
+      if (url.href === result.page.href || visited.has(candidate) || queue.some(([queued]) => queued === candidate)) continue;
+      if (depth >= maxDepth) { markLimit('depth'); continue; }
+      if (queue.length >= queueBudget) { markLimit('queue'); continue; }
+      queue.push([candidate, depth + 1]);
+      if (stateBytes() > cursorBudget) { queue.pop(); markLimit('cursor'); }
     }
-    const available = result.pictures.filter(picture => !scheduled.has(picture.linked));
+    // Keep thumbnail evidence if the linked detail page is unavailable.
+    // Rank strong content above weak/social fallback without dropping all
+    // other media just because an image has a direct original link.
+    const available = [...result.pictures].sort((a, b) => b.rank - a.rank);
     const strongest = Math.max(0, ...available.map(picture => picture.rank));
-    for (const { rank, item } of available) {
-      if (strongest >= 4 ? rank < 3 : rank < strongest) continue;
-      if (items.size >= maxItems && !items.has(item.file)) { limited = true; break; }
-      items.set(item.file, item);
+    const eligible = strongest >= 3 ? available.filter(picture => picture.rank >= 3) : available;
+    for (let index = offset; index < eligible.length; index++) {
+      const { item } = eligible[index];
+      if (items.size >= maxItems && !items.has(item.file)) {
+        // Resume the same final page, ahead of the remaining frontier.
+        if (queue.length >= queueBudget) { queue.pop(); markLimit('queue'); }
+        queue.unshift([finalPath, depth, index]);
+        if (stateBytes() > cursorBudget) { queue.shift(); markLimit('cursor'); }
+        break;
+      }
+      if (!items.has(item.file)) items.set(item.file, { ...item, discovery: {
+        strategy: item.discovery?.strategy ?? 'html-img', depth,
+      } });
     }
     if (items.size >= maxItems) break;
   }
-  const more = queue.length > 0 && visited.size < totalBudget;
+  if (queue.length && reads >= totalBudget) markLimit('total-pages');
+  // Never emit a signed cursor beyond its payload budget, even after a redirect.
+  while (queue.length && stateBytes() > cursorBudget) { queue.pop(); markLimit('cursor'); }
+  const more = queue.length > 0 && reads < totalBudget;
+  const strategies = {};
+  for (const item of items.values()) strategies[item.discovery.strategy] = (strategies[item.discovery.strategy] ?? 0) + 1;
   return {
     label: new URL(origin).hostname,
     items: [...items.values()],
-    cursor: more ? { queue, visited: [...visited], origin, limited } : null,
-    limited: limited || (queue.length > 0 && !more),
-    skipped,
+    cursor: more ? state() : null,
+    limited, skipped,
+    discovery: { mode: 'public', scanned, totalReads: reads, queued: more ? queue.length : 0,
+      policyRestricted, limitReasons: [...reasons], strategies,
+      status: items.size ? 'found' : more ? 'continue' : limited ? 'limited' : policyRestricted ? 'policy-restricted' : 'no-public-image-evidence' },
   };
 }
