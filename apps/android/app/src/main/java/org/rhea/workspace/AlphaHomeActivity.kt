@@ -30,9 +30,9 @@ class AlphaHomeActivity : Activity() {
         val body = alphaRoot()
         addHeading(body)
         addWorkspace(body)
-        addSection(body, "Neste aparelho", listOf(
-            Module("Organizar Shaft", "Mover ilustrações por artista", R.drawable.ic_alpha_shaft) {
-                startActivity(Intent(this, ShaftMigrationActivity::class.java))
+        addSection(body, "Biblioteca", listOf(
+            Module("Organizar biblioteca", "Shaft no aparelho e Pixiv no Drive", R.drawable.ic_alpha_shaft) {
+                startActivity(Intent(this, LibraryChooserActivity::class.java))
             },
             Module("Arquivos locais", "Abrir, compartilhar e salvar atalhos", R.drawable.ic_alpha_files) {
                 startActivity(Intent(this, AlphaFilesActivity::class.java))
@@ -46,7 +46,7 @@ class AlphaHomeActivity : Activity() {
         ))
         addSection(body, "Biblioteca e mídias", listOf(
             route("Telegram", "Catálogo, metadados e reconstrução", R.drawable.ic_alpha_telegram, AlphaDestination.TELEGRAM),
-            route("Íris", "Galerias públicas e pacotes de mídia", R.drawable.ic_alpha_iris, AlphaDestination.IRIS),
+            route("Íris", "Galerias públicas e pacotes de mídia", R.drawable.iris_original, AlphaDestination.IRIS),
             route("Catálogo do Drive", "Ilustrações e busca por referência", R.drawable.ic_alpha_catalog, AlphaDestination.CATALOG),
         ))
         addSection(body, "Assistentes", listOf(
@@ -60,10 +60,7 @@ class AlphaHomeActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heading.addView(ImageView(this).apply {
-            setImageResource(R.drawable.rhea_mark)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(alphaDp(42), alphaDp(42)).apply { marginEnd = alphaDp(12) })
+        heading.addView(RheaBrand(this), LinearLayout.LayoutParams(alphaDp(62), alphaDp(62)).apply { marginEnd = alphaDp(12) })
         heading.addView(alphaTitle("RHEA"), LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(alphaText("Alpha", 13, AlphaPalette.mint, weight = true).apply {
             background = alphaBackground(AlphaPalette.card, AlphaShape.TAG, AlphaPalette.rule)
@@ -78,23 +75,23 @@ class AlphaHomeActivity : Activity() {
             background = alphaBackground(AlphaPalette.card, AlphaShape.SURFACE, AlphaPalette.rule)
             setPadding(alphaDp(16), alphaDp(16), alphaDp(16), alphaDp(16))
         }
-        card.alphaAdd(alphaText("Workspace web", 16, weight = true))
+        card.alphaAdd(alphaText("Workspace", 16, weight = true))
         hostLabel = alphaText("", 14, AlphaPalette.muted)
         card.alphaAdd(hostLabel, 4)
-        card.alphaAdd(alphaText("Drive, mídias e assistentes abrem no navegador.", 13, AlphaPalette.muted), 4)
         hostAction = alphaButton("", primary = true) {
-            if (workspace == null) configure(null) else open(AlphaDestination.HOME)
+            if (workspace == null) configure(null) else open(AlphaDestination.DRIVE)
         }
         card.alphaAdd(hostAction, 12)
         changeHost = alphaButton("Alterar endereço") { configure(null) }
         card.alphaAdd(changeHost, 8)
+        card.alphaAdd(alphaButton("Área de trabalho web") { open(AlphaDestination.HOME) }, 8)
         body.alphaAdd(card, 16)
         refreshHost()
     }
 
     private fun refreshHost() {
         hostLabel.text = workspace?.label ?: "Informe o endereço da sua instalação."
-        hostAction.text = if (workspace == null) "Configurar endereço" else "Abrir a RHEA web"
+        hostAction.text = if (workspace == null) "Configurar endereço" else "Abrir o Drive"
         changeHost.visibility = if (workspace == null) View.GONE else View.VISIBLE
     }
 
@@ -121,7 +118,7 @@ class AlphaHomeActivity : Activity() {
                     setOnClickListener { item.open() }
                     addView(ImageView(this@AlphaHomeActivity).apply {
                         setImageResource(item.icon)
-                        setColorFilter(AlphaPalette.mint)
+                        if (item.icon != R.drawable.iris_original) setColorFilter(AlphaPalette.mint)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }, LinearLayout.LayoutParams(alphaDp(24), alphaDp(24)))
                     alphaAdd(alphaText(item.label, 16, weight = true), 8)
@@ -175,9 +172,21 @@ class AlphaHomeActivity : Activity() {
     }
 
     private fun open(destination: AlphaDestination) {
+        if (destination == AlphaDestination.MEGA) {
+            startActivity(Intent(this, NativeMegaActivity::class.java))
+            return
+        }
         val configured = workspace
         if (configured == null) {
             configure(destination)
+            return
+        }
+        if (destination in setOf(AlphaDestination.DRIVE, AlphaDestination.DRIVE_SETTINGS, AlphaDestination.UPLOAD)) {
+            startActivity(Intent(this, NativeDriveActivity::class.java))
+            return
+        }
+        if (destination in NativeModuleActivity.supported) {
+            startActivity(Intent(this, NativeModuleActivity::class.java).putExtra("module", destination.name))
             return
         }
         val browser = Intent(Intent.ACTION_VIEW, Uri.parse(configured.url(destination))).apply {

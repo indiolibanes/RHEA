@@ -43,8 +43,7 @@ class ShaftMigrationActivity : Activity() {
     private var tree: Uri? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val retained = lastNonConfigurationInstance as? ShaftSession
-        session = retained ?: ShaftSession(applicationContext)
+        session = ShaftSession.get(applicationContext)
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback = OnBackInvokedCallback(::leave)
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -79,11 +78,13 @@ class ShaftMigrationActivity : Activity() {
             session.state.collect { current ->
                 if (current.stage == null && current.leaveAfterPause) {
                     Toast.makeText(this@ShaftMigrationActivity, current.notice, Toast.LENGTH_LONG).show()
+                    session.acknowledgeLeave()
                     finish()
                 } else render(current)
             }
         }
-        if (retained == null) tree?.let(session::check)
+        val state = session.state.value
+        if (state.stage == null && state.scan == null && state.notice.isBlank()) tree?.let(session::check)
     }
 
     private fun leave() {
@@ -91,9 +92,9 @@ class ShaftMigrationActivity : Activity() {
             finish()
             return
         }
-        AlertDialog.Builder(this).setTitle("Pausar a movimentação e sair?")
-            .setMessage("A RHEA termina o arquivo atual antes de fechar. As imagens já movidas ficam no destino.")
-            .setNegativeButton("Continuar movendo", null)
+        AlertDialog.Builder(this).setTitle("Voltar à biblioteca?")
+            .setMessage("A movimentação pode continuar em segundo plano. Se pausar, a RHEA termina o arquivo atual antes de sair.")
+            .setNegativeButton("Continuar em segundo plano") { _, _ -> finish() }
             .setPositiveButton("Pausar e sair") { _, _ -> session.pause(leave = true) }
             .show()
     }
@@ -239,15 +240,11 @@ class ShaftMigrationActivity : Activity() {
         button.setOnClickListener { callback() }
     }
 
-    @Deprecated("Retains work and the preview across activity configuration changes.")
-    override fun onRetainNonConfigurationInstance(): Any = session
-
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
         }
         uiScope.cancel()
-        if (!isChangingConfigurations) session.close()
         super.onDestroy()
     }
 }

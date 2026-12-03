@@ -8,7 +8,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -26,7 +25,13 @@ internal data class ShaftScreenState(
     val notice: String = "",
 )
 
-internal class ShaftSession(private val app: Context) {
+internal class ShaftSession private constructor(private val app: Context) {
+    companion object {
+        private var shared: ShaftSession? = null
+        fun get(context: Context): ShaftSession =
+            shared ?: ShaftSession(context.applicationContext).also { shared = it }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pause = AtomicBoolean()
     private val mutable = MutableStateFlow(ShaftScreenState())
@@ -59,6 +64,13 @@ internal class ShaftSession(private val app: Context) {
 
     private fun run(stage: ShaftStage, work: suspend () -> Unit) {
         if (mutable.value.stage != null) return
+        val operation = LibraryWork.start(app, "Organizar biblioteca · Shaft", ShaftMigrationActivity::class.java) {
+            pause()
+        }
+        if (operation == null) {
+            notice("Não foi possível iniciar. Volte ao app ou aguarde a operação em andamento.")
+            return
+        }
         pause.set(false)
         mutable.value = ShaftScreenState(stage = stage)
         scope.launch {
@@ -76,6 +88,7 @@ internal class ShaftSession(private val app: Context) {
                 notice("A operação foi interrompida. Verifique a pasta para retomar.")
             } finally {
                 mutable.update { it.copy(stage = null, pausing = false) }
+                LibraryWork.finish(operation)
             }
         }
     }
@@ -84,7 +97,7 @@ internal class ShaftSession(private val app: Context) {
         mutable.update { it.copy(done = done, total = total) }
     }
 
-    fun close() {
-        scope.cancel()
+    fun acknowledgeLeave() {
+        mutable.update { it.copy(leaveAfterPause = false) }
     }
 }

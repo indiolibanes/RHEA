@@ -1,6 +1,7 @@
 import { intentLifetime } from '../../../src/rhea/mcp/admission.mjs';
 import { storage } from '../../../src/rhea/mcp/storage.mjs';
-import { driveLinks } from '../../../src/rhea/mcp/drive-link.mjs';
+import { driveLinks, fullDriveScope } from '../../../src/rhea/mcp/drive-link.mjs';
+import { mobileDrive, mobileDriveConfiguration } from '../../../src/rhea/mobile-drive.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
 import { driveFiles, DriveError, maxFile, publicFile, uploadEndpoint, uploadMetadata } from '../../../src/rhea/drive-files.mjs';
@@ -15,6 +16,7 @@ const google = 'https://www.googleapis.com';
 const drive = google + '/drive/v3';
 const scope = 'https://www.googleapis.com/auth/drive.file';
 const stateCookie = '__Host-rhea-oauth';
+const fullStateCookie = '__Host-rhea-full-drive-oauth';
 const mcpIntentCookie = '__Host-rhea-mcp-intent';
 const sessionCookie = '__Host-rhea-drive';
 const chunkSize = 2 * 1024 ** 2;
@@ -88,8 +90,9 @@ function driveSetupIssue(env) {
   return null;
 }
 
-function oauthFailure(reason, clear = true) {
+function oauthFailure(reason, clear = true, full = false) {
   console.warn('[rhea-oauth] authorization_incomplete', { reason });
+  if (full) return mobileOAuthResult(false, clear);
   return redirect('/rhea?' + new URLSearchParams({ drive: reason }) + '#armazenamento',
     clear ? [cookie(stateCookie, '', 0)] : []);
 }
@@ -116,48 +119,58 @@ async function googleFetch(path, token, options = {}) {
 }
 const query = (url, params) => url + '?' + new URLSearchParams(params);
 const postJson = value => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-async function connect(env, sub, callbackUrl) {
+function mobileOAuthResult(success, clear = true) {
+  const title = success ? 'Drive conectado à RHEA' : 'A conexão ao Drive não foi concluída';
+  return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' +
+    title + '</title><main><h1>' + title + '</h1><p><a href="org.rhea.workspace:/drive/connected">Voltar à RHEA no Android</a></p></main></html>',
+  { status: success ? 200 : 400, headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
+    ...(clear ? { 'Set-Cookie': cookie(fullStateCookie, '', 0) } : {}) } });
+}
+
+async function connect(env, sub, callbackUrl, full = null) {
   const state = encode(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
-  const offline = Boolean(persistentDrive(env));
-  const proof = await seal(env.RHEA_COOKIE_KEY, 'oauth', { sub, state, verifier, offline, exp: now() + 600 });
+  const offline = Boolean(full || persistentDrive(env));
+  const proof = await seal(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', { sub, state, verifier, offline, full: Boolean(full), exp: now() + 600 });
   return redirect(query('https://accounts.google.com/o/oauth2/v2/auth', {
-    client_id: env.RHEA_GOOGLE_CLIENT_ID, redirect_uri: callbackUrl, response_type: 'code',
-    scope, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: offline ? 'offline' : 'online', prompt: offline ? 'consent select_account' : 'select_account',
-  }), [cookie(stateCookie, proof, 600)]);
+    client_id: full?.clientId ?? env.RHEA_GOOGLE_CLIENT_ID, redirect_uri: callbackUrl, response_type: 'code',
+    scope: full ? fullDriveScope : scope, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: offline ? 'offline' : 'online', prompt: offline ? 'consent select_account' : 'select_account',
+  }), [cookie(full ? fullStateCookie : stateCookie, proof, 600)]);
 }
-async function callback(env, request, url, sub) {
-  const callbackUrl = url.origin + '/api/rhea/callback';
+async function callback(env, request, url, sub, full = null) {
+  const callbackUrl = url.origin + (full ? '/api/rhea/mobile-drive-callback' : '/api/rhea/callback');
+  const proofCookie = full ? fullStateCookie : stateCookie;
+  const failOAuth = (reason, clear = true) => oauthFailure(reason, clear, Boolean(full));
   // Only bounded presence flags, never OAuth codes/state values, credentials or cookies.
   console.info('[rhea-oauth] callback_received', {
-    oauthProofCookiePresent: Boolean(readCookie(request, stateCookie)),
+    oauthProofCookiePresent: Boolean(readCookie(request, proofCookie)),
     authorizationCodePresent: url.searchParams.has('code'),
     providerErrorPresent: url.searchParams.has('error'),
   });
-  const proof = await open(env.RHEA_COOKIE_KEY, 'oauth', readCookie(request, stateCookie), sub);
-  if (!proof || proof.state !== url.searchParams.get('state')) return oauthFailure('oauth_state', false);
-  if (url.searchParams.get('error') === 'access_denied') return oauthFailure('oauth_consent');
+  const proof = await open(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', readCookie(request, proofCookie), sub);
+  if (!proof || Boolean(proof.full) !== Boolean(full) || proof.state !== url.searchParams.get('state')) return failOAuth('oauth_state', false);
+  if (url.searchParams.get('error') === 'access_denied') return failOAuth('oauth_consent');
   const code = url.searchParams.get('code');
-  if (!code || code.length > 2048) return oauthFailure('oauth_code');
+  if (!code || code.length > 2048) return failOAuth('oauth_code');
   // Token exchange MUST run only once with the matching PKCE verifier. On error,
   // log only fixed categories + HTTP status, never the code or Google's payload.
   let response;
   try {
     response = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15_000), body: new URLSearchParams({
-        grant_type: 'authorization_code', code, client_id: env.RHEA_GOOGLE_CLIENT_ID,
-        client_secret: env.RHEA_GOOGLE_CLIENT_SECRET, redirect_uri: callbackUrl, code_verifier: proof.verifier,
+        grant_type: 'authorization_code', code, client_id: full?.clientId ?? env.RHEA_GOOGLE_CLIENT_ID,
+        client_secret: full?.clientSecret ?? env.RHEA_GOOGLE_CLIENT_SECRET, redirect_uri: callbackUrl, code_verifier: proof.verifier,
       }),
     });
   } catch (error) {
-    return oauthFailure(tokenTransportFailure(error));
+    return failOAuth(tokenTransportFailure(error));
   }
   // Cloudflare Workers rejects redirect: 'error' before network I/O.
   // Handle 3xx manually: never forward a one-time OAuth code or client secret to a redirect target.
   if (response.status >= 300 && response.status < 400) {
     console.warn('[rhea-oauth] token_exchange_redirect_rejected', { httpStatus: response.status });
-    return oauthFailure('oauth_token_redirect');
+    return failOAuth('oauth_token_redirect');
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -165,33 +178,34 @@ async function callback(env, request, url, sub) {
     console.warn('[rhea-oauth] token_exchange_rejected', {
       category: reason, httpStatus: response.status,
     });
-    return oauthFailure(reason);
+    return failOAuth(reason);
   }
   let payload;
   try { payload = await response.json(); }
-  catch { return oauthFailure('oauth_token_response'); }
+  catch { return failOAuth('oauth_token_response'); }
   const { access_token: token, expires_in: duration, scope: granted } = payload ?? {};
   if (typeof token !== 'string' || !token || !Number.isFinite(duration) || duration < 60) {
-    return oauthFailure('oauth_token_response');
+    return failOAuth('oauth_token_response');
   }
-  if (typeof granted !== 'string' || granted.trim() !== scope) return oauthFailure('oauth_scope');
+  if (typeof granted !== 'string' || granted.trim() !== (full ? fullDriveScope : scope)) return failOAuth('oauth_scope');
   let user;
   try {
     const about = await googleFetch(query(drive + '/about', { fields: 'user(displayName,emailAddress,permissionId)' }),
       token, { signal: AbortSignal.timeout(15_000) });
     ({ user } = await about.json());
   } catch {
-    return oauthFailure('oauth_drive');
+    return failOAuth('oauth_drive');
   }
-  if (!user?.permissionId) return oauthFailure('oauth_drive');
+  if (!user?.permissionId) return failOAuth('oauth_drive');
   const age = Math.min(duration - 30, 3600);
   const values = { sub, token, account: user.permissionId, name: user.emailAddress || user.displayName || 'Google Drive', exp: now() + age };
   if (proof.offline) {
     if (typeof payload.refresh_token !== 'string' || !payload.refresh_token || payload.refresh_token.length > 4096) {
-      return oauthFailure('oauth_offline');
+      return failOAuth('oauth_offline');
     }
-    const linked = await persistentDrive(env)?.connect(sub, values, payload.refresh_token);
-    if (!linked) return oauthFailure('oauth_link_changed');
+    const linked = await (full?.links ?? persistentDrive(env))?.connect(sub, values, payload.refresh_token);
+    if (!linked) return failOAuth('oauth_link_changed');
+    if (full) return mobileOAuthResult(true);
     return redirect('/rhea?drive=connected#armazenamento', [cookie(stateCookie, '', 0), cookie(sessionCookie, '', 0)]);
   }
   const session = await seal(env.RHEA_COOKIE_KEY, 'drive', values);
@@ -248,7 +262,7 @@ async function startUpload(env, request, sub, session, service) {
   options.headers['X-Upload-Content-Type'] = draft.mimeType;
   options.headers['X-Upload-Content-Length'] = String(draft.size);
   let response;
-  try { response = await service.call(query(uploadEndpoint, { uploadType: 'resumable', fields: 'id,size' }), options); }
+  try { response = await service.call(query(uploadEndpoint, { uploadType: 'resumable', fields: 'id,size', ...(service.sharedDrives ? { supportsAllDrives: 'true' } : {}) }), options); }
   catch (error) {
     if (error.status !== 409) throw error;
     const file = await verifiedUpload(service, draft);
@@ -351,7 +365,9 @@ async function download(url, service) {
   } });
 }
 
-const methods = { status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
+const methods = { 'mobile-drive': 'GET', 'mobile-drive-connect': 'GET', 'mobile-drive-callback': 'GET',
+  'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
+  'mobile-drive-reserve': 'POST', 'mobile-drive-start': 'POST', 'mobile-drive-chunk': 'PUT', status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
   'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
   files: 'GET', preview: 'GET', download: 'GET', metadata: 'GET', 'telegram-reference': 'GET', bootstrap: 'POST', reserve: 'POST',
@@ -364,6 +380,40 @@ export async function onRequest({ request, env, data, params }) {
   if (!Object.hasOwn(methods, action) || request.method !== methods[action]) return json({ error: 'Operação indisponível.' }, 405);
   const url = new URL(request.url);
   try {
+    if (action.startsWith('mobile-drive')) {
+      const full = mobileDriveConfiguration(env);
+      if (!full) return json({ configured: false, error: 'O acesso completo ao Drive precisa ser habilitado no servidor.' }, 503);
+      if (action === 'mobile-drive-connect') return connect(env, sub, url.origin + '/api/rhea/mobile-drive-callback', full);
+      if (action === 'mobile-drive-callback') return callback(env, request, url, sub, full);
+      if (action === 'mobile-drive-disconnect') {
+        await full.links.disconnect(sub);
+        return json({ connected: false });
+      }
+      const { session } = await full.links.session(sub);
+      if (!session) return json({ configured: true, connected: false });
+      const service = mobileDrive(session.token);
+      const subject = 'full-drive:' + sub + ':' + session.linkId;
+      if (action === 'mobile-drive-download') {
+        if (request.headers.get('X-Rhea-Account') !== session.account) throw new RheaError(409, 'A conta mudou desde a seleção.');
+        return await download(url, service);
+      }
+      if (['mobile-drive-reserve', 'mobile-drive-start', 'mobile-drive-chunk'].includes(action)) {
+        if (request.headers.get('X-Rhea-Account') !== session.account) throw new RheaError(409, 'A conta mudou desde a seleção.');
+        if (action === 'mobile-drive-reserve') return await reserveUpload(env, request, subject, session, service);
+        if (action === 'mobile-drive-start') return await startUpload(env, request, subject, session, service);
+        return await writeChunk(env, request, subject, session, service);
+      }
+      if (action === 'mobile-drive-organize') {
+        const input = await bodyJson(request);
+        if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou desde a prévia.');
+        return json({ changes: await service.organize(input) });
+      }
+      const listing = url.searchParams.has('list') ? await service.children({
+        folder: url.searchParams.get('folder') ?? 'root', page: url.searchParams.get('page') ?? '',
+        search: url.searchParams.get('search') ?? '', view: url.searchParams.get('view') ?? '',
+      }) : {};
+      return json({ configured: true, connected: true, account: session.account, name: session.name, ...listing });
+    }
     const collections = imageCatalogAccess(env, sub);
     if (action.startsWith('image-catalog-')) {
       if (!collections) throw new RheaError(404, 'O catálogo está indisponível para esta sessão.');
@@ -488,7 +538,7 @@ export async function onRequest({ request, env, data, params }) {
     if (action === 'folder') return json({ file: await service.createFolder(input.parent ?? null, input.name, input.uploadId) }, 201);
     return json({ file: await service.change(action, input.id, input) });
   } catch (error) {
-    if (action === 'callback') return oauthFailure('oauth_exchange');
+    if (action === 'callback' || action === 'mobile-drive-callback') return oauthFailure('oauth_exchange', true, action !== 'callback');
     if (error instanceof RheaError || error instanceof DriveError) return json({ error: error.message, code: error.code }, error.status);
     return json({ error: 'A operação não foi concluída. Tente novamente.' }, 502);
   }
