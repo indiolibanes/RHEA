@@ -133,7 +133,7 @@ function anchorLabels(groups, remaining, sections) {
 }
 
 // Include every compatible attachment of a selected Requests album in the plan the user reviews.
-function planIntakeAlbums(works, intakePosts, letter) {
+function planIntakeAlbums(works, intakePosts, letter, unordered) {
   const incoming = works.filter(group => letterFor(group.title) === letter)
     .map(group => ({ ...group, posts: [...group.posts], origin: 'intake' }));
   const selected = new Map();
@@ -156,6 +156,14 @@ function planIntakeAlbums(works, intakePosts, letter) {
   const includedAlbumPosts = [];
   for (const [album, posts] of albums) {
     const extra = posts.filter(post => !selected.has(post.id));
+    const owners = new Set(posts.map(post => selected.get(post.id)).filter(Boolean));
+    if (unordered && (extra.length || owners.size > 1)) {
+      for (const post of posts) retained.add(post.id);
+      heldAlbums.push({ ids: posts.map(post => post.id).sort((a, b) => a - b),
+        blockedBy: (extra[0] ?? posts.find(post => selected.get(post.id) !== albumOwners.get(album))).id,
+        reason: 'mixed_identity' });
+      continue;
+    }
     if (!extra.length) continue;
     const incompatible = posts.find(post => post.kind !== 'document' || !post.filename || post.protected ||
       (labeled.has(post.id) && ![letter, '#'].includes(labeled.get(post.id))));
@@ -176,7 +184,87 @@ function planIntakeAlbums(works, intakePosts, letter) {
   return { incoming: incoming.filter(group => group.posts.length), heldAlbums, includedAlbumPosts };
 }
 
-export function planLetterRebuild({ letter, currentPosts, intakePosts = [], intakeGroup, intakeTitle, intakeWorks, reference, complete }) {
+// Plan a header only when its title selects a single work, or a direct reply identifies the
+// edition among several works with that title. Multiple competing headers stay for review.
+function unorderedHeaders(groups, sections, posts) {
+  const records = new Map(posts.map(post => [post.id, post]));
+  const candidates = new Map();
+  for (const section of sections) {
+    const matches = groups.filter(group => !group.header && sameWork(group, section.title) &&
+      (section.season === undefined || group.season === section.season));
+    const replied = matches.filter(group => group.posts.some(post => records.get(post.id)?.replyToId === section.id));
+    const targets = replied.length ? replied : matches;
+    if (targets.length !== 1) continue;
+    const entries = candidates.get(targets[0]) ?? [];
+    entries.push({ section, reply: replied.length === 1 });
+    candidates.set(targets[0], entries);
+  }
+  for (const [group, entries] of candidates) {
+    const pick = kind => {
+      const typed = entries.filter(item => item.section.kind === kind);
+      const replied = typed.filter(item => item.reply);
+      const choices = replied.length ? replied : typed;
+      if (choices.length === 1) return { ...choices[0].section, origin: 'intake' };
+    };
+    const cover = pick('cover');
+    const note = pick('note');
+    group.header = cover ?? note;
+    if (cover && note) {
+      if (records.get(cover.id)?.replyToId === note.id) {
+        group.header = note;
+        group.nextHeader = cover;
+      } else group.nextHeader = note;
+    }
+  }
+}
+
+const headersFor = group => [group.header, group.nextHeader].filter(Boolean);
+
+function holdUnselectedReplies(incoming, posts, heldReplies) {
+  const records = new Map(posts.map(post => [post.id, post]));
+  const owners = new Map();
+  const albums = new Map();
+  const children = new Map();
+  for (const group of incoming) {
+    for (const id of [...group.posts.map(post => post.id), ...headersFor(group).filter(header => header.origin === 'intake')
+      .map(header => header.id)]) {
+      owners.set(id, group);
+      const { replyToId, albumId } = records.get(id) ?? {};
+      if (albumId) {
+        if (!albums.has(albumId)) albums.set(albumId, []);
+        albums.get(albumId).push(id);
+      }
+      if (replyToId) {
+        if (!children.has(replyToId)) children.set(replyToId, []);
+        children.get(replyToId).push(id);
+      }
+    }
+  }
+  const held = new Set();
+  const queue = [];
+  for (const [parentId, replies] of children) {
+    if (!owners.has(parentId)) queue.push(...replies.map(id => ({ id, parentId })));
+  }
+  for (const { id, parentId } of queue) {
+    if (held.has(id)) continue;
+    for (const member of albums.get(records.get(id)?.albumId) ?? [id]) {
+      if (held.has(member)) continue;
+      held.add(member);
+      heldReplies.push({ id: member, parentId });
+      for (const reply of children.get(member) ?? []) queue.push({ id: reply, parentId: member });
+    }
+  }
+  for (const group of incoming) {
+    group.posts = group.posts.filter(post => !held.has(post.id));
+    const [header, nextHeader] = headersFor(group).filter(header => !held.has(header.id) &&
+      (group.posts.length || header.origin !== 'intake'));
+    group.header = header;
+    group.nextHeader = nextHeader;
+  }
+}
+
+export function planLetterRebuild({ letter, currentPosts, intakePosts = [], intakeGroup, intakeTitle, intakeWorks, reference,
+  complete, unorderedIntake = false }) {
   const existing = groupTopicDocuments(currentPosts, reference);
   const current = existing.groups.map(group => ({ ...group, origin: 'current' }));
   const originals = new Map(currentPosts.map(post => [post.id, post]));
@@ -194,24 +282,41 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     if (!current[index].header && !current[index].posts.length) current.splice(index, 1);
   }
   const works = intakeWorks ?? [{ ...intakeGroup, title: intakeTitle, detectedTitle: intakeGroup.title }];
-  const { incoming, heldAlbums, includedAlbumPosts } = planIntakeAlbums(works, intakePosts, letter);
+  const { incoming, heldAlbums, includedAlbumPosts } = planIntakeAlbums(works, intakePosts, letter, unorderedIntake);
+  const movedCovers = new Map();
   // A cover in the letter whose files arrive from Requests leads those files instead of standing alone.
   for (const cover of current.filter(group => group.header && !group.posts.length)) {
-    const work = incoming.filter(group => !group.header && sameWork(group, cover.title))
-      .sort((a, b) => season(a) - season(b) || startId(a) - startId(b))[0];
+    const matching = incoming.filter(group => !group.header && sameWork(group, cover.title))
+      .sort((a, b) => season(a) - season(b) || startId(a) - startId(b));
+    const work = !unorderedIntake || matching.length === 1 ? matching[0] : undefined;
     if (!work) continue;
     work.header = cover.header;
     current.splice(current.indexOf(cover), 1);
+    movedCovers.set(work, cover);
   }
   const groupsNeedingCovers = [...current, ...incoming].filter(group => group.posts.length && !group.header && letterFor(group.title) === letter);
-  const intakeCovers = new Map(intakePosts.filter(post => post.kind === 'cover' && !post.albumId && !post.protected)
-    .map(post => [post.id, post]));
-  const intakeSections = groupTopicDocuments([...intakeCovers.values()], reference).sections;
-  for (const [index, section] of intakeSections.entries()) {
-    const group = findCoverWork(groupsNeedingCovers, section, intakeSections[index + 1]?.id ?? Infinity);
-    if (group) group.header = { ...section, origin: 'intake' };
+  const intakeCovers = intakePosts.filter(post => !post.albumId && !post.protected &&
+    (post.kind === 'cover' || (unorderedIntake && post.kind === 'note')));
+  const intakeSections = groupTopicDocuments(intakeCovers, reference, { unordered: unorderedIntake }).sections;
+  let heldHeaders = [];
+  const heldReplies = [];
+  if (unorderedIntake) {
+    const relevant = intakeSections.filter(section => letterFor(section.title) === letter ||
+      groupsNeedingCovers.some(group => sameWork(group, section.title)));
+    unorderedHeaders(incoming.filter(group => group.posts.length && !group.header), relevant, intakePosts);
+    holdUnselectedReplies(incoming, intakePosts, heldReplies);
+    const usedHeaders = new Set(incoming.flatMap(group => headersFor(group).map(header => header.id)));
+    heldHeaders = relevant.filter(section => !usedHeaders.has(section.id));
+  } else {
+    for (const [index, section] of intakeSections.entries()) {
+      const group = findCoverWork(groupsNeedingCovers, section, intakeSections[index + 1]?.id ?? Infinity);
+      if (group) group.header = { ...section, origin: 'intake' };
+    }
   }
-  const allGroups = [...current, ...incoming].sort((a, b) =>
+  for (const [work, cover] of movedCovers) {
+    if (!work.posts.length) current.push(cover);
+  }
+  const allGroups = [...current, ...incoming.filter(group => group.posts.length)].sort((a, b) =>
     Number(letterFor(a.title) !== letter) - Number(letterFor(b.title) !== letter) ||
     compareWork(a, b) || Number(Boolean(b.header)) - Number(Boolean(a.header)) || startId(a) - startId(b));
   for (const group of allGroups) {
@@ -221,10 +326,10 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     group.posts = parts ? [...group.posts].sort((a, b) => a.part - b.part || a.id - b.id) :
       group.missingEpisode || group.duplicate ? [...group.posts].sort((a, b) => a.id - b.id) : sortAnimeEpisodes(group.posts);
   }
-  const placed = new Set(allGroups.flatMap(group => [...(group.header ? [group.header.id] : []), ...group.posts.map(post => post.id)]));
+  const placed = new Set(allGroups.flatMap(group => [...headersFor(group).map(header => header.id), ...group.posts.map(post => post.id)]));
   const remaining = currentPosts.filter(post => !placed.has(post.id)).sort((a, b) => a.id - b.id);
   const anchored = anchorLabels(allGroups, remaining, existing.sections);
-  const block = group => [...(group.header ? [group.header.id] : []),
+  const block = group => [...headersFor(group).map(header => header.id),
     ...(group.lead ?? []), ...group.posts.map(post => post.id), ...(group.trail ?? [])];
   const isForeign = group => {
     const initial = letterFor(workTitle(group));
@@ -258,11 +363,11 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
   const unanchored = remaining.filter(post => !anchored.has(post.id));
   const loose = unanchored.filter(post => !retainedAlbums.has(post.albumId));
   const order = [...blocks.flat(), ...loose.map(post => post.id)];
-  const ids = groups.flatMap(group => [...(group.header?.origin === 'intake' ? [group.header.id] : []),
+  const ids = groups.flatMap(group => [...headersFor(group).filter(header => header.origin === 'intake').map(header => header.id),
     ...(group.origin === 'intake' ? group.posts.map(post => post.id) : [])]);
   const excludeIds = [...allGroups.filter(group => excluded.has(group)).flatMap(block).filter(id => originals.has(id)),
     ...unanchored.filter(post => retainedAlbums.has(post.albumId)).map(post => post.id)];
-  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds, heldAlbums, includedAlbumPosts,
+  return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds, heldAlbums, includedAlbumPosts, heldHeaders, heldReplies,
     unassignedPosts: existing.unassignedPosts.filter(post => !placed.has(post.id)),
     excluded: allGroups.filter(group => excluded.has(group)).map(group => ({
       title: group.title, letter: letterFor(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),

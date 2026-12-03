@@ -919,6 +919,32 @@ def scenario_expired_preflight(playwright):
     browser.close()
 
 
+def scenario_unordered(playwright):
+    original = TOPICS[1]
+    TOPICS[1] = [
+        doc(1001, 'Kanade Sky - 03.mkv'),
+        {'id': 1100, 'kind': 'note', 'caption': 'Series: Kanade Sky'},
+        {**doc(1103, '02.mkv'), 'replyToId': 1100},
+        doc(1104, '01.mkv'),
+        {'id': 1102, 'kind': 'cover', 'caption': 'Series: Kanade Sky'},
+    ]
+    fresh_state()
+    browser, page, errors = launch(playwright)
+    try:
+        open_requests(page)
+        page.get_by_role('checkbox', name='Origem com publicações misturadas').check()
+        expect(page.locator('#enrich-source')).to_contain_text('#1104')
+        page.get_by_role('button', name='Organizar letra K').click()
+        import_done(page)
+        assert state['verified_order'][:4] == [1102, 1100, 1103, 1001]
+        assert 1104 not in state['verified_order']
+        assert not any(call[0] == 'rebuildapprove' for call in calls)
+        assert not errors, errors
+    finally:
+        browser.close()
+        TOPICS[1] = original
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -951,6 +977,7 @@ if __name__ == '__main__':
             scenario_resume_queue(playwright)
             scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
+            scenario_unordered(playwright)
             scenario_context(playwright)
             scenario_backup_closed(playwright)
             scenario_markdown_and_metadata(playwright)
