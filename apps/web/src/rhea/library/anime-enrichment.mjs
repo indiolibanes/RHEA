@@ -119,15 +119,17 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
   const conflicts = [];
   let section;
   for (const post of [...posts].sort((a, b) => a.id - b.id)) {
-    const caption = seriesCaption.exec(post.caption?.split(/\r?\n/, 1)[0] ?? '')?.[1]?.trim();
+    const firstLine = post.caption?.split(/\r?\n/u, 1)[0] ?? '';
+    const caption = seriesCaption.exec(firstLine)?.[1]?.trim();
+    const captionMetadata = unordered && caption && firstLine.includes('|') ?
+      parseEpisodeLabel(firstLine.split('|').at(-1)) : {};
     const captionTitle = caption && stripFansubPrefix(caption, reference);
     if (post.kind === 'cover' || (post.kind === 'note' && captionTitle)) {
       const explicit = captionTitle || (post.kind === 'cover' ? coverHeading(post.heading) : undefined);
       const hasSheet = post.kind === 'cover' && /(?:^|\n)Ficha técnica\b/iu.test(post.caption ?? '');
-      const firstLine = post.caption?.split(/\r?\n/u, 1)[0];
       const hint = explicit || (post.kind === 'cover' ? coverHeading(hasSheet ? firstLine : post.caption) : undefined);
       if (hint) sections.push({ id: post.id, title: hint, trusted: Boolean(explicit || hasSheet || post.declaredSize),
-        ...(unordered && { kind: post.kind, ...(caption && { season: parseEpisodeLabel(firstLine.split('|').at(-1)).season }) }) });
+        ...(unordered && { kind: post.kind, season: captionMetadata.season }) });
       section = !unordered && explicit ? sections.at(-1) : undefined;
     }
     if (post.kind !== 'document') continue;
@@ -168,15 +170,19 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
     const disc = !exact?.film && kokoroDiscEpisode.exec(label);
     const discEpisode = disc ? Number(disc[2]) : undefined;
     const linked = linkedTitles?.get(post.id);
+    const conflictingNumber = ['season', 'episode', 'part'].some(field =>
+      metadata[field] !== undefined && captionMetadata[field] !== undefined && metadata[field] !== captionMetadata[field]);
+    const conflictingSeason = linked?.season !== undefined && metadata.season !== undefined && linked.season !== metadata.season;
     const ownTitles = [exact?.series, exact?.title, explicit, disc && kokoroConnect, detected].filter(Boolean);
-    if (unordered && (linked?.conflict || (captionTitle && ownTitles.length && !ownTitles.some(own =>
+    if (unordered && (linked?.conflict || conflictingNumber || conflictingSeason || (captionTitle && ownTitles.length && !ownTitles.some(own =>
       titleSortKey(own) === titleSortKey(captionTitle))))) {
-      const item = { id: post.id, filename, reason: 'conflicting_titles' };
+      const item = { id: post.id, filename, reason: 'conflicting_identity' };
       unassigned++;
       unassignedPosts.push(item);
       conflicts.push(item);
       continue;
     }
+    for (const [field, value] of Object.entries(captionMetadata)) metadata[field] ??= value;
     if (linked && metadata.season === undefined) metadata.season = linked.season;
     const knownTitle = (explicit || (disc && !disc[1] && kokoroConnect) || captionTitle || detected ||
       section?.title || linked?.title || '').trim();

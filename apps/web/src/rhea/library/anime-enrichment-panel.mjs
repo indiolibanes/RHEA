@@ -318,7 +318,7 @@ function describeSource(input, result) {
     groups.length ? groups.length + (groups.length === 1 ? ' obra ou temporada detectada' : ' obras ou temporadas detectadas')
       : 'Nenhuma obra identificada. Confira os nomes dos arquivos ou carregue sua lista Markdown.',
     result.unassigned ? result.unassigned + (result.unassigned === 1 ? ' arquivo sem obra' : ' arquivos sem obra') : '',
-    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)') + (post.reason === 'conflicting_titles' ? ' (títulos em conflito)' : '')).join('; ') : '',
+    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)') + (post.reason === 'conflicting_identity' ? ' (título, edição ou numeração em conflito)' : '')).join('; ') : '',
     input.complete ? '' : 'Inventário parcial',
   ].filter(Boolean).join(' · ') : 'Escolha um tópico em Arquivos por tópico e toque em Organizar arquivos deste tópico.';
 }

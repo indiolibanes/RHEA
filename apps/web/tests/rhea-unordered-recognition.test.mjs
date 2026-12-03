@@ -64,3 +64,14 @@ test('keeps a unique caption and a unique cover together for the same work', () 
   assert.deepEqual(rebuild.order, [20, 42, 10, 49]);
   assert.deepEqual(rebuild.heldHeaders, []);
 });
+
+test('leaves incompatible numbering from a caption or linked season for review', () => {
+  const posts = [{ id: 9, kind: 'note', caption: 'Series: Kestrel | S01E01' },
+    doc(10, 'S02E01.mkv', { replyToId: 9 }),
+    doc(11, 'Kestrel-S01E02.mkv', { caption: 'Series: Kestrel | S01E03' }),
+    doc(12, 'clip.mkv', { caption: 'Series: Kestrel | S01E04' })];
+  const { inventory, rebuild } = plan(posts);
+  assert.deepEqual(inventory.conflicts.map(post => post.id), [10, 11]);
+  assert.equal(inventory.groups[0].posts[0].episode, 4);
+  assert.deepEqual(rebuild.ids, [9, 12]);
+});
