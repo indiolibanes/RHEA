@@ -1,6 +1,9 @@
 import { apiPath } from './host.mjs';
 import { json, openOnDrive, request } from './tools.mjs';
-import { comparisonLimit, duplicateGroups, isLowResolution, rankImages } from './image-catalog.mjs';
+import { comparisonLimit, rankImages } from './image-catalog.mjs';
+import { imageFingerprint } from './image-fingerprint.mjs';
+import { describeFingerprint, qualityFlags, reviewDuplicates, reviewRating } from './image-review.mjs';
+import { namingViews, suggestedImageName } from './iris/naming.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
 import { mountCharacterReferences, publicReferenceImage } from './character-reference-panel.mjs';
 
@@ -21,6 +24,8 @@ const analysisStatus = byId('analysis-status');
 const modelInput = byId('model');
 const tagsInput = byId('tags');
 const analyze = byId('analyze');
+const cancelAnalysis = byId('cancel-analysis');
+const shield = byId('shield');
 const characterInput = byId('character');
 const more = byId('more');
 const retry = byId('retry');
@@ -46,6 +51,11 @@ let listing;
 let search;
 let retryListing;
 let tagger;
+let reviewTask;
+let samples = new Map();
+let groups = new Map();
+let revealed = new Set();
+let reviewFailures = new Set();
 let analyzed = new Map();
 let sequenceId;
 let collection = '';
@@ -57,7 +67,14 @@ let documentRequest;
 const isImage = file => file.image ?? file.mimeType.startsWith('image/');
 const images = () => [...files.values()].filter(isImage);
 const candidates = () => images().filter(file => file.preview && !attempted.has(file.id));
-const toAnalyze = () => images().filter(file => file.preview && !analyzed.has(file.id));
+const modelSelected = () => modelInput.files.length && tagsInput.files.length;
+const toAnalyze = () => images().filter(file => file.preview &&
+  (!samples.has(file.id) || (modelSelected() && !analyzed.has(file.id))));
+const explicitRating = rating => rating === 'explicit' || rating === 'questionable';
+
+function updateGroups() {
+  groups = reviewDuplicates(images(), samples);
+}
 
 function button(label, action) {
   const node = document.createElement('button');
@@ -105,15 +122,32 @@ function createCard(file) {
   const placeholder = document.createElement('span');
   placeholder.className = 'meta';
   placeholder.textContent = 'Prévia indisponível';
-  if (file.preview) {
-    const img = document.createElement('img');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.decoding = 'async';
-    img.addEventListener('error', () => figure.replaceChildren(placeholder), { once: true });
-    img.src = apiPath(previewPath(file.id));
-    figure.append(img);
-  } else figure.append(placeholder);
+  const img = document.createElement('img');
+  img.alt = '';
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  let previewFailed = false;
+  img.addEventListener('error', () => {
+    previewFailed = true;
+    if (img.isConnected) figure.replaceChildren(placeholder);
+  }, { once: true });
+  const reveal = button('Mostrar prévia', () => {
+    revealed.add(file.id);
+    updatePreview();
+    link.focus();
+  });
+  function updatePreview() {
+    if (!file.preview || previewFailed) {
+      if (!placeholder.isConnected) figure.replaceChildren(placeholder);
+      return;
+    }
+    if (shield.checked && explicitRating(analyzed.get(file.id)?.rating) && !revealed.has(file.id)) {
+      if (!reveal.isConnected) figure.replaceChildren(reveal);
+    } else if (figure.firstChild !== img) {
+      img.src = apiPath(previewPath(file.id));
+      figure.replaceChildren(img);
+    }
+  }
 
   const link = openOnDrive(file);
   link.textContent = file.name;
@@ -151,50 +185,64 @@ function createCard(file) {
   });
   node.append(figure, link, meta, sequence, lookup, byTraits, review);
   if (collectionMode === 'rw') node.append(button('Renomear', () => void renameFile(file)));
-  return { node, meta, sequence, lookup, byTraits };
+  return { node, meta, sequence, lookup, byTraits, updatePreview };
 }
 
 function renderImages() {
   const all = images();
-  const groups = duplicateGroups(all);
   const sequences = imageSequences(all);
   let visible = all;
   if (filter.value === 'duplicates') visible = all.filter(file => groups.has(file.id))
-    .sort((a, b) => groups.get(a.id) - groups.get(b.id));
-  if (filter.value === 'low') visible = all.filter(isLowResolution);
+    .sort((a, b) => {
+      const left = groups.get(a.id);
+      const right = groups.get(b.id);
+      return String(left.anchor ?? left.exactGroup).localeCompare(String(right.anchor ?? right.exactGroup));
+    });
+  if (filter.value === 'quality') visible = all.filter(file => qualityFlags(file, samples.get(file.id)).length);
+  if (filter.value === 'pending') visible = all.filter(file => !analyzed.get(file.id)?.rating);
   if (filter.value === 'review') visible = all.filter(file => selected.has(file.id));
   if (filter.value === 'visual') visible = rankImages(all, vectors, references ?? []).map(result => result.image);
   if (filter.value === 'content' || filter.value === 'explicit') visible = all.filter(file => {
     const rating = analyzed.get(file.id)?.rating;
-    if (filter.value === 'explicit') return rating === 'explicit' || rating === 'questionable';
+    if (filter.value === 'explicit') return explicitRating(rating);
     return rating && rating !== 'general';
   });
   if (filter.value === 'character') visible = all.map(file => ({
     file, score: characterScore(analyzed.get(file.id)?.characters ?? [], characterInput.value),
   })).filter(result => result.score > 0).sort((left, right) => right.score - left.score).map(result => result.file);
   if (filter.value === 'sequence') visible = (sequences.get(sequenceId)?.sequence ?? []).map(frame => files.get(frame.id));
+  const visualGroups = new Map();
+  for (const { anchor } of groups.values()) {
+    if (anchor && !visualGroups.has(anchor)) visualGroups.set(anchor, visualGroups.size + 1);
+  }
   byId('grid').replaceChildren(...visible.map(file => {
     if (!cards.has(file.id)) cards.set(file.id, createCard(file));
-    const { node, meta, sequence, lookup, byTraits } = cards.get(file.id);
+    const { node, meta, sequence, lookup, byTraits, updatePreview } = cards.get(file.id);
+    updatePreview();
     const labels = [];
     if (file.width && file.height) labels.push(file.width + ' × ' + file.height + ' px');
-    if (groups.has(file.id)) labels.push('Duplicata · grupo ' + groups.get(file.id));
-    if (isLowResolution(file)) labels.push('Baixa resolução');
+    const group = groups.get(file.id);
+    if (group?.exactGroup) labels.push('Duplicata exata · grupo ' + group.exactGroup);
+    if (group?.anchor) labels.push('Cópia provável · grupo ' + visualGroups.get(group.anchor));
+    labels.push(...qualityFlags(file, samples.get(file.id)));
     const frame = sequences.get(file.id);
     if (frame) labels.push('Quadro ' + frame.index + ' · ' + frame.sequence.length + ' na sequência');
     sequence.hidden = !frame || filter.value === 'sequence';
     const result = analyzed.get(file.id);
     lookup.hidden = !result?.characters.length;
     byTraits.hidden = !traitsSearch || !(result?.traits.length >= 2);
-    if (result?.rating) labels.push(ratingLabels[result.rating]);
+    labels.push(result?.rating ? ratingLabels[result.rating] : 'Conteúdo sem classificação');
     if (result?.traits.length) labels.push('Traços: ' + result.traits.join(', '));
-    if (result?.characters.length) labels.push('Sugestão: ' +
+    if (result?.suggestion) labels.push('Sugestão · ' + result.suggestion.name);
+    else if (result?.characters.length) labels.push('Candidatos · ' +
       result.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' ')).join(', '));
     meta.textContent = labels.join(' · ');
     meta.hidden = !labels.length;
     return node;
   }));
-  byId('count').textContent = visible.length + ' de ' + all.length + ' ilustrações carregadas';
+  byId('empty').hidden = Boolean(visible.length);
+  byId('count').textContent = visible.length + ' de ' + all.length + ' ilustrações carregadas · ' +
+    samples.size + ' comparadas para cópias · ' + analyzed.size + ' classificadas';
 }
 
 function renderDocuments() {
@@ -279,7 +327,9 @@ function controls() {
   sequenceOption.disabled = !sequenceId;
   characterInput.disabled = Boolean(search) || !available;
   modelInput.disabled = tagsInput.disabled = Boolean(search || tagger);
-  analyze.disabled = Boolean(listing || search) || !(modelInput.files.length && tagsInput.files.length) || !toAnalyze().length;
+  const incompleteModel = Boolean(modelInput.files.length) !== Boolean(tagsInput.files.length);
+  analyze.disabled = Boolean(listing || search) || incompleteModel || !toAnalyze().length;
+  cancelAnalysis.hidden = !reviewTask;
 }
 
 async function load(id, page, focusFolder = false) {
@@ -298,6 +348,7 @@ async function load(id, page, focusFolder = false) {
     folder = data.breadcrumbs.at(-1).id;
     nextPage = data.page;
     for (const file of data.files) files.set(file.id, file);
+    updateGroups();
     renderFolders(data.breadcrumbs);
     renderImages();
     renderDocuments();
@@ -329,11 +380,16 @@ function openFolder(id) {
   listing?.abort();
   search?.abort();
   search = undefined;
+  reviewTask = undefined;
   resetComparison();
   files = new Map();
   cards = new Map();
   selected = new Set();
   analyzed = new Map();
+  samples = new Map();
+  groups = new Map();
+  revealed = new Set();
+  reviewFailures = new Set();
   renderCharacterNames();
   sequenceId = undefined;
   analysisStatus.textContent = '';
@@ -348,46 +404,63 @@ function openFolder(id) {
 async function analyzeImages() {
   if (analyze.disabled) return;
   const task = new AbortController();
-  search = task;
-  const batch = toAnalyze().slice(0, 12);
-  analysisStatus.textContent = 'Carregando o modelo local…';
+  search = reviewTask = task;
+  const withModel = Boolean(modelSelected());
+  const pending = toAnalyze();
+  const batch = [...pending.filter(file => !reviewFailures.has(file.id)),
+    ...pending.filter(file => reviewFailures.has(file.id))].slice(0, withModel ? 12 : 36);
+  analysisStatus.textContent = withModel ? 'Carregando o modelo local…' : 'Preparando a triagem…';
   controls();
+  let failed = 0;
   try {
-    if (!tagger) {
+    if (withModel && !tagger) {
       const model = modelInput.files[0];
       const tags = tagsInput.files[0];
       tagger = import('./image-catalog-tagger.mjs').then(module => module.createTagger(model, tags));
       tagger.catch(() => { tagger = undefined; });
     }
-    const classifier = await tagger;
-    if (search !== task) return;
-    let done = 0;
-    for (const file of batch) {
-      analysisStatus.textContent = 'Analisando imagem ' + (done + 1) + ' de ' + batch.length + '…';
-      let result = null;
+    const classifier = withModel ? await tagger : null;
+    for (const [index, file] of batch.entries()) {
+      if (search !== task || task.signal.aborted) break;
+      analysisStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + batch.length + '…';
       try {
-        const response = await request(previewPath(file.id, true), { signal: task.signal, headers: { Accept: 'image/*' } });
-        result = await classifier.analyze(await response.blob());
-      } catch {
-        if (search !== task) return;
+        const classify = classifier && !analyzed.has(file.id);
+        const response = await request(previewPath(file.id, Boolean(classify)), {
+          signal: task.signal, headers: { Accept: 'image/*' },
+        });
+        const blob = await response.blob();
+        if (!samples.has(file.id)) {
+          const sample = describeFingerprint(await imageFingerprint(blob));
+          if (search !== task || task.signal.aborted) break;
+          samples.set(file.id, sample);
+        }
+        if (classify) {
+          const views = await classifier.analyzeViews(blob, namingViews, task.signal);
+          if (search !== task || task.signal.aborted) break;
+          analyzed.set(file.id, {
+            ...views[0], rating: reviewRating(views), suggestion: suggestedImageName(views),
+          });
+        }
+        reviewFailures.delete(file.id);
+      } catch (error) {
+        if (task.signal.aborted || search !== task) break;
+        reviewFailures.add(file.id);
+        failed++;
+        if ([401, 403, 429].includes(error.status)) throw error;
       }
-      if (search !== task) return;
-      analyzed.set(file.id, result);
-      done++;
     }
-    const processed = [...analyzed.values()].filter(Boolean).length;
-    const failed = analyzed.size - processed;
-    analysisStatus.textContent = processed + ' imagens analisadas.' +
-      (failed ? ' Falha na análise de ' + failed + ' imagens.' : '') +
-      (toAnalyze().length ? ' Há mais imagens carregadas para analisar.' : '');
-    renderCharacterNames();
-    renderImages();
-  } catch {
-    if (search === task) analysisStatus.textContent = tagger ?
-      'A análise foi interrompida.' : 'Não foi possível abrir o modelo. Confira o arquivo ONNX e o CSV correspondente.';
+    if (search !== task) return;
+    analysisStatus.textContent = (task.signal.aborted ? 'Análise cancelada. ' : 'Lote concluído. ') +
+      (failed ? failed + ' imagens com falha. ' : '') +
+      (toAnalyze().length ? 'Há imagens para analisar ou tentar novamente.' : '');
+  } catch (error) {
+    if (search === task) analysisStatus.textContent = task.signal.aborted ? 'Análise cancelada.' : error.message;
   } finally {
     if (search === task) {
-      search = undefined;
+      search = reviewTask = undefined;
+      updateGroups();
+      renderCharacterNames();
+      renderImages();
       controls();
     }
   }
@@ -474,6 +547,11 @@ collectionSelect.addEventListener('change', () => {
 });
 dialog.addEventListener('close', () => documentRequest?.abort());
 filter.addEventListener('change', renderImages);
+shield.addEventListener('change', () => {
+  if (shield.checked) revealed.clear();
+  renderImages();
+});
+cancelAnalysis.addEventListener('click', () => reviewTask?.abort());
 characterInput.addEventListener('input', () => {
   controls();
   if (characterOption.disabled && filter.value === 'character') filter.value = 'all';

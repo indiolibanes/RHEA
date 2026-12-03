@@ -52,8 +52,9 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
         <label>Mostrar
           <select id="image-catalog-filter">
             <option value="all">Todas as ilustrações</option>
-            <option value="duplicates">Duplicatas exatas</option>
-            <option value="low">Lado menor abaixo de 720 px</option>
+            <option value="duplicates">Duplicatas exatas e prováveis</option>
+            <option value="quality">Problemas de qualidade</option>
+            <option value="pending">Conteúdo ainda sem classificação</option>
             <option value="review">Marcadas para revisão</option>
             <option value="explicit" disabled>Possível conteúdo explícito</option>
             <option value="content" disabled>Conteúdo sinalizado para revisão</option>
@@ -61,6 +62,10 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
             <option value="sequence" disabled>Sequência selecionada</option>
             <option value="visual" disabled>Resultado por semelhança</option>
           </select>
+        </label>
+        <label class="image-catalog-shield">
+          <input id="image-catalog-shield" type="checkbox" checked>
+          Ocultar prévias de conteúdo explícito ou limítrofe
         </label>
         <form id="image-catalog-search">
           <label for="image-catalog-references">Buscar por referência visual</label>
@@ -82,15 +87,22 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
           <p class="meta" id="image-catalog-online-status" role="status"></p>
           <ul class="file-list" id="image-catalog-online-results" aria-label="Resultados das fontes públicas"></ul>
         </details>
-        <details class="image-catalog-analysis">
-          <summary>Analisar personagens e conteúdo</summary>
+        <details class="image-catalog-analysis" open>
+          <summary>Reconhecimento e triagem</summary>
           <form id="image-catalog-analysis">
-            <p class="meta">Selecione um modelo WD Tagger compatível e o CSV da mesma versão. Os arquivos e a análise ficam no navegador.</p>
-            <label for="image-catalog-model">Modelo ONNX</label>
-            <input type="file" id="image-catalog-model" accept=".onnx">
-            <label for="image-catalog-tags">Etiquetas do modelo</label>
-            <input type="file" id="image-catalog-tags" accept=".csv,text/csv">
-            <button class="editorial-action" id="image-catalog-analyze" type="submit" disabled>Analisar até 12 imagens</button>
+            <p class="meta">A análise local sinaliza possíveis cópias, baixa resolução e pouco detalhe. Revise os sinais de qualidade, pois podem fazer parte da arte.</p>
+            <details>
+              <summary>Modelo para personagens e conteúdo</summary>
+              <p class="meta">Use um modelo WD Tagger ONNX e o CSV correspondente para classificar o conteúdo de cada imagem e sugerir personagens. Sem o modelo, o conteúdo fica sem classificação.</p>
+              <label for="image-catalog-model">Modelo ONNX</label>
+              <input type="file" id="image-catalog-model" accept=".onnx">
+              <label for="image-catalog-tags">Etiquetas do modelo</label>
+              <input type="file" id="image-catalog-tags" accept=".csv,text/csv">
+            </details>
+            <div class="rhea-controls">
+              <button class="editorial-action" id="image-catalog-analyze" type="submit" disabled>Analisar próximo lote</button>
+              <button class="editorial-action" id="image-catalog-cancel-analysis" type="button" hidden>Cancelar análise</button>
+            </div>
           </form>
           <label for="image-catalog-character">Filtrar personagens nas imagens analisadas</label>
           <input type="search" id="image-catalog-character" maxlength="120" list="image-catalog-character-names" disabled
@@ -103,6 +115,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
       <p class="meta" id="image-catalog-comparison" role="status"></p>
       <nav class="rhea-controls image-catalog-folders" id="image-catalog-folders" aria-label="Subpastas" hidden></nav>
       <p class="meta" id="image-catalog-count">0 ilustrações</p>
+      <p class="meta" id="image-catalog-empty" hidden>Nenhuma imagem corresponde ao filtro.</p>
       <ul class="image-catalog-grid" id="image-catalog-grid" aria-label="Ilustrações"></ul>
       <section id="image-catalog-documents" hidden aria-labelledby="image-catalog-documents-title">
         <h2 id="image-catalog-documents-title">Outros arquivos</h2>

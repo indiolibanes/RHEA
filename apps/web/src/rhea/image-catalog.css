@@ -89,3 +89,18 @@
 
 #image-catalog-document-dialog { width: min(48rem, 94vw); }
 #image-catalog-documents { margin-block: 1rem; }
+
+.image-catalog-controls > .image-catalog-shield {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+}
+.image-catalog-shield input { accent-color: var(--color-accent); }
+.image-catalog-card figure .editorial-action { margin: .5rem; }
+.image-catalog-controls form {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.image-catalog-controls > form { flex: 1 1 18rem; }
+.image-catalog-controls form > *, .image-catalog-controls form input { min-width: 0; max-width: 100%; }
