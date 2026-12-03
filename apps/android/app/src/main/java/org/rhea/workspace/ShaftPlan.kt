@@ -4,12 +4,19 @@ import java.util.Locale
 
 internal val shaftPixivId = Regex("[1-9][0-9]{0,19}")
 private val artworkSuffix = Regex("(?:^|[ _])([1-9][0-9]{0,19})(?:[ _]p[0-9]+)?$", RegexOption.IGNORE_CASE)
+private val cameraName = Regex(
+    "(?:IMG|DSC|DSCF|PXL|MVIMG|SCREEN[ _-]?SHOT)[ _-][0-9]+(?:[ _.-][0-9]+)*",
+    RegexOption.IGNORE_CASE,
+)
 private val artistSuffix = Regex(".+ \\(([1-9][0-9]{0,19})\\)")
 private val extensions = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "jxl")
 
 internal fun isShaftImage(name: String): Boolean = name.substringAfterLast('.', "").lowercase(Locale.ROOT) in extensions
-internal fun artworkId(name: String): String? =
-    if (isShaftImage(name)) artworkSuffix.find(name.substringBeforeLast('.'))?.groupValues?.get(1) else null
+internal fun artworkId(name: String): String? {
+    val stem = name.substringBeforeLast('.')
+    if (!isShaftImage(name) || cameraName.matches(stem)) return null
+    return artworkSuffix.find(stem)?.groupValues?.get(1)
+}
 
 internal fun artistId(folder: String): String? = artistSuffix.matchEntire(folder)?.groupValues?.get(1)
 

@@ -9,9 +9,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".AlphaFilesActivity" android:exported="false"
-            android:theme="@style/RheaAlpha" />
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".AlphaFilesActivity" android:exported="true" android:launchMode="singleTop"
+            android:theme="@style/RheaAlpha">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -24,9 +23,9 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>
-        <!-- Rotating or a night-mode switch must not recreate the screen and cancel a running move. -->
+        <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".ShaftMigrationActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:enableOnBackInvokedCallback="true"
             android:theme="@style/RheaAlpha" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">

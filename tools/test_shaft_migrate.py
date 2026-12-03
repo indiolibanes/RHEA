@@ -34,6 +34,12 @@ class ShaftMigrationTests(unittest.TestCase):
         for filename in ('unknown.jpg', 'art12345678.png', 'art 12345678.txt'):
             self.assertIsNone(work_id(filename))
 
+    def test_ignores_camera_names_without_discarding_numeric_shaft_names(self):
+        for filename in ('IMG_20240131.jpg', 'PXL_20240131_132005123.jpg', 'Screenshot_20240131-132005.png'):
+            self.assertIsNone(work_id(filename))
+        self.assertEqual(work_id('20240131.jpg'), '20240131')
+        self.assertEqual(work_id('IMG 12345678 p1.jpg'), '12345678')
+
     def test_offline_migrates_missing_page_without_overwriting(self):
         folder = self.destination / '作者 (42)'
         existing = self.add_file('星 12345678 p0.jpg', folder, b'existing page')

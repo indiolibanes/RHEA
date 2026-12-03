@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
-import androidx.core.content.IntentCompat
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -35,20 +34,6 @@ internal fun formatSize(bytes: Long): String {
     val unit = if (bytes < 1024 * 1024) "KiB" else "MiB"
     val divisor = if (unit == "KiB") 1024.0 else (1024 * 1024).toDouble()
     return String.format(Locale.forLanguageTag("pt-BR"), "%.1f %s", bytes / divisor, unit)
-}
-
-internal fun sharedUris(intent: Intent?): List<Uri> {
-    if (intent == null || intent.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return emptyList()
-    val uris = mutableListOf<Uri>()
-    intent.clipData?.let { clip ->
-        (0 until clip.itemCount).mapNotNullTo(uris) { clip.getItemAt(it).uri }
-    }
-    if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-        uris += IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-    } else {
-        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(uris::add)
-    }
-    return uris.filter { it.scheme == "content" }.distinct().take(8)
 }
 
 internal fun providerLabel(context: Context, uri: Uri): String? {

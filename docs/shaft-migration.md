@@ -20,6 +20,10 @@ O seletor do Android concede à RHEA acesso à pasta. O app move os arquivos
 diretamente no armazenamento do aparelho. As obras são consultadas uma por vez
 e a autoria confirmada fica no cache do app. Você pode pausar a consulta,
 mover as imagens já prontas e retomar o restante usando a mesma pasta.
+Ao pausar uma movimentação, o app termina o arquivo em andamento e mostra o
+total movido. A prévia e o trabalho em andamento acompanham as mudanças de
+configuração da tela. Se o Android encerrar o processo, reabra a pasta para
+montar uma prévia dos arquivos restantes.
 
 ## Pelo terminal, como alternativa
 
@@ -66,6 +70,8 @@ da pasta `Pictures` de uma cópia local que contenha `ShaftImages` e, se dispon�
 
 - Obras indisponíveis, nomes sem ID, autoria ambígua e destinos ocupados ficam
   na origem. Se uma pasta de artista mudar depois da prévia, gere outra prévia.
+- Nomes típicos de câmera e capturas de tela, como `IMG_20240131.jpg`, ficam
+  na origem sem consulta ao Pixiv.
 - O modo online faz consultas sequenciais, com pelo menos um segundo entre
   pedidos. Em caso de limitação do Pixiv, aguarde e rode a prévia de novo.
   A próxima execução reaproveita as autorias já confirmadas.

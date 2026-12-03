@@ -11,25 +11,23 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.View
 import android.view.WindowManager
+import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.ProgressBar
 import android.widget.TextView
-import java.io.IOException
 import java.text.NumberFormat
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class ShaftMigrationActivity : Activity() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val pauseQuery = AtomicBoolean()
-    private val pauseMove = AtomicBoolean()
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var session: ShaftSession
+    private var backCallback: OnBackInvokedCallback? = null
     private val numbers = NumberFormat.getIntegerInstance(Locale.forLanguageTag("pt-BR"))
     private val preferences by lazy { getSharedPreferences("shaft", Context.MODE_PRIVATE) }
     private val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -43,14 +41,15 @@ class ShaftMigrationActivity : Activity() {
     private lateinit var alternate: TextView
 
     private var tree: Uri? = null
-    private var scan: ShaftScan? = null
-    private var task: Job? = null
-    private var stage: Stage? = null
-    private var notice = ""
-    private enum class Stage { CHECKING, MOVING }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val retained = lastNonConfigurationInstance as? ShaftSession
+        session = retained ?: ShaftSession(applicationContext)
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = OnBackInvokedCallback(::leave)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                requireNotNull(backCallback))
+        }
         val content = alphaRoot()
         content.layoutTransition = LayoutTransition()
         alphaBack(content, ::leave)
@@ -76,30 +75,37 @@ class ShaftMigrationActivity : Activity() {
         alternate = alphaButton("") {}
         content.alphaAdd(alternate, 8)
         tree = preferences.getString("pictures", null)?.let(Uri::parse)
-        render()
-        tree?.let(::readFolder)
+        uiScope.launch {
+            session.state.collect { current ->
+                if (current.stage == null && current.leaveAfterPause) {
+                    Toast.makeText(this@ShaftMigrationActivity, current.notice, Toast.LENGTH_LONG).show()
+                    finish()
+                } else render(current)
+            }
+        }
+        if (retained == null) tree?.let(session::check)
     }
 
     private fun leave() {
-        if (stage != Stage.MOVING) {
+        if (session.state.value.stage != ShaftStage.MOVING) {
             finish()
             return
         }
-        AlertDialog.Builder(this).setTitle("Interromper a movimentação?")
-            .setMessage("Sair agora para a movimentação. As imagens já movidas continuam no destino.")
+        AlertDialog.Builder(this).setTitle("Pausar a movimentação e sair?")
+            .setMessage("A RHEA termina o arquivo atual antes de fechar. As imagens já movidas ficam no destino.")
             .setNegativeButton("Continuar movendo", null)
-            .setPositiveButton("Sair") { _, _ -> finish() }
+            .setPositiveButton("Pausar e sair") { _, _ -> session.pause(leave = true) }
             .show()
     }
 
     @Deprecated("Kept while the app targets the activity-based back callback.")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (stage == Stage.MOVING) leave() else super.onBackPressed()
+        leave()
     }
 
     private fun showPreview() {
-        val folders = previewFolders(scan?.entries.orEmpty())
+        val folders = previewFolders(session.state.value.scan?.entries.orEmpty())
         if (folders.isEmpty()) return
         val labels = folders.map { (folder, files) -> "$folder · ${images(files.size)}" }
         AlertDialog.Builder(this).setTitle("Prévia por artista")
@@ -115,13 +121,13 @@ class ShaftMigrationActivity : Activity() {
     }
 
     private fun confirmMove() {
-        val ready = scan?.ready ?: return
+        val ready = session.state.value.scan?.ready ?: return
         val folders = previewFolders(ready).size
         AlertDialog.Builder(this).setTitle("Mover ${images(ready.size)}?")
             .setMessage("Os arquivos saem de ShaftImages para ${counted(folders, "pasta", "pastas")} de artista. " +
                 "A RHEA ainda não desfaz a movimentação.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Mover") { _, _ -> moveReady() }
+            .setPositiveButton("Mover") { _, _ -> tree?.let(session::move) }
             .show()
     }
 
@@ -135,8 +141,7 @@ class ShaftMigrationActivity : Activity() {
         try {
             startActivityForResult(select, 101)
         } catch (_: android.content.ActivityNotFoundException) {
-            notice = "O seletor de pastas do Android está indisponível."
-            render()
+            session.notice("O seletor de pastas do Android está indisponível.")
         }
     }
 
@@ -153,80 +158,27 @@ class ShaftMigrationActivity : Activity() {
             }
             tree = uri
             preferences.edit().putString("pictures", uri.toString()).apply()
-            readFolder(uri)
+            session.check(uri)
         } catch (_: SecurityException) {
-            notice = "Permita o acesso de leitura e gravação à pasta Pictures."
-            render()
+            session.notice("Permita o acesso de leitura e gravação à pasta Pictures.")
         } catch (error: IllegalArgumentException) {
-            notice = error.message ?: "Escolha Pictures no armazenamento do celular."
-            render()
+            session.notice(error.message ?: "Escolha Pictures no armazenamento do celular.")
         }
     }
 
-    private fun readFolder(uri: Uri) {
-        scan = null
-        pauseQuery.set(false)
-        runStage(Stage.CHECKING) {
-            scan = ShaftStorage(applicationContext, uri).scan(pauseQuery::get) { done, total ->
-                updateProgress("Obras consultadas", done, total)
-            }
-        }
-    }
-
-    private fun moveReady() {
-        val ready = scan ?: return
-        val uri = tree ?: return
-        scan = null
-        pauseMove.set(false)
-        runStage(Stage.MOVING) {
-            val outcome = ShaftStorage(applicationContext, uri).apply(ready, pauseMove::get) { done, total ->
-                updateProgress("Arquivos processados", done, total)
-            }
-            notice = moveSummary(outcome.moved, outcome.conflicts, outcome.failed, outcome.paused)
-        }
-    }
-
-    private fun runStage(next: Stage, block: suspend () -> Unit) {
-        if (stage != null) return
-        stage = next
-        notice = ""
-        progressBar.isIndeterminate = true
-        progressLabel.text = if (next == Stage.CHECKING) "Lendo as pastas do Shaft…" else "Preparando a movimentação…"
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        render()
-        task = scope.launch {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                notice = "Operação pausada. Verifique a pasta para retomar."
-                throw error
-            } catch (_: SecurityException) {
-                notice = "Selecione Pictures novamente para permitir a leitura e a gravação."
-            } catch (error: IllegalArgumentException) {
-                notice = error.message ?: "Verifique a pasta selecionada."
-            } catch (error: IOException) {
-                notice = error.message ?: "A operação foi interrompida. Verifique a pasta para retomar."
-            } catch (_: Exception) {
-                notice = "A operação foi interrompida. Verifique a pasta para retomar."
-            } finally {
-                stage = null
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                if (!isDestroyed) render()
-            }
-        }
-    }
-
-    private suspend fun updateProgress(label: String, done: Int, total: Int) = withContext(Dispatchers.Main) {
-        progressBar.isIndeterminate = total <= 0
-        if (total > 0) progressBar.setProgress((1000L * done / total).toInt(), true)
-        progressLabel.text = "$label: ${numbers.format(done)} de ${numbers.format(total)}"
-    }
-
-    private fun render() {
-        val busy = stage != null
+    private fun render(state: ShaftScreenState) {
+        val busy = state.stage != null
         progressBar.visibility = if (busy) View.VISIBLE else View.GONE
         progressLabel.visibility = progressBar.visibility
-        val result = scan
+        if (busy) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            progressBar.isIndeterminate = state.total <= 0
+            if (state.total > 0) progressBar.setProgress((1000L * state.done / state.total).toInt(), true)
+            progressLabel.text = progressMessage(state)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        val result = state.scan
         val ready = result?.ready?.size ?: 0
         val pending = result?.entries?.count { it.disposition == ShaftDisposition.PENDING } ?: 0
         val remaining = (result?.entries?.size ?: 0) - ready - pending
@@ -248,29 +200,36 @@ class ShaftMigrationActivity : Activity() {
                     "autoria incerta ou conflito."
             } else null,
             result?.pause,
-            notice.takeIf(String::isNotBlank),
+            state.notice.takeIf(String::isNotBlank),
         ).joinToString("\n\n")
         status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
 
         when {
-            stage == Stage.CHECKING -> action(primary, "Pausar consulta") {
-                pauseQuery.set(true)
-                primary.alphaEnabled(false)
-                progressLabel.text = "Pausando após a consulta atual…"
-            }
-            stage == Stage.MOVING -> action(primary, "Pausar movimentação") {
-                pauseMove.set(true)
-                primary.alphaEnabled(false)
-                progressLabel.text = "Pausando após o arquivo atual…"
-            }
+            state.stage == ShaftStage.CHECKING -> action(primary, "Pausar consulta") { session.pause() }
+            state.stage == ShaftStage.MOVING -> action(primary, "Pausar movimentação") { session.pause() }
             tree == null -> action(primary, "Selecionar Pictures", ::selectFolder)
             ready > 0 -> action(primary, "Mover ${images(ready)}", ::confirmMove)
-            pending > 0 -> action(primary, "Retomar consultas") { tree?.let(::readFolder) }
-            else -> action(primary, "Verificar a pasta") { tree?.let(::readFolder) }
+            pending > 0 -> action(primary, "Retomar consultas") { tree?.let(session::check) }
+            else -> action(primary, "Verificar a pasta") { tree?.let(session::check) }
         }
+        primary.alphaEnabled(!state.pausing)
         preview.visibility = if (!busy && ready > 0) View.VISIBLE else View.GONE
-        action(secondary, if (!busy && ready > 0 && pending > 0) "Retomar consultas" else null) { tree?.let(::readFolder) }
+        action(secondary, if (!busy && ready > 0 && pending > 0) "Retomar consultas" else null) {
+            tree?.let(session::check)
+        }
         action(alternate, if (!busy && tree != null) "Trocar pasta" else null, ::selectFolder)
+    }
+
+    private fun progressMessage(state: ShaftScreenState): String {
+        val checking = state.stage == ShaftStage.CHECKING
+        if (state.pausing) {
+            return if (checking) "Pausando após a consulta atual…" else "Pausando após o arquivo atual…"
+        }
+        if (state.total == 0) {
+            return if (checking) "Lendo as pastas do Shaft…" else "Preparando a movimentação…"
+        }
+        val label = if (checking) "Obras consultadas" else "Arquivos processados"
+        return "$label: ${numbers.format(state.done)} de ${numbers.format(state.total)}"
     }
 
     private fun action(button: TextView, title: String?, callback: () -> Unit) {
@@ -280,8 +239,15 @@ class ShaftMigrationActivity : Activity() {
         button.setOnClickListener { callback() }
     }
 
+    @Deprecated("Retains work and the preview across activity configuration changes.")
+    override fun onRetainNonConfigurationInstance(): Any = session
+
     override fun onDestroy() {
-        scope.cancel()
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
+        }
+        uiScope.cancel()
+        if (!isChangingConfigurations) session.close()
         super.onDestroy()
     }
 }
