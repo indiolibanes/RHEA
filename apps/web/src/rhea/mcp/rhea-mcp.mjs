@@ -1,4 +1,5 @@
 import { admission } from './admission.mjs';
+import { externalRead } from './external-read.mjs';
 import { DriveError } from '../drive-files.mjs';
 import { driveLinks, durableId } from './drive-link.mjs';
 import { organizationTools, organizeTool } from './organize.mjs';
@@ -105,7 +106,7 @@ async function credentials(request, cfg, db, action) {
   return token ? json(token, 200, { Pragma: 'no-cache' }) : oauthError('invalid_grant');
 }
 
-async function mcp(request, cfg, db, fetcher) {
+async function mcp(request, cfg, db, fetcher, env) {
   const origin = request.headers.get('Origin');
   if (origin && !allowedOrigins.has(origin) && origin !== cfg.origin) return new Response(null, { status: 403, headers: safeHeaders });
   const auth = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get('Authorization') ?? '');
@@ -145,7 +146,9 @@ async function mcp(request, cfg, db, fetcher) {
   const linkId = durableId(grant.google);
   const mayOrganize = Boolean(linkId && cfg.google && client.organize);
   const canOrganize = mayOrganize && hasScope(grant, cfg.names.scope.organize);
-  const tools = canOrganize ? [...readTools, ...organizationTools] : canPropose ? [...readTools, ...writeTools] : readTools;
+  const extension = externalRead(env, cfg, grant, fetcher);
+  const scopedTools = canOrganize ? [...readTools, ...organizationTools] : canPropose ? [...readTools, ...writeTools] : readTools;
+  const tools = [...scopedTools, ...(extension?.tools ?? [])];
   if (call.method === 'tools/list') return rpc(call.id, { tools: tools.map(item => ({ ...item, name: cfg.names.publicTool(item.name) })) });
   if (call.method !== 'tools/call') return rpcError(call.id, -32601, 'Method not found');
   const internalName = cfg.names.internalTool(call.params?.name);
@@ -161,14 +164,15 @@ async function mcp(request, cfg, db, fetcher) {
   const audit = { actor: await digest(cfg.secret + ':audit:' + grant.actor), client: grant.client, action: tool.name };
   await Promise.all([db.audit({ ...audit, result: 'started' }), db.activity(grant.id, timestamp())]);
   try {
-    const token = linkId ? (await driveLinks(cfg, fetcher)?.session(grant.actor, grant.account, linkId))?.session?.token :
+    const external = extension?.tools.some(item => item.name === tool.name);
+    const token = external ? null : linkId ? (await driveLinks(cfg, fetcher)?.session(grant.actor, grant.account, linkId))?.session?.token :
       await decryptGoogle(cfg.secret, grant.google, grant.actor, grant.account);
-    if (!token) throw new DriveError(401, 'Reconnect the Google Drive account.');
+    if (!external && !token) throw new DriveError(401, 'Reconnect the Google Drive account.');
     const permit = async () => {
       const active = await db.access(auth[1]);
       if (!active || !hasScope(active, cfg.names.scope.organize)) throw new DriveError(403, 'The grant was revoked.');
     };
-    const result = tool.annotations.readOnlyHint ? await readTool(tool.name, args, token, fetcher) : canOrganize ?
+    const result = external ? await extension.call(tool.name, args) : tool.annotations.readOnlyHint ? await readTool(tool.name, args, token, fetcher) : canOrganize ?
       await organizeTool(tool.name, args, token, fetcher, permit) : await proposals(cfg).create(grant, tool.name, args, token, fetcher);
     const output = tool.annotations.readOnlyHint || canOrganize ? shield(result) : result;
     if (canOrganize && tool.name === 'rhea_connection_status') output.permissions.push('organize');
@@ -209,7 +213,7 @@ export async function fetchGateway(request, env, fetcher = fetch) {
     if (request.method === 'POST' && ['/token', '/revoke'].includes(url.pathname)) {
       return await credentials(request, cfg, db, url.pathname.slice(1));
     }
-    if (url.pathname === '/mcp') return await mcp(request, cfg, db, fetcher);
+    if (url.pathname === '/mcp') return await mcp(request, cfg, db, fetcher, env);
     return json({ error: 'not_found' }, 404);
   } catch {
     return json({ error: 'service_unavailable' }, 503);
