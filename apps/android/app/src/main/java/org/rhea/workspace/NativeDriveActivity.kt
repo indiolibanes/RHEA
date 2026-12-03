@@ -332,6 +332,24 @@ class NativeDriveActivity : Activity() {
                     val dialog = AlertDialog.Builder(this).setTitle(item.name).setMessage(item.mime)
                         .setNegativeButton("Fechar", null)
                     if (item.size != null) dialog.setPositiveButton("Salvar cópia") { _, _ -> pickDownload(item) }
+                    val parent = current?.folder
+                    val account = current?.account
+                    if (parent != null && account != null && item.version != null) {
+                        dialog.setNeutralButton("Renomear") { _, _ ->
+                            val input = EditText(this).apply { setText(item.name); selectAll() }
+                            AlertDialog.Builder(this).setTitle("Renomear no Drive").setView(input)
+                                .setNegativeButton("Cancelar", null).setPositiveButton("Salvar") { _, _ ->
+                                    scope.launch {
+                                        try {
+                                            drive?.access?.request("/api/rhea/mobile-drive-rename", org.json.JSONObject()
+                                                .put("account", account).put("folder", parent.id).put("fileId", item.id)
+                                                .put("version", item.version).put("name", input.text.toString()))
+                                            refresh()
+                                        } catch (e: java.io.IOException) { notifyStatus(e.message.orEmpty()) }
+                                    }
+                                }.show()
+                        }
+                    }
                     dialog.show()
                 }
             }, 7)

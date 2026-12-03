@@ -39,10 +39,8 @@ class AlphaHomeActivity : Activity() {
             },
         ))
         addSection(body, "Armazenamento", listOf(
-            route("Arquivos do Drive", "Buscar e organizar", R.drawable.ic_alpha_drive, AlphaDestination.DRIVE),
-            route("Enviar ao Drive", "Selecionar arquivos e ver a fila", R.drawable.ic_alpha_upload, AlphaDestination.UPLOAD),
+            route("Google Drive", "Navegar e organizar pastas", R.drawable.ic_alpha_drive, AlphaDestination.DRIVE),
             route("MEGA", "Navegar em pastas compartilhadas", R.drawable.ic_alpha_mega, AlphaDestination.MEGA),
-            route("Conexão Google Drive", "Autorizar e testar o acesso", R.drawable.ic_alpha_link, AlphaDestination.DRIVE_SETTINGS),
         ))
         addSection(body, "Biblioteca e mídias", listOf(
             route("Telegram", "Catálogo, metadados e reconstrução", R.drawable.ic_alpha_telegram, AlphaDestination.TELEGRAM),
@@ -118,7 +116,7 @@ class AlphaHomeActivity : Activity() {
                     setOnClickListener { item.open() }
                     addView(ImageView(this@AlphaHomeActivity).apply {
                         setImageResource(item.icon)
-                        if (item.icon != R.drawable.iris_original) setColorFilter(AlphaPalette.mint)
+                        setColorFilter(AlphaPalette.mint)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }, LinearLayout.LayoutParams(alphaDp(24), alphaDp(24)))
                     alphaAdd(alphaText(item.label, 16, weight = true), 8)

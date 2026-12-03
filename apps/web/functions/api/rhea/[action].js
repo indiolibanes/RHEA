@@ -127,12 +127,12 @@ function mobileOAuthResult(success, clear = true) {
     ...(clear ? { 'Set-Cookie': cookie(fullStateCookie, '', 0) } : {}) } });
 }
 
-async function connect(env, sub, callbackUrl, full = null) {
+async function connect(env, sub, callbackUrl, full = null, web = false) {
   const state = encode(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
   const offline = Boolean(full || persistentDrive(env));
-  const proof = await seal(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', { sub, state, verifier, offline, full: Boolean(full), exp: now() + 600 });
+  const proof = await seal(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', { sub, state, verifier, offline, web, full: Boolean(full), exp: now() + 600 });
   return redirect(query('https://accounts.google.com/o/oauth2/v2/auth', {
     client_id: full?.clientId ?? env.RHEA_GOOGLE_CLIENT_ID, redirect_uri: callbackUrl, response_type: 'code',
     scope: full ? fullDriveScope : scope, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: offline ? 'offline' : 'online', prompt: offline ? 'consent select_account' : 'select_account',
@@ -205,6 +205,7 @@ async function callback(env, request, url, sub, full = null) {
     }
     const linked = await (full?.links ?? persistentDrive(env))?.connect(sub, values, payload.refresh_token);
     if (!linked) return failOAuth('oauth_link_changed');
+    if (full && proof.web) return redirect('/rhea/arquivos#explorador', [cookie(fullStateCookie, '', 0)]);
     if (full) return mobileOAuthResult(true);
     return redirect('/rhea?drive=connected#armazenamento', [cookie(stateCookie, '', 0), cookie(sessionCookie, '', 0)]);
   }
@@ -366,7 +367,7 @@ async function download(url, service) {
 }
 
 const methods = { 'mobile-drive': 'GET', 'mobile-drive-connect': 'GET', 'mobile-drive-callback': 'GET',
-  'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
+  'mobile-drive-rename': 'POST', 'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
   'mobile-drive-reserve': 'POST', 'mobile-drive-start': 'POST', 'mobile-drive-chunk': 'PUT', status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
   'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
@@ -383,7 +384,7 @@ export async function onRequest({ request, env, data, params }) {
     if (action.startsWith('mobile-drive')) {
       const full = mobileDriveConfiguration(env);
       if (!full) return json({ configured: false, error: 'O acesso completo ao Drive precisa ser habilitado no servidor.' }, 503);
-      if (action === 'mobile-drive-connect') return connect(env, sub, url.origin + '/api/rhea/mobile-drive-callback', full);
+      if (action === 'mobile-drive-connect') return connect(env, sub, url.origin + '/api/rhea/mobile-drive-callback', full, url.searchParams.get('from') === 'web');
       if (action === 'mobile-drive-callback') return callback(env, request, url, sub, full);
       if (action === 'mobile-drive-disconnect') {
         await full.links.disconnect(sub);
@@ -402,6 +403,11 @@ export async function onRequest({ request, env, data, params }) {
         if (action === 'mobile-drive-reserve') return await reserveUpload(env, request, subject, session, service);
         if (action === 'mobile-drive-start') return await startUpload(env, request, subject, session, service);
         return await writeChunk(env, request, subject, session, service);
+      }
+      if (action === 'mobile-drive-rename') {
+        const input = await bodyJson(request);
+        if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou.');
+        return json(await service.rename(input));
       }
       if (action === 'mobile-drive-organize') {
         const input = await bodyJson(request);

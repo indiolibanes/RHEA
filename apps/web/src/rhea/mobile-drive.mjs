@@ -175,7 +175,18 @@ export function mobileDrive(token, fetcher = fetch) {
     return result.files;
   }
 
-  return { children, organize, authorize, reserveId, matches, sharedDrives: true,
+  async function rename({ folder, fileId, version, name }) {
+    const original = await file(id(fileId));
+    if (original.trashed || !original.parents?.includes(id(folder)) || !version || original.version !== version) {
+      throw new DriveError(409, 'Atualize a pasta antes de renomear.');
+    }
+    const updated = await read('/files/' + id(fileId), { fields, supportsAllDrives: 'true' }, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: requireName(name) }),
+    });
+    return result(updated);
+  }
+
+  return { children, organize, rename, authorize, reserveId, matches, sharedDrives: true,
     call: (url, options) => driveRequest(url, token, options, fetcher),
     media: idValue => driveRequest(api + '/files/' + id(idValue) + '?alt=media&supportsAllDrives=true', token, {}, fetcher),
   };
