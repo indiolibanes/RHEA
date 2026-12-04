@@ -920,6 +920,7 @@ get('cleanup-submit').addEventListener('click', async () => {
 const letterLabel = letter => letter === '#' ? 'Números (#)' : 'Letra ' + letter;
 
 function startRebuild(local, letter, confirmed) {
+  clearWait('letter-status', 'letters');
   root.dispatchEvent(new Event('rhea:reference-refresh'));
   const controller = new AbortController();
   const current = local.topic;
@@ -1706,16 +1707,31 @@ let intakeReading = false;
 async function completeIntake() {
   if (intakeReading || rebuildSelection || !source || source.complete) return;
   intakeReading = true;
-  const topic = source;
+  const { topicId, channelId, title } = source;
+  const pending = () => !rebuildSelection && source?.topicId === topicId && source.channelId === channelId && !source.complete;
+  const retry = message => {
+    say('letter-status', message + ' Use Ler páginas anteriores do tópico para continuar.');
+    get('load-more').hidden = false;
+  };
   try {
-    for (let page = 0; page < requestsPageLimit && source && !source.complete && !rebuildSelection; page++) {
-      if (source.topicId !== topic.topicId || source.channelId !== topic.channelId) return;
-      const result = await inLane(() => readSourcePage(source.topicId, source.channelId));
-      if (result.state !== 'ok') {
-        if (result.state === 'rate_limited') pause.record(result);
+    for (let page = 0; page < requestsPageLimit && pending(); page++) {
+      const result = await inLane(() => pending() ? readSourcePage(topicId, channelId) : { state: 'changed' });
+      if (!pending()) return;
+      if (result.state === 'ok') continue;
+      if (result.state === 'rate_limited') {
+        pause.record(result);
+        if (!waitAndResume('letter-status', 'letters', 'a leitura de ' + title, () => {
+          if (pending()) void completeIntake();
+        })) get('load-more').hidden = false;
         return;
       }
+      retry(result.state === 'busy' ? 'Outra leitura interrompeu a contagem de ' + title + '.' :
+        'A contagem de ' + title + ' está parcial.');
+      return;
     }
+    if (pending()) retry('A leitura automática de ' + title + ' atingiu o limite de páginas.');
+  } catch {
+    if (pending()) retry('Não foi possível concluir a leitura de ' + title + '.');
   } finally {
     intakeReading = false;
   }

@@ -723,6 +723,39 @@ def scenario_context(playwright):
     browser.close()
 
 
+def scenario_intake_wait(playwright):
+    fresh_state(waits={('forumpage', 1, 'p20'): 6})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    status = page.locator('#enrich-letter-status')
+    expect(status).to_contain_text('A leitura de Requests continua sozinha')
+    expect(status.locator('+ [role="timer"]')).to_be_visible()
+    before = [('forumpage', 1, None), ('forumpage', 1, 'p20')]
+    assert telegram(1) == before
+    page.clock.run_for(1_000)
+    assert telegram(1) == before
+    page.clock.run_for(6_000)
+    expect(status).to_have_text('27 letras detectadas.')
+    assert telegram(1) == before + [('forumpage', 1, 'p20')]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
+def scenario_intake_busy(playwright):
+    fresh_state(fail={('forumpage', 1, 'p20'): (409, 'busy')})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    status = page.locator('#enrich-letter-status')
+    expect(status).to_contain_text('Outra leitura interrompeu a contagem de Requests')
+    before = [('forumpage', 1, None), ('forumpage', 1, 'p20')]
+    assert telegram(1) == before
+    page.locator('#enrich-load-more').click()
+    expect(status).to_have_text('27 letras detectadas.')
+    assert telegram(1) == before + [('forumpage', 1, 'p20')]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
 def scenario_create_only(playwright):
     for blocked in (False, True):
         fresh_state(local_blocked=blocked, local_topics=[{'id': 14, 'title': 'Letter C'}, {'id': 15, 'title': 'Letra C'}],
@@ -1053,6 +1086,8 @@ if __name__ == '__main__':
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_unordered(playwright)
             scenario_context(playwright)
+            scenario_intake_wait(playwright)
+            scenario_intake_busy(playwright)
             scenario_create_only(playwright)
             scenario_empty_current(playwright)
             scenario_backup_closed(playwright)
