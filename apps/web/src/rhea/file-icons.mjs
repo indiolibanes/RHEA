@@ -27,6 +27,17 @@ const paths = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   plus: 'M12 5v14 M5 12h14',
   shield: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z M9 12l2 2 4-4',
+  star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',
+  trash: 'M5 7h14 M10 7V4h4v3 M7 7l1 13h8l1-13 M10 11v6 M14 11v6',
+  copy: 'M9 9h10v11H9z M5 15V4h10',
+  download: 'M12 4v11 M7.5 11l4.5 4.5 4.5-4.5 M5 20h14',
+  refresh: 'M20 12a8 8 0 1 1-2.5-5.8 M20 4v5h-5',
+  grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  list: 'M4 6h16 M4 12h16 M4 18h16',
+  sort: 'M7 4v16 M3.5 16.5L7 20l3.5-3.5 M17 20V4 M13.5 7.5L17 4l3.5 3.5',
+  restore: 'M4 12a8 8 0 1 1 2.5 5.8 M4 20v-5h5',
+  info: 'M12 11v6 M12 7.5h.01 M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  open: 'M14 4h6v6 M20 4l-9 9 M18 14v5H5V6h5',
 };
 
 export function glyph(name, className = 'fx-glyph') {
