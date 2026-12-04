@@ -124,6 +124,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <p id="cloud-status" role="status"></p>
             <div class="rhea-controls">
               <a id="cloud-connect" class="editorial-action" href={apiPath('mobile-drive-connect') + '?from=web'} hidden>Autorizar acesso ao Drive completo</a>
+              <button id="cloud-retry" class="editorial-action" type="button" hidden>Verificar conexão novamente</button>
               <button id="cloud-disconnect" class="editorial-action" type="button" hidden>Desconectar Meu Drive</button>
             </div>
             <div id="cloud-explorer" hidden>

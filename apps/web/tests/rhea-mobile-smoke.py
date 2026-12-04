@@ -453,7 +453,17 @@ with sync_playwright() as playwright:
     for navigation in ['.section-nav', '.side-nav']:
         expect(page.locator(navigation + ' a[href="#explorador"]')).to_have_count(1)
         expect(page.locator(navigation + ' a[href="#enviar"], ' + navigation + ' a[href="#armazenamento"]')).to_have_count(0)
+    def drive_not_configured(route):
+        route.fulfill(status=503, json={'configured': False, 'error': 'Unconfigured'})
+
+    cloud_endpoint = re.compile(re.escape(API) + r'/mobile-drive\?')
+    page.route(cloud_endpoint, drive_not_configured)
     page.locator('#cloud-browser summary').click()
+    expect(page.locator('#cloud-status')).to_contain_text('precisa ser configurado')
+    expect(page.locator('#cloud-connect')).to_be_hidden()
+    page.unroute(cloud_endpoint, drive_not_configured)
+    page.locator('#cloud-retry').click()
+    expect(page.locator('#cloud-connect')).to_be_visible()
     expect(page.locator('#cloud-connect')).to_have_attribute('href', API + '/mobile-drive-connect?from=web')
     cloud_connected = True
     page.goto(base + '/rhea/arquivos/?cloud-drive=connected#explorador')

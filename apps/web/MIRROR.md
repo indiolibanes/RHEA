@@ -33,6 +33,7 @@ a portfolio subdomain later — serve an exact copy.
   Set `RHEA_FULL_DRIVE=true`, `RHEA_FULL_DRIVE_OWNER_SUB`, `RHEA_FULL_DRIVE_CLIENT_ID` and the secret
   `RHEA_FULL_DRIVE_CLIENT_SECRET` on Private only. The Private session expires within an hour.
   Keep the PIXIV image catalog collection configured separately with access to that specific folder.
+  See the [Private setup guide](../../docs/private-full-drive.md) for the OAuth and production settings.
 
 - The Telegram reconstruction panel uses `three@0.185.0` at build time. Install it in the host before mirroring.
 

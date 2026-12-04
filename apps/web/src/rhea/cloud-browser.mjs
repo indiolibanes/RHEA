@@ -9,6 +9,7 @@ const breadcrumbs = byId('cloud-trail');
 const next = byId('cloud-next');
 const connect = byId('cloud-connect');
 const disconnect = byId('cloud-disconnect');
+const retry = byId('cloud-retry');
 const move = byId('cloud-move');
 const cancel = byId('cloud-cancel');
 const selection = byId('cloud-selection');
@@ -34,6 +35,13 @@ async function request(action, { query, body } = {}) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
+  if (!action && (data?.configured === false || (response.status === 404 && !data) || response.status === 405)) {
+    return { configured: false, connected: false };
+  }
+  if (response.redirected || response.status === 401) {
+    throw new Error('Sua sessão expirou. Entre novamente na RHEA e verifique a conexão.');
+  }
+  if (response.status === 403) throw new Error('Esta sessão não tem acesso ao Meu Drive.');
   if (!response.ok || !data) throw new Error(data?.error || 'Não foi possível consultar o Meu Drive.');
   return data;
 }
@@ -65,7 +73,7 @@ async function write(action, body) {
 async function load(trail = [root], search = '', page = '') {
   const pending = ++generation;
   current = undefined;
-  next.hidden = true;
+  next.hidden = retry.hidden = true;
   listing.replaceChildren();
   breadcrumbs.replaceChildren();
   renderSelection();
@@ -78,7 +86,10 @@ async function load(trail = [root], search = '', page = '') {
     if (!data.connected) {
       selected = undefined;
       renderSelection();
-      status.textContent = 'Autorize o acesso ao Meu Drive para abrir pastas que já existem na conta.';
+      retry.hidden = data.configured !== false;
+      status.textContent = data.configured === false
+        ? 'O Drive completo precisa ser configurado neste workspace. Use a pasta Horologiarius RHEA abaixo enquanto isso.'
+        : 'Autorize o acesso ao Meu Drive para abrir pastas que já existem na conta.';
       return;
     }
     if (selected?.account !== data.account) selected = undefined;
@@ -123,10 +134,12 @@ async function load(trail = [root], search = '', page = '') {
   } catch (error) {
     if (pending !== generation) return;
     explorer.hidden = connect.hidden = disconnect.hidden = true;
+    retry.hidden = false;
     status.textContent = error.message;
   }
 }
 
+retry.addEventListener('click', () => void load());
 panel.addEventListener('toggle', () => {
   if (!panel.open || current) return;
   if (!outcome || outcome === 'connected') void load();
