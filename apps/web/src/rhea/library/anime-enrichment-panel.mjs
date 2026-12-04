@@ -43,6 +43,8 @@ const metadataCache = new Map();
 let letterMetadata;
 let intakeReader;
 let intakeFailure;
+let intakePublications;
+let intakeWait = 0;
 
 function telegramWait() {
   return pause.remaining();
@@ -310,6 +312,7 @@ function load(input, reuseIndex) {
   clearWait('letter-status', 'letters');
   discoveryRead = discoveredIndex = undefined;
   source = input;
+  renderIntakeState();
   if (!input) unorderedIntake = false;
   const result = input ? recognizeSource(input) : { groups: [], unassigned: 0 };
   groups = result.groups;
@@ -560,8 +563,9 @@ function clearRebuild() {
   letterMetadata?.controller.abort();
   letterMetadata = undefined;
   get('rebuild').hidden = get('backup').hidden = get('rebuild-summary').hidden = true;
-  get('rebuild-metadata').hidden = get('rebuild-works').hidden = true;
-  get('rebuild-metadata').textContent = '';
+  get('metadata-panel').hidden = get('rebuild-works').hidden = true;
+  for (const id of ['rebuild-metadata', 'metadata-progress', 'current-progress']) say(id, '');
+  get('plan-review').open = false;
   get('rebuild-work-list').replaceChildren();
   get('work-tools').hidden = false;
   for (const id of ['current-inventory', 'rebuild-status']) get(id).textContent = '';
@@ -577,9 +581,11 @@ function prepareReconstruction(plan) {
   const sheets = publications.filter(item => item.kind !== 'name').length;
   const pictures = publications.filter(item => item.url).length;
   const names = publications.length - sheets;
-  if (sheets) get('rebuild-summary').textContent += ' · ' + sheets + ' fichas · ' + pictures + ' capas novas do MAL';
-  if (names) get('rebuild-summary').textContent += ' · ' + names + (names === 1 ?
-    ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown');
+  setReviewList('plan-enrichment', [
+    sheets && counted(sheets, 'ficha', 'fichas'),
+    pictures && counted(pictures, 'capa nova do MyAnimeList', 'capas novas do MyAnimeList'),
+    names && counted(names, 'legenda com nome do Markdown', 'legendas com nomes do Markdown'),
+  ].filter(Boolean));
   publication.prepare({ currentTopicId: useCurrentTopic ? null : current?.id ?? null, replacementTopicId: target.id,
     ...(useCurrentTopic && { useCurrentTopic }), sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
@@ -728,8 +734,9 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   clearRebuildWait('letter-read');
   get('rebuild-review').hidden = true;
   const feedback = get('current-inventory');
+  say('current-progress', '');
   if (selection.currentState === 'missing') {
-    feedback.textContent = 'Esta letra ainda não tem tópico atual. ' + source.title + ' é a origem dos arquivos.';
+    feedback.textContent = 'Sem tópico anterior para esta letra.';
     rebuildInventory = { posts: [], complete: true };
     renderRebuildPlan(rebuildInventory);
     return;
@@ -743,6 +750,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   rebuildRead = request;
   selection.currentConflict = false;
   feedback.textContent = '';
+  say('current-progress', selection.current ? 'Lendo o tópico da letra…' : 'Identificando o tópico da letra…');
   let result;
   try {
     result = await inLane(async () => {
@@ -754,6 +762,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
       }
       return readCurrentLetter(selection, request.signal, partial => {
         if (request.signal.aborted || rebuildSelection !== selection) return;
+        say('current-progress', counted(partial.posts.length, 'publicação lida', 'publicações lidas') + ' no tópico da letra');
         if (!partial.posts.length || rebuildInventory?.posts?.length) return;
         rebuildInventory = partial;
         renderRebuildPlan(partial);
@@ -765,6 +774,8 @@ async function loadCurrentLetter({ restarted = false } = {}) {
     if (rebuildRead === request) rebuildRead = undefined;
   }
   if (request.signal.aborted || rebuildSelection !== selection) return;
+  say('current-progress', result.complete ?
+    'Tópico da letra concluído · ' + counted(result.posts.length, 'publicação', 'publicações') : '');
   if (result.posts) {
     rebuildInventory = { posts: result.posts, complete: result.complete };
     if (!result.complete) feedback.textContent = 'O tópico excede o limite de publicações para esta cópia.';
@@ -812,6 +823,7 @@ async function loadBackup(context) {
   context.backup = { state: 'checking' };
   context.backupPrepared = false;
   get('backup').hidden = false;
+  setReviewList('review-backup-topic', []);
   get('retry-destinations').hidden = true;
   get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
   await inLane(async () => {
@@ -826,11 +838,11 @@ async function loadBackup(context) {
 function setBackup(context, result) {
   if (rebuildSelection !== context) return;
   context.backup = result;
-  const content = result.topic?.hasPublications === true ? ' · contém publicações' :
-    result.topic?.hasPublications === false ? ' · vazio' : ' · conteúdo não confirmado';
-  get('backup-status').textContent = result.topic ? 'Backup localizado · ' + result.topic.title + content +
-    (result.state === 'closed' ? ' · fechado' : '') : result.state === 'missing' ?
-    'Backup · tópico Letter ' + context.letter + ' ausente.' : 'Backup · ' + destinationMessage(result.state, context.letter);
+  setReviewList('review-backup-topic', result.topic ? [result.topic.title] : []);
+  const content = result.topic?.hasPublications === true ? 'Contém publicações' :
+    result.topic?.hasPublications === false ? 'Vazio' : 'Conteúdo não confirmado';
+  get('backup-status').textContent = result.topic ? content + (result.state === 'closed' ? ' · fechado' : '') :
+    result.state === 'missing' ? 'Tópico Letter ' + context.letter + ' ausente.' : destinationMessage(result.state, context.letter);
   if (result.state === 'rate_limited') {
     pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
       if (rebuildSelection === context) void loadBackup(context);
@@ -1003,7 +1015,6 @@ function startRebuild(local, letter, confirmed) {
   rebuildSelection = { channelId: local.channelId, current, currentState: local.state, candidates,
     replacementState: replacement.state, replacementTopic: replacement.state === 'found' ? replacement.topic : undefined, letter, confirmed, controller, signal: controller.signal };
   get('rebuild-title').textContent = letter === '#' ? 'Organizar títulos numéricos (#)' : 'Organizar letra ' + letter;
-  get('rebuild-targets').textContent = [current?.title, source.title].filter(Boolean).join(' + ');
   get('rebuild').hidden = false;
   get('work-tools').hidden = !confirmed;
   void loadCurrentLetter();
@@ -1015,6 +1026,7 @@ function startRebuild(local, letter, confirmed) {
 
 function refreshRebuildSource(snapshot, result) {
   source = snapshot;
+  renderIntakeState();
   groups = result.groups;
   if (rebuildSelection) renderRebuildPlan(rebuildInventory);
 }
@@ -1036,10 +1048,10 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
   const direct = hasRequests && complete && !posts.length && selection.currentState === 'found';
   selection.useCurrentTopic = direct;
   selection.target = useReplacement ? selection.replacementTopic : direct ? selection.current : undefined;
-  if (selection.target) {
-    get('rebuild-targets').textContent = (createOnly ? '' : [posts.length ? selection.current?.title : undefined, source.title]
-      .filter(Boolean).join(' + ') + ' → ') + selection.target.title;
-  }
+  setReviewList('review-origins', [(!complete || posts.length) && selection.current?.title, source.title].filter(Boolean));
+  setReviewList('review-target', selection.target ? [selection.target.title] : []);
+  say('review-target-status', selection.target ? 'Tópico confirmado' :
+    selection.localError ? 'Tópico pendente de conferência' : 'Identificando o destino…');
   const backupState = selection.backup?.state ?? 'checking';
   const needsLocal = useReplacement && !selection.target && !selection.localError;
   const needsBackup = selection.target && hasRequests && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
@@ -1064,43 +1076,61 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
     !source.reference ? (referenceStatus().loading ? 'Carregando o Markdown de referência do Google Drive…' :
       'A letra só é copiada com os nomes do Markdown, e ele não foi carregado. ' + (referenceStatus().message || 'Toque em Atualizar Markdown.')) : '';
   say('rebuild-status', blocker || '');
-  const summary = get('rebuild-summary');
-  summary.hidden = !plan;
-  if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
-    ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações') +
-    (plan.excluded.length ? ' · permanecem na origem: ' +
-      plan.excluded.map(({ title, letter, sharesAlbum }) => title + (sharesAlbum ? ' (compartilha um álbum)' : ' (' + letterLabel(letter) + ')')).join(', ') : '');
-  if (plan?.includedAlbumPosts.length) {
-    summary.textContent += ' · incluídos para completar álbuns de Requests: ' +
-      plan.includedAlbumPosts.map(id => '#' + id).join(', ');
-  }
-  if (plan?.heldAlbums.length) {
-    summary.textContent += ' · álbuns mantidos em Requests: ' + plan.heldAlbums.map(({ ids, blockedBy, reason }) =>
-      ids.map(id => '#' + id).join(', ') + (reason === 'other_letter' ?
-        ' (' + '#' + blockedBy + ' pertence a outra letra)' : reason === 'mixed_identity' ?
-        ' (há membros sem vínculo ou de obras/edições diferentes)' : ' (' + '#' + blockedBy + ' não pode ser copiado no álbum)')).join(' · ');
-  }
-  if (plan?.heldHeaders.length) {
-    summary.textContent += ' · capas e legendas a conferir: ' +
-      plan.heldHeaders.map(({ id, title }) => '#' + id + ' ' + title).join('; ');
-  }
-  if (plan?.heldReplies.length) {
-    summary.textContent += ' · respostas mantidas na origem: ' +
-      plan.heldReplies.map(({ id, parentId }) => '#' + id + ' responde a #' + parentId).join('; ');
-  }
-  if (plan?.unassignedPosts.length) {
-    summary.textContent += ' · Arquivos sem título reconhecível; confira a formatação: ' +
-      plan.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)')).join('; ');
-  }
-  if (plan && !posts.length) {
-    summary.textContent += ' · ' + (selection.current ? 'O tópico atual está vazio.' : 'A letra está sem tópico atual.') +
-      (selection.currentState === 'closed' ? ' O tópico está fechado para escrita.' : '') +
-      ' Serão copiadas somente as publicações de ' + source.title + '.';
-  }
+  renderReviewSummary(plan, posts.length);
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
   else if (letterMetadata?.done) prepareReconstruction(plan);
   else publication.clear();
+}
+
+function counted(count, singular, plural) {
+  return count.toLocaleString('pt-BR') + ' ' + (count === 1 ? singular : plural);
+}
+
+function setReviewList(id, items) {
+  const list = get(id);
+  if (list.children.length === items.length && items.every((item, index) => list.children[index].textContent === item)) return;
+  list.replaceChildren(...items.map(item => node('li', item)));
+}
+
+function reviewNameList(entries) {
+  const list = node('ul');
+  list.className = 'library-review-list';
+  list.setAttribute('role', 'list');
+  list.append(...entries.map(entry => node('li', entry)));
+  return list;
+}
+
+function renderReviewSummary(plan, sourceCount) {
+  get('rebuild-summary').hidden = !plan;
+  if (!plan) return;
+  setReviewList('plan-counts', [
+    counted(plan.groups.length, 'bloco de obra', 'blocos de obras'),
+    counted(plan.order.length, 'publicação', 'publicações'),
+  ]);
+  setReviewList('plan-enrichment', []);
+  const { current, currentState } = rebuildSelection;
+  say('plan-sources', sourceCount ? '' : (current ?
+    currentState === 'closed' ? 'O tópico anterior está vazio e fechado.' : 'O tópico atual está vazio.' : '') +
+    ' A cópia usa apenas publicações de ' + source.title + '.');
+  const notes = [
+    ['Permanecem na origem', plan.excluded.map(({ title, letter, sharesAlbum }) =>
+      title + (sharesAlbum ? ' (compartilha um álbum)' : ' (' + letterLabel(letter) + ')'))],
+    ['Publicações incluídas para completar álbuns', plan.includedAlbumPosts.map(id => '#' + id)],
+    ['Álbuns mantidos em Requests', plan.heldAlbums.map(({ ids, blockedBy, reason }) =>
+      ids.map(id => '#' + id).join(', ') + ' — ' + (reason === 'other_letter' ?
+        '#' + blockedBy + ' pertence a outra letra' : reason === 'mixed_identity' ?
+        'Vínculo ou edição a conferir' : '#' + blockedBy + ' impede a cópia do álbum'))],
+    ['Capas e legendas a conferir', plan.heldHeaders.map(({ id, title }) => '#' + id + ' ' + title)],
+    ['Respostas mantidas na origem', plan.heldReplies.map(({ id, parentId }) => '#' + id + ' responde a #' + parentId)],
+    ['Arquivos sem título reconhecível', plan.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)'))],
+  ].filter(([, entries]) => entries.length);
+  get('plan-review').hidden = !notes.length;
+  get('plan-notes').replaceChildren(...notes.map(([title, entries]) => {
+    const section = node('section');
+    section.append(node('h5', title), reviewNameList(entries));
+    return section;
+  }));
 }
 
 function destinationMessage(state, letter) {
@@ -1558,8 +1588,10 @@ function renderLetterWorks(plan, run) {
     const example = group.posts.find(post => post.referenceName)?.referenceName;
     if (example) row.append(node('small', 'Nome do Markdown: ' + example));
     const unnamed = group.posts.filter(post => post.referenceReason && post.referenceReason !== 'unmatched' && !post.referenceName);
-    if (source.reference && unnamed.length) row.append(node('small', 'Correspondências do Markdown a conferir: ' +
-      unnamed.map(post => '#' + post.id + ' ' + post.filename + ' — ' + referenceReasonText(post)).join('; ')));
+    if (source.reference && unnamed.length) {
+      row.append(node('small', 'Correspondências do Markdown a conferir'), reviewNameList(unnamed.map(post =>
+        '#' + post.id + ' ' + post.filename + ' — ' + referenceReasonText(post))));
+    }
     const line = document.createElement('small');
     if (candidate) {
       line.append(fichaLine(candidate) + (['subtitle', 'sequence'].includes(candidate.match) ? ' · por aproximação' : '') + ' · ');
@@ -1574,8 +1606,11 @@ function renderLetterWorks(plan, run) {
         const labels = { prequel: 'prequel', sequel: 'sequel', side_story: 'história paralela', spin_off: 'spin-off',
           parent_story: 'obra principal', full_story: 'história completa', summary: 'resumo', other: 'relacionada' };
         const related = relatedWorks(group, run.result.imported, run.relations);
-        if (related.length) line.append(' · Relações MAL: ' + related.map(item =>
-          (labels[item.type] ?? 'relacionada') + ' — ' + item.title).join('; '));
+        if (related.length) {
+          row.append(line, node('small', 'Relações do MyAnimeList'), reviewNameList(related.map(item =>
+            item.title + ' · ' + (labels[item.type] ?? 'relacionada'))));
+          return row;
+        }
       }
     } else {
       const reason = unresolved.get(group.key);
@@ -1600,8 +1635,9 @@ async function importLetterMetadata(plan) {
   // The authorization waits for this promise, so the covers get the entries found for their works.
   run.settled = (async () => {
   const provider = 'mal';
-  const feedback = get('rebuild-metadata');
-  feedback.hidden = false;
+  get('metadata-panel').hidden = false;
+  say('rebuild-metadata', animeProviders[provider]);
+  say('metadata-progress', 'Iniciando a consulta das fichas…');
   renderLetterWorks(plan, run);
   // The lookup checks the current server credential. A failed or stale health probe must not gate the import.
   const sleep = ms => new Promise(resolve => {
@@ -1614,8 +1650,8 @@ async function importLetterMetadata(plan) {
     cached: query => cachedCandidates(provider, query),
     remember: (query, candidate) => rememberCandidate(provider, query, candidate),
     onProgress: ({ index, total, imported }) => {
-      feedback.textContent = animeProviders[provider] + ': consultando ' + (index + 1) + ' de ' + total + ' obras · ' +
-        imported + (imported === 1 ? ' ficha' : ' fichas');
+      say('metadata-progress', 'MyAnimeList · consultando ' + (index + 1) + ' de ' + total + ' obras. ' +
+        counted(imported, 'ficha encontrada', 'fichas encontradas') + '.');
     },
   });
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
@@ -1628,7 +1664,8 @@ async function importLetterMetadata(plan) {
       (asked ? ' · ' + asked + (asked === 1 ? ' consultada' : ' consultadas') + ' no InfoAnime' : '') +
       (review ? ' · ' + review + ' sem ficha automática (a cópia não depende delas).' : '.');
   };
-  feedback.textContent = summary();
+  say('rebuild-metadata', summary());
+  say('metadata-progress', '');
   renderLetterWorks(plan, run);
   if (result.fatal && provider === 'mal') return;
   // Second source, only where MyAnimeList left something open (no entry, missing fields, an unread fansub, the same
@@ -1641,7 +1678,7 @@ async function importLetterMetadata(plan) {
     work: id => api('work', { id: String(id) }),
     lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, controller.signal, 'mal'),
     reference: source.reference,
-    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' Conferindo no InfoAnime: ' + (index + 1) + '/' + total + '…'; },
+    onProgress: ({ index, total }) => say('metadata-progress', 'InfoAnime · conferindo ' + (index + 1) + ' de ' + total + ' obras…'),
   }).catch(() => undefined);
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   if (checked) {
@@ -1652,16 +1689,19 @@ async function importLetterMetadata(plan) {
       result.unresolved = result.unresolved.filter(entry => entry.group.key !== key);
     }
   }
+  say('rebuild-metadata', summary());
   const relationResult = await importRelations(result.imported, {
     signal: controller.signal, sleep,
     lookup: id => lookupAnime(root.dataset.animeMetadataEndpoint, { malId: id }, controller.signal, 'mal'),
-    onProgress: ({ index, total }) => { feedback.textContent = summary() + ' Consultando relações MAL: ' + (index + 1) + '/' + total + '…'; },
+    onProgress: ({ index, total }) => say('metadata-progress', 'Relações do MyAnimeList · consultando ' + (index + 1) + ' de ' + total + ' obras…'),
   });
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   run.relations = relationResult.relations;
-  feedback.textContent = summary() + (checked ? '' : ' O InfoAnime não respondeu; ficam as fichas do MyAnimeList.') +
-    (relationResult.incomplete ? ' Relações MAL incompletas para ' + relationResult.incomplete + ' obras.' : '') +
-    ' Relações entre obras não confirmam a ordem dos acontecimentos; a ordem existente não é alterada por elas.';
+  say('rebuild-metadata', summary());
+  say('metadata-progress', [
+    checked ? '' : 'InfoAnime indisponível.',
+    relationResult.incomplete ? 'Relações pendentes para ' + counted(relationResult.incomplete, 'obra', 'obras') + '.' : '',
+  ].filter(Boolean).join(' '));
   renderLetterWorks(plan, run);
   })().finally(() => {
     run.done = true;
@@ -1749,7 +1789,8 @@ for (const event of ['rhea:mal-state', 'rhea:mal-client-ready']) {
 // One background scan serves both the letter cards and the write preview.
 function resetIntake() {
   intakeReader?.abort();
-  intakeReader = intakeFailure = undefined;
+  intakeReader = intakeFailure = intakePublications = undefined;
+  intakeWait = 0;
   pause.cancel('intake');
   renderIntakeState();
 }
@@ -1759,6 +1800,21 @@ function renderIntakeState() {
   say('rebuild-requests', intakeFailure || '');
   get('inventory-alert').hidden = !rebuildSelection || !intakeFailure;
   get('retry-inventory').hidden = !intakeFailure;
+  const complete = source?.complete;
+  const publications = complete ? source.posts.length : intakePublications ?? source?.posts.length ?? 0;
+  const phase = complete ? 'Leitura concluída' : intakeFailure ? 'Leitura interrompida' :
+    intakeWait ? 'Leitura em pausa' : 'Leitura em andamento';
+  const count = counted(publications, 'publicação lida', 'publicações lidas');
+  for (const [panel, status, timer] of [
+    ['intake-progress', 'intake-progress-text', 'intake-timer'],
+    ['review-intake-progress', 'review-requests-progress', 'review-requests-timer'],
+  ]) {
+    get(panel).hidden = !source;
+    get(panel).querySelector('progress').hidden = Boolean(complete || intakeWait || intakeFailure);
+    say(status, phase + ' · ' + (source?.title || 'Requests') + ' · ' + count);
+    get(timer).hidden = !intakeWait;
+    say(timer, intakeWait ? 'Retomada automática em ' + formatWait(intakeWait) : '');
+  }
 }
 
 async function completeIntake() {
@@ -1775,8 +1831,11 @@ async function completeIntake() {
     while (page < requestsPageLimit && !reader.signal.aborted) {
       const result = await inLane(() => reader.signal.aborted ? { state: 'changed' } :
         readSourcePage(topicId, channelId, { recoverCursor: !restarted }));
-      if (reader.signal.aborted || result.complete) return;
+      if (reader.signal.aborted) return;
       if (result.state === 'ok') {
+        intakePublications = result.publications;
+        renderIntakeState();
+        if (result.complete) return;
         restarted ||= result.restarted === true;
         failed = 0;
         page = result.restarted ? 1 : page + 1;
@@ -1784,7 +1843,10 @@ async function completeIntake() {
       }
       if (result.state === 'rate_limited') {
         pause.record(result);
-        if (pause.wait('intake', { resume: () => { if (!reader.signal.aborted) void completeIntake(); } })) return;
+        if (pause.wait('intake', {
+          render(left) { intakeWait = left; renderIntakeState(); },
+          resume() { if (!reader.signal.aborted) void completeIntake(); },
+        })) return;
       }
       if (['busy', 'unavailable', 'forum_changed'].includes(result.state) && failed < 2) {
         await new Promise(resolve => setTimeout(resolve, ++failed * 750));

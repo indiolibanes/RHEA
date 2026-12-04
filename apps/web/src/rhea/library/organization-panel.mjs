@@ -393,10 +393,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       }
       lastProgress = details;
       const { local, backup } = renderProgress(details, result.state === 'mirror_done' ? 'done' : paused ? 'paused' : 'running');
-      const counts = (rebuild ? '[NEW] ' : 'Mesmo grupo ') + local + '/' + details.total +
-        (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
-      status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
-        queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
+      status.textContent = result.state === 'mirror_done' ? 'Cópia concluída e conferida.' :
+        queued ? 'Cópia em andamento no servidor.' : paused ? 'Cópia pausada.' : 'Cópia em andamento.';
       if (isAutomaticRebuild()) {
         const complete = result.state === 'mirror_done' && hasBackup() && details.total > 0 &&
           local === details.total && backup === details.total;
@@ -542,8 +540,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               'A publicação #' + detached[0].id + ' será copiada sem o vínculo de resposta à capa #' + detached[0].detachedReplyTo + ' de outro bloco.' :
               detached.length > 1 ? detached.length + ' publicações serão copiadas sem o vínculo de resposta à capa de outro bloco.' : '';
             status.textContent = 'Conferência concluída. ' + ids.length +
-              (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
-              [preview.localDestination, preview.destination].filter(Boolean).join(' · ') + (notice ? '. ' + notice : '');
+              (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino.';
             approveAfterPreview = false;
             if (mayReapprove) {
               // Only reuse approval when the refreshed preview has the same reply changes.
