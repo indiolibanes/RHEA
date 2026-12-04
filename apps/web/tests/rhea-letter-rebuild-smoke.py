@@ -733,6 +733,70 @@ def scenario_context(playwright):
     browser.close()
 
 
+def scenario_current_topic_series_count(playwright):
+    original = TOPICS[30]
+    names = [f'Kestrel {i:02d} Grove' for i in range(1, 53)]
+    TOPICS[30] = [doc(3000 + i, f'[Fixture] {title} S01E01.mkv') for i, title in enumerate(names)]
+    TOPICS[30].extend([doc(4001, '[Fixture] Kestrel 01 Grove S02E02.mkv'),
+                       doc(4002, '[Other] Kestrel 02 Grove S01E01.mkv')])
+    PAGES[30] = 30
+    try:
+        fresh_state()
+        browser, page, errors = launch(playwright)
+        open_requests(page)
+        card = page.locator('#enrich-letter-options li').filter(
+            has=page.get_by_role('button', name='Organizar letra K', exact=True))
+        expect(card).to_contain_text('Requests · 2 séries · 37 arquivos')
+        page.get_by_role('button', name='Contar séries em Letter K (Letra K)', exact=True).click()
+        expect(card.get_by_role('status')).to_contain_text('52 séries identificadas em Letter K')
+        assert telegram(30) == [('forumpage', 30, None), ('forumpage', 30, 'p30')]
+        assert not telegram(operation='rebuilddestinations') and not copies() and not errors, (calls, errors)
+        browser.close()
+    finally:
+        TOPICS[30] = original
+        PAGES[30] = 100
+
+
+def scenario_manual_requests_page_feedback(playwright):
+    failure = ('forumpage', 1, 'p20')
+    fresh_state(fail={failure: (409, 'forum_changed')})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    status = page.locator('#enrich-page-status')
+    expect(page.locator('#enrich-letter-status')).to_contain_text('A página retornada pelo Telegram não pôde ser validada')
+    state['fail'][failure] = (409, 'forum_changed')
+    button = page.locator('#enrich-load-more')
+    button.click()
+    expect(status).to_contain_text('A página retornada pelo Telegram não pôde ser validada')
+    expect(button).to_be_enabled()
+    state['hold'].add(failure)
+    button.click()
+    expect(status).to_contain_text('Lendo a página anterior de Requests')
+    expect(button).to_be_disabled()
+    route, key = held.pop()
+    assert key == failure
+    route.fulfill(json=page_of(1, 'p20'))
+    expect(status).to_contain_text('19 publicações carregadas. 39 no inventário de Requests · leitura completa.')
+    assert telegram(1) == [('forumpage', 1, None), failure, failure, failure]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
+def scenario_manual_requests_cursor_recovery(playwright):
+    failure = ('forumpage', 1, 'p20')
+    fresh_state(fail={failure: (400, 'forum_cursor_invalid')})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    expect(page.locator('#enrich-letter-status')).to_contain_text('O ponto de leitura deixou de ser válido')
+    state['fail'][failure] = (400, 'forum_cursor_invalid')
+    page.locator('#enrich-load-more').click()
+    expect(page.locator('#enrich-page-status')).to_contain_text('Leitura reiniciada após o ponto de leitura expirar')
+    expect(page.locator('#enrich-letter-status')).to_have_text('27 letras detectadas.')
+    assert telegram(1) == [('forumpage', 1, None), failure, failure, ('forumpage', 1, None), failure]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
 def scenario_intake_wait(playwright):
     fresh_state(waits={('forumpage', 1, 'p20'): 6})
     browser, page, errors = launch(playwright)
@@ -1129,6 +1193,9 @@ if __name__ == '__main__':
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_unordered(playwright)
             scenario_context(playwright)
+            scenario_current_topic_series_count(playwright)
+            scenario_manual_requests_page_feedback(playwright)
+            scenario_manual_requests_cursor_recovery(playwright)
             scenario_intake_wait(playwright)
             scenario_intake_busy(playwright)
             scenario_numeric_topics_before_requests_complete(playwright)

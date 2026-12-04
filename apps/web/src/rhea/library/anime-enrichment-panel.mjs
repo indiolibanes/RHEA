@@ -9,7 +9,8 @@ import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './l
 import { rebuildIntakeScan, rebuildLetterPageLimit, rebuildLimit } from './organization-contract.mjs';
 import { forumLetters, forumPageSize } from './forum-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
-import { forumEnrichmentSnapshot, readSourcePage, referenceStatus } from './forum-panel.mjs';
+import { titleSortKey } from './catalog.mjs';
+import { forumEnrichmentSnapshot, forumReadMessage, readSourcePage, referenceStatus } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
@@ -290,7 +291,18 @@ function recognizeSource(input) {
     groupTopicDocuments(input.posts, input.reference);
 }
 
+const topicSeriesReads = new Map();
+
 function load(input, reuseIndex) {
+  if (!input || input.channelId !== source?.channelId) {
+    for (const count of topicSeriesReads.values()) count.controller.abort();
+    topicSeriesReads.clear();
+    get('page-status').textContent = '';
+    get('load-more').disabled = false;
+  } else if (input.topicId !== source?.topicId) {
+    get('page-status').textContent = '';
+    get('load-more').disabled = false;
+  }
   letterDiscovery?.abort();
   letterDiscovery = undefined;
   clearWait('letter-status', 'letters');
@@ -511,9 +523,12 @@ async function discoverLetters(refresh = false, reuseIndex) {
         get('rebuild-title').focus();
       });
       if (rebuildSelection?.letter === letter) button.setAttribute('aria-current', 'true');
-      row.append(node('strong', letterLabel(letter) + ' · ' + series + (series === 1 ? ' série' : ' séries')),
-        node('span', files + (files === 1 ? ' arquivo em ' : ' arquivos em ') + intake.title),
-        node('span', currentLabel), node('span', targetLabel), button);
+      row.append(node('strong', letterLabel(letter)),
+        node('span', intake.title + ' · ' + seriesLabel(series) + ' · ' + files +
+          (files === 1 ? ' arquivo' : ' arquivos') + (intake.complete ? '' : ' · leitura parcial')),
+        node('span', currentLabel), node('span', targetLabel));
+      if (current.topic) row.append(topicSeriesControls(index.channelId, current.topic, letter));
+      row.append(button);
       return row;
     });
     options.replaceChildren(...cards);
@@ -581,13 +596,82 @@ function prepareReconstruction(plan) {
   setStep('review');
 }
 
+const seriesLabel = count => count + (count === 1 ? ' série' : ' séries');
+
+function showTopicSeries(topicId, feedback, button) {
+  const read = topicSeriesReads.get(topicId);
+  const message = read?.message ?? '';
+  if (feedback.textContent !== message) feedback.textContent = message;
+  button.disabled = Boolean(read?.active);
+  button.textContent = read?.active ? 'Contando séries…' : read?.complete ? 'Recontar séries do tópico' :
+    read?.letterRead?.cursor ? 'Continuar contagem' : 'Contar séries do tópico';
+}
+
+function topicSeriesControls(channelId, current, letter) {
+  const controls = node('div');
+  controls.className = 'library-actions';
+  controls.dataset.topicSeries = String(current.id);
+  const feedback = node('span');
+  feedback.setAttribute('role', 'status');
+  const button = node('button');
+  button.type = 'button';
+  button.className = 'editorial-action';
+  button.setAttribute('aria-label', 'Contar séries em ' + current.title + ' (' + letterLabel(letter) + ')');
+  button.addEventListener('click', () => void countTopicSeries(channelId, current));
+  controls.append(button, feedback);
+  showTopicSeries(current.id, feedback, button);
+  return controls;
+}
+
+async function countTopicSeries(channelId, current) {
+  const previous = topicSeriesReads.get(current.id);
+  if (previous?.active) return;
+  const controller = new AbortController();
+  const context = { channelId, current, controller, active: true, countOnly: true, letterRead: previous?.letterRead };
+  topicSeriesReads.set(current.id, context);
+  const progress = message => {
+    context.message = message;
+    const controls = get('letter-options').querySelector('[data-topic-series="' + current.id + '"]');
+    if (controls) showTopicSeries(current.id, controls.querySelector('[role="status"]'), controls.querySelector('button'));
+  };
+  const report = ({ posts, complete }) => {
+    const inventory = groupTopicDocuments(posts, source.reference);
+    const titles = new Set(inventory.groups.map(group => titleSortKey(group.referenceSeries ?? group.title)));
+    const status = complete ? '' : ' · leitura parcial';
+    return [seriesLabel(titles.size) + (titles.size === 1 ? ' identificada em ' : ' identificadas em ') + current.title + status,
+      inventory.unassigned ? inventory.unassigned + (inventory.unassigned === 1 ? ' arquivo sem série identificada' :
+        ' arquivos sem série identificada') : '',
+      posts.length + (posts.length === 1 ? ' publicação lida' : ' publicações lidas')].filter(Boolean).join(' · ');
+  };
+  progress('Lendo ' + current.title + '…');
+  let result;
+  try {
+    result = await inLane(() => controller.signal.aborted ? undefined :
+      readCurrentLetter(context, controller.signal, page => progress(report(page))));
+  } catch {
+    result = { state: 'unavailable' };
+  }
+  if (controller.signal.aborted) return;
+  context.active = false;
+  if (result.posts) {
+    context.complete = result.complete;
+    if (result.complete) context.letterRead = undefined;
+    progress(report(result));
+    return;
+  }
+  if (result.state === 'stale') context.letterRead = undefined;
+  progress(result.state === 'rate_limited' ? telegramWaitMessage() :
+    letterReadErrors[result.state] ?? forumReadMessage(result.state));
+}
+
 // Reads the current letter page by page. The verified pages and the cursor stay in the selection, so a read
 // paused by the Telegram continues from the last valid point instead of starting over.
 async function readCurrentLetter(selection, signal, onPage) {
   const { channelId, current } = selection;
   const read = selection.letterRead ??= { posts: new Map(), cursor: null, pages: 0, complete: false };
   if (telegramWait()) return { state: 'rate_limited', retryAfter: telegramWait() };
-  while (read.pages < rebuildLetterPageLimit && read.posts.size <= rebuildLimit) {
+  const pageLimit = selection.countOnly ? read.pages + requestsPageLimit : rebuildLetterPageLimit;
+  while (read.pages < pageLimit && (selection.countOnly || read.posts.size <= rebuildLimit)) {
     const response = await fetch(root.dataset.telegramEndpoint + '?op=forumpage', {
       method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
       headers: { 'Content-Type': 'application/json' },
@@ -1434,9 +1518,36 @@ get('unordered').addEventListener('change', () => {
   load(source, discoveredIndex);
 });
 
-get('load-more').addEventListener('click', () => {
-  const more = root.querySelector('#forum-more-posts');
-  if (more && !more.disabled) more.click();
+get('load-more').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const intake = source;
+  if (!intake || button.disabled) return;
+  const sameTopic = () => source?.topicId === intake.topicId && source.channelId === intake.channelId;
+  button.disabled = true;
+  say('page-status', 'Lendo a página anterior de ' + intake.title + '…');
+  let before;
+  let result;
+  try {
+    result = await inLane(() => {
+      if (!sameTopic()) return { state: 'changed' };
+      before = source.posts.length;
+      return readSourcePage(intake.topicId, intake.channelId, { recoverCursor: true });
+    });
+  } catch {
+    result = { state: 'unavailable' };
+  } finally {
+    if (sameTopic()) button.disabled = false;
+  }
+  if (!sameTopic()) return;
+  if (result.state !== 'ok') {
+    say('page-status', result.state === 'rate_limited' ? telegramWaitMessage() : forumReadMessage(result.state));
+    return;
+  }
+  const newPosts = source.posts.length - before;
+  say('page-status', (result.restarted ? 'Leitura reiniciada após o ponto de leitura expirar. ' :
+    newPosts > 0 ? newPosts + (newPosts === 1 ? ' publicação carregada. ' : ' publicações carregadas. ') : '') +
+    source.posts.length + ' no inventário de ' + source.title + (source.complete ? ' · leitura completa.' : ' · há páginas anteriores.'));
+  if (rebuildSelection && !source.complete) void continueRequests();
 });
 root.addEventListener('rhea:telegram-hide', reset);
 root.addEventListener('rhea:forum-clear', reset);
@@ -1731,7 +1842,7 @@ async function completeIntake() {
         return;
       }
       retry(result.state === 'busy' ? 'Outra leitura interrompeu a contagem de ' + title + '.' :
-        'A contagem de ' + title + ' está parcial.');
+        'A contagem de ' + title + ' está parcial. ' + forumReadMessage(result.state));
       return;
     }
     if (pending()) retry('A leitura automática de ' + title + ' atingiu o limite de páginas.');

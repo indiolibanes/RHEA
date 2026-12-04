@@ -5,8 +5,10 @@ const generalTopicId = 1;
 
 export function belongsToGeneral(message) {
   const reply = message.replyTo;
-  // Non-General posts have a forum reply header, even when they reply directly to the topic root.
-  return !reply || (!reply.forumTopic && (reply.replyToTopId == null || reply.replyToTopId === generalTopicId));
+  if (!reply) return true;
+  if (reply.replyToTopId != null) return !reply.replyToPeerId && reply.replyToTopId === generalTopicId;
+  // The General topic can be explicit, including in a forum reply to its root.
+  return !reply.forumTopic || (!reply.replyToPeerId && reply.replyToMsgId === generalTopicId);
 }
 
 // Only the topic creation message may remain. A partial or inconsistent reply cannot prove emptiness.
@@ -98,11 +100,11 @@ export function forumReader(config, transport) {
     const raw = result?.messages;
     if (!Array.isArray(raw) || raw.length > forumPageSize ||
         raw.some((message, index) => !forumId(message?.id) || message.id < topicId ||
-          (!general && message.id === topicId && message.className !== 'MessageService') ||
+          (!general && message.id === topicId && !['MessageService', 'MessageEmpty'].includes(message.className)) ||
           (index ? message.id >= raw[index - 1].id : cursor && message.id >= cursor.offset))) return { state: 'forum_changed' };
     const posts = [];
     for (const message of raw) {
-      if (message.className === 'MessageService' || (general && message.className === 'MessageEmpty')) continue;
+      if (message.className === 'MessageService' || message.className === 'MessageEmpty') continue;
       if (message.className !== 'Message' || message.peerId?.channelId?.toString() !== channelId) {
         return { state: 'forum_changed' };
       }

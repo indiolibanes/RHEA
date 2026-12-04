@@ -48,13 +48,14 @@
         </form>
         <p id="enrich-cleanup-status" role="status"></p>
       </details>
-      <div class="library-actions">
-        <button class="editorial-action" id="enrich-load-more" type="button" hidden>Ler páginas anteriores do tópico</button>
-      </div>
       <section id="enrich-letter-plans" class="library-card library-card-main" hidden aria-labelledby="enrich-letter-title">
         <h3 id="enrich-letter-title" class="library-card-title" tabindex="-1">Letras prontas para organizar</h3>
         <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
         <p id="enrich-letter-status" role="status"></p>
+        <div class="library-actions">
+          <button class="editorial-action" id="enrich-load-more" type="button" aria-describedby="enrich-page-status" hidden>Ler páginas anteriores do tópico</button>
+        </div>
+        <p id="enrich-page-status" role="status"></p>
         <ul id="enrich-letter-options" class="library-letter-plans"></ul>
         <div class="library-actions">
           <button id="enrich-refresh-letters" class="editorial-action" type="button">Atualizar tópicos</button>

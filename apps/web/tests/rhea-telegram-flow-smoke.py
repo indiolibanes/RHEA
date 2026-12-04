@@ -463,9 +463,9 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         reach_enrichment(page, expected='Amber Archive')
         cards = page.locator('#enrich-letter-options li')
         expect(cards).to_have_count(27)
-        expect(cards.filter(has_text='Letra A · 1 série')).to_contain_text('Sem tópico atual')
+        expect(cards.filter(has_text='Letra A').filter(has_text='Requests · 1 série')).to_contain_text('Sem tópico atual')
         expect(cards.filter(has_text='Letra L · 0 séries')).to_contain_text('Tópico atual: Letter L')
-        letter_t = cards.filter(has_text='Letra T · 2 séries')
+        letter_t = cards.filter(has_text='Letra T').filter(has_text='Requests · 2 séries')
         expect(letter_t).to_contain_text('Tópico atual: Letter T')
         expect(letter_t).to_contain_text('Destino: Letter T [NEW]')
         assert calls[-2:] == ['forumtopics', 'forumpage'], calls[-3:]
@@ -484,7 +484,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['k_round'] = True
         topic_reads = calls.count('forumtopics')
         reach_enrichment(page, expected='Kestrel Circuit')
-        letter_k = cards.filter(has_text='Letra K · 1 série')
+        letter_k = cards.filter(has_text='Letra K').filter(has_text='Requests · 1 série')
         expect(letter_k).to_contain_text('Tópico atual: Letter – “K” · fechado')
         expect(letter_k).to_contain_text('A RHEA vai conferir se é preciso criar [NEW]')
         assert calls.count('forumtopics') == topic_reads + 2  # Initial inventory and its remaining topic page.
