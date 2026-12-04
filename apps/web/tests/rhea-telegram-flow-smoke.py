@@ -464,7 +464,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         cards = page.locator('#enrich-letter-options li')
         expect(cards).to_have_count(27)
         expect(cards.filter(has_text='Letra A').filter(has_text='Requests · 1 série')).to_contain_text('Sem tópico atual')
-        expect(cards.filter(has_text='Letra L · 0 séries')).to_contain_text('Tópico atual: Letter L')
+        expect(cards.filter(has_text='Letra L').filter(has_text='Requests · 0 séries')).to_contain_text('Tópico atual: Letter L')
         letter_t = cards.filter(has_text='Letra T').filter(has_text='Requests · 2 séries')
         expect(letter_t).to_contain_text('Tópico atual: Letter T')
         expect(letter_t).to_contain_text('Destino: Letter T [NEW]')
