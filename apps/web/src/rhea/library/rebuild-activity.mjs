@@ -155,7 +155,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       const done = share(count, value.total);
       percent.textContent = done + '%';
       bar.closest('li').style.setProperty('--done', done);
-      const target = 'Letter ' + value.letter + (index ? '' : ' [NEW]');
+      const target = 'Letter ' + value.letter + (index || value.useCurrentTopic ? '' : ' [NEW]');
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
       bar.value = count;

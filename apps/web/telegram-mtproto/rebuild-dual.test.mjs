@@ -93,7 +93,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         return { className: 'messages.ChannelMessages', count: all.length, offsetIdOffset: all.length - sorted.length, messages: sorted.slice(0, query.limit) };
       }
       const backup = query.peer.channelId.toString() === '22222';
-      const topic = backup ? 18 : 9;
+      const topic = backup ? 18 : query.replyTo?.topMsgId ?? query.replyTo?.replyToMsgId;
       const flood = backup ? 'backupSendFlood' : 'sendFlood';
       const items = query instanceof Api.messages.SendMultiMedia ? query.multiMedia : [query];
       const ids = items.map(item => item.randomId.toString());
@@ -108,7 +108,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         throw new FloodWaitError({ capture: 1800, request: query });
       }
       if (fault[flood]) { const seconds = fault[flood]; fault[flood] = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
-      const everything = [...old, ...intake];
+      const everything = [...old.filter(post => !post.out), ...intake];
       const updates = [];
       const targetAlbum = items.length > 1 ? 777n + BigInt(store[topic].length) : undefined;
       for (const item of items) {
@@ -1275,4 +1275,20 @@ test('a topic administrator can start a letter directly from Requests and clean 
   assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
   assert.equal(w.store[9].length, 2);
   assert.equal(w.store[18].length, 2);
+});
+
+test('copies only Requests into an empty current letter and verifies both groups', async t => {
+  const w = await world(t, { current: 0, selected: 2, requests: 4 });
+  w.sends[8] = [];
+  const plan = { ...w.plan, currentTopicId: null, replacementTopicId: 8, useCurrentTopic: true, order: w.plan.ids };
+  const oldPost = doc(900, '[Fixture] Keep.mkv', 8);
+  w.store[8].push(oldPost);
+  const occupied = await w.call('preview', plan);
+  assert.deepEqual(occupied.occupied, ['local']);
+  w.store[8].length = 0;
+
+  const result = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result.issue));
+  assert.deepEqual(w.sends, { 8: plan.order, 9: [], 18: plan.order });
+  assert.equal(w.store[1].length, 4);
 });

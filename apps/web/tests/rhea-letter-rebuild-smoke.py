@@ -214,13 +214,24 @@ def respond(route):
     elif operation == 'forumtopics':
         if data.get('scope') == 'backup':
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '11111', 'scope': 'backup', 'topics': [
-                {'id': 80, 'title': 'Letra "K"', 'closed': state['backup_closed']}, {'id': 81, 'title': 'Letra "T"'}]}})
+                {'id': 80, 'title': 'Letra "K"', 'closed': state['backup_closed']}, {'id': 81, 'title': 'Letra "T"'},
+                *state.get('backup_topics', [])]}})
         else:
             route.fulfill(json={'state': 'forum_topics', 'forum': {'next': None, 'channelId': '22222', 'topics': [
                 {'id': 1, 'title': 'Requests'}, {'id': 30, 'title': 'Letter K'}, {'id': 31, 'title': 'Letter K [NEW]'},
-                {'id': 9, 'title': 'Letter T'}, {'id': 41, 'title': 'Letter T [NEW]'}]}})
+                {'id': 9, 'title': 'Letter T'}, {'id': 41, 'title': 'Letter T [NEW]'},
+                *state.get('local_topics', [])]}})
     elif operation == 'rebuilddestinations':
-        assert request.method == 'POST' and data == {'letter': 'K', 'target': 'backup'}
+        assert request.method == 'POST'
+        if data['target'] == 'replacement':
+            assert data['letter'] == 'C'
+            if state.get('local_blocked'):
+                route.fulfill(status=409, json={'state': 'rebuild_topic_blocked', 'reason': 'permission'})
+                return
+            route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': '22222',
+                                'topic': {'id': 42, 'title': 'Letter C [NEW]'}})
+            return
+        assert data == {'letter': 'K', 'target': 'backup'}
         if state.get('backup_occupied'):
             route.fulfill(status=409, json={'state': 'rebuild_topic_blocked', 'reason': 'occupied'})
         else:
@@ -237,7 +248,10 @@ def respond(route):
         order = data['order']
         inserts = {post['id']: 2_147_483_647 - i for i, post in
                    enumerate(item for item in data.get('publications', []) if item['kind'] == 'insert')}
-        assert sorted(order) == sorted([post['id'] for post in TOPICS[current]] + data['ids'])
+        assert sorted(order) == sorted([post['id'] for post in TOPICS.get(current, [])] + data['ids'])
+        if state.get('empty_current'):
+            assert data['useCurrentTopic'] and current is None and data['replacementTopicId'] == 30
+            assert data['backupTopicId'] == 80 and len(data['ids']) == 37
         if state.get('preview_login'):
             route.fulfill(status=302, headers={'Location': '/login'})
             return
@@ -709,6 +723,78 @@ def scenario_context(playwright):
     browser.close()
 
 
+def scenario_intake_wait(playwright):
+    fresh_state(waits={('forumpage', 1, 'p20'): 6})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    status = page.locator('#enrich-letter-status')
+    expect(status).to_contain_text('A leitura de Requests continua sozinha')
+    expect(status.locator('+ [role="timer"]')).to_be_visible()
+    before = [('forumpage', 1, None), ('forumpage', 1, 'p20')]
+    assert telegram(1) == before
+    page.clock.run_for(1_000)
+    assert telegram(1) == before
+    page.clock.run_for(6_000)
+    expect(status).to_have_text('27 letras detectadas.')
+    assert telegram(1) == before + [('forumpage', 1, 'p20')]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
+def scenario_intake_busy(playwright):
+    fresh_state(fail={('forumpage', 1, 'p20'): (409, 'busy')})
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    status = page.locator('#enrich-letter-status')
+    expect(status).to_contain_text('Outra leitura interrompeu a contagem de Requests')
+    before = [('forumpage', 1, None), ('forumpage', 1, 'p20')]
+    assert telegram(1) == before
+    page.locator('#enrich-load-more').click()
+    expect(status).to_have_text('27 letras detectadas.')
+    assert telegram(1) == before + [('forumpage', 1, 'p20')]
+    assert not copies() and not errors, (calls, errors)
+    browser.close()
+
+
+def scenario_create_only(playwright):
+    for blocked in (False, True):
+        fresh_state(local_blocked=blocked, local_topics=[{'id': 14, 'title': 'Letter C'}, {'id': 15, 'title': 'Letra C'}],
+                    backup_topics=[{'id': 82, 'title': 'Letter C', 'hasPublications': True}])
+        browser, page, errors = launch(playwright)
+        open_requests(page)
+        page.get_by_role('button', name='Organizar letra C').click()
+        expect(page.locator('#enrich-backup-status')).to_contain_text('Letter C · contém publicações')
+        expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum arquivo desta letra')
+        expect(page.locator('#enrich-rebuild-status')).to_contain_text(
+            'precisa ter permissão' if blocked else 'Letter C [NEW]')
+        assert len(telegram(operation='rebuilddestinations')) == 1, calls
+        assert not telegram(operation='rebuildpreview') and not copies(), calls
+        assert not errors, errors
+        browser.close()
+
+
+def scenario_empty_current(playwright):
+    fresh_state(empty_current=True, local_topics=[{'id': 32, 'title': 'Letra K'}])
+    old = TOPICS[30]
+    TOPICS[30] = []
+    try:
+        browser, page, errors = launch(playwright)
+        open_requests(page)
+        page.get_by_role('button', name='Organizar letra K').click()
+        expect(page.locator('#enrich-choose-current-topic')).to_be_visible()
+        page.locator('#enrich-choose-current-topic').select_option('30')
+        expect(page.locator('#enrich-rebuild-targets')).to_have_text('Requests → Letter K')
+        expect(page.locator('#enrich-rebuild-summary')).to_contain_text(
+            'O tópico atual está vazio. Serão copiadas somente as publicações de Requests.')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
+        import_done(page)
+        assert telegram(operation='rebuildpreview') and not telegram(operation='rebuilddestinations'), calls
+        assert not errors, errors
+        browser.close()
+    finally:
+        TOPICS[30] = old
+
+
 def scenario_backup_closed(playwright):
     fresh_state(backup_closed=True, backup_occupied=True)
     browser, page, errors = launch(playwright)
@@ -1000,6 +1086,10 @@ if __name__ == '__main__':
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_unordered(playwright)
             scenario_context(playwright)
+            scenario_intake_wait(playwright)
+            scenario_intake_busy(playwright)
+            scenario_create_only(playwright)
+            scenario_empty_current(playwright)
             scenario_backup_closed(playwright)
             scenario_markdown_and_metadata(playwright)
             scenario_reference_missing(playwright)

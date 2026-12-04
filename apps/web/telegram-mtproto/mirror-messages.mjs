@@ -564,7 +564,8 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (entry.hidden || (entry.closed && !(rebuild && (side === 'source' || side === 'intake')))) reject('topic_closed');
     if (rebuild) {
       // With a backup, `local` is the [NEW] topic in the titular group and `destination` is the backup's Letter topic.
-      const role = side === 'local' || (side === 'destination' && !dual) ? 'replacement' : 'letter';
+      const replacesCurrent = (side === 'local' || (side === 'destination' && !dual)) && !rebuild.useCurrentTopic;
+      const role = replacesCurrent ? 'replacement' : 'letter';
       if (side !== 'intake' && alphabeticDestination(rebuild.letter, [{ ...entry, closed: false }], undefined, role).state !== 'found') {
         reject('topic_name');
       }

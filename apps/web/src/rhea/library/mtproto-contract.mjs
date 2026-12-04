@@ -132,7 +132,7 @@ function queueActivity(value) {
   const io = nonnegative(value.io?.read) !== undefined && nonnegative(value.io?.write) !== undefined ?
     { read: value.io.read, write: value.io.write } : undefined;
   const estimate = nonnegative(value.estimate) > 0 && value.estimate <= 604800 ? value.estimate : undefined;
-  return { phase, ...job, letter: value.letter, total: value.total, local: value.local,
+  return { phase, ...job, letter: value.letter, ...(value.useCurrentTopic === true && { useCurrentTopic: true }), total: value.total, local: value.local,
     ...(['stopped', 'archived'].includes(phase) && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),

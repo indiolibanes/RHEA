@@ -1,5 +1,5 @@
-import { alphabeticDestination, groupTopicDocuments, sortAnimeEpisodes } from './anime-enrichment.mjs';
-import { compareTitleOrder, letterFor, titleKey } from './catalog.mjs';
+import { alphabeticDestination, forumTitleLetter, groupTopicDocuments, sortAnimeEpisodes } from './anime-enrichment.mjs';
+import { compareTitleOrder, titleKey } from './catalog.mjs';
 
 const key = title => titleKey(title, { foldDiacritics: false });
 // A cover written "K-ON!!" belongs to the files of "K-On!": letters and digits decide.
@@ -19,16 +19,19 @@ function sameWork(group, title) {
 const startId = group => group.header?.id ?? Math.min(...group.posts.map(post => post.id));
 
 export function letterRebuildTopics(letter, topics, intakeTopicId) {
-  return {
-    current: alphabeticDestination(letter, topics, intakeTopicId),
-    replacement: alphabeticDestination(letter, topics, intakeTopicId, 'replacement'),
-  };
+  const current = alphabeticDestination(letter, topics, intakeTopicId);
+  if (current.state === 'ambiguous' || (current.state === 'closed' && !current.topic)) {
+    current.candidates = topics.filter(topic =>
+      ['found', 'closed'].includes(alphabeticDestination(letter, [topic], intakeTopicId).state) && topic.id !== intakeTopicId);
+  }
+  return { current, replacement: alphabeticDestination(letter, topics, intakeTopicId, 'replacement') };
 }
 
 export function intakeLetterBatches(groups) {
   const letters = new Map();
   for (const group of groups) {
-    const letter = letterFor(group.title);
+    const letter = forumTitleLetter(group.title);
+    if (!letter) continue;
     if (!letters.has(letter)) letters.set(letter, { letter, series: new Set(), files: 0 });
     const entry = letters.get(letter);
     entry.series.add(key(group.title));
@@ -133,7 +136,7 @@ function anchorLabels(groups, remaining, sections) {
 
 // Include every compatible attachment of a selected Requests album in the plan the user reviews.
 function planIntakeAlbums(works, intakePosts, letter, unordered) {
-  const incoming = works.filter(group => letterFor(group.title) === letter)
+  const incoming = works.filter(group => forumTitleLetter(group.title) === letter)
     .map(group => ({ ...group, posts: [...group.posts], origin: 'intake' }));
   const selected = new Map();
   const albumOwners = new Map();
@@ -143,7 +146,7 @@ function planIntakeAlbums(works, intakePosts, letter, unordered) {
       if (post.albumId && !albumOwners.has(post.albumId)) albumOwners.set(post.albumId, group);
     }
   }
-  const labeled = new Map(works.flatMap(group => group.posts.map(post => [post.id, letterFor(group.title)])));
+  const labeled = new Map(works.flatMap(group => group.posts.map(post => [post.id, forumTitleLetter(group.title)])));
   const albums = new Map();
   for (const post of intakePosts) {
     if (!albumOwners.has(post.albumId)) continue;
@@ -293,14 +296,14 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     current.splice(current.indexOf(cover), 1);
     movedCovers.set(work, cover);
   }
-  const groupsNeedingCovers = [...current, ...incoming].filter(group => group.posts.length && !group.header && letterFor(group.title) === letter);
+  const groupsNeedingCovers = [...current, ...incoming].filter(group => group.posts.length && !group.header && forumTitleLetter(group.title) === letter);
   const intakeCovers = intakePosts.filter(post => !post.albumId && !post.protected &&
     (post.kind === 'cover' || (unorderedIntake && post.kind === 'note')));
   const intakeSections = groupTopicDocuments(intakeCovers, reference, { unordered: unorderedIntake }).sections;
   let heldHeaders = [];
   const heldReplies = [];
   if (unorderedIntake) {
-    const relevant = intakeSections.filter(section => letterFor(section.title) === letter ||
+    const relevant = intakeSections.filter(section => forumTitleLetter(section.title) === letter ||
       groupsNeedingCovers.some(group => sameWork(group, section.title)));
     unorderedHeaders(incoming.filter(group => group.posts.length && !group.header), relevant, intakePosts);
     holdUnselectedReplies(incoming, intakePosts, heldReplies);
@@ -316,7 +319,7 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
     if (!work.posts.length) current.push(cover);
   }
   const allGroups = [...current, ...incoming.filter(group => group.posts.length)].sort((a, b) =>
-    Number(letterFor(a.title) !== letter) - Number(letterFor(b.title) !== letter) ||
+    Number(forumTitleLetter(a.title) !== letter) - Number(forumTitleLetter(b.title) !== letter) ||
     compareWork(a, b) || Number(Boolean(b.header)) - Number(Boolean(a.header)) || startId(a) - startId(b));
   for (const group of allGroups) {
     // Keep documents without a reliable episode number in their original block order.
@@ -331,8 +334,8 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
   const block = group => [...headersFor(group).map(header => header.id),
     ...(group.lead ?? []), ...group.posts.map(post => post.id), ...(group.trail ?? [])];
   const isForeign = group => {
-    const initial = letterFor(workTitle(group));
-    return group.origin === 'current' && initial !== letter && initial !== '#' && (group.referenceSeries || group.header?.trusted);
+    const initial = forumTitleLetter(workTitle(group));
+    return group.origin === 'current' && initial && initial !== letter && (group.referenceSeries || group.header?.trusted);
   };
   const groupsByAlbum = new Map();
   const albumsByGroup = new Map();
@@ -369,10 +372,10 @@ export function planLetterRebuild({ letter, currentPosts, intakePosts = [], inta
   return { groups, order, ids, blockIds: blocks.map(ids => ids[0]), excludeIds, heldAlbums, includedAlbumPosts, heldHeaders, heldReplies,
     unassignedPosts: existing.unassignedPosts.filter(post => !placed.has(post.id)),
     excluded: allGroups.filter(group => excluded.has(group)).map(group => ({
-      title: group.title, letter: letterFor(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),
+      title: group.title, letter: forumTitleLetter(workTitle(group)), ...(!foreign.has(group) && { sharesAlbum: true }),
     })), checks: {
     incomplete: !complete,
-    outOfLetter: groups.filter(group => letterFor(group.title) !== letter).length,
+    outOfLetter: groups.filter(group => forumTitleLetter(group.title) !== letter).length,
     unclassified: loose.length,
     protectedGroups: groups.filter(group => group.posts.some(post => post.protected)).length,
   } };

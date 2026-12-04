@@ -91,7 +91,7 @@ export async function archiveCancelledRebuild(config, job) {
 
 export function rebuildMirror(config, input, selection) {
   const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order,
-    coverIds, blockIds, excludeIds, publications } = input;
+    coverIds, blockIds, excludeIds, publications, useCurrentTopic } = input;
   return {
     source: { ...config.forum, topicId: currentTopicId },
     intake: { ...config.forum, topicId: sourceTopicId },
@@ -99,7 +99,7 @@ export function rebuildMirror(config, input, selection) {
       local: { ...config.forum, topicId: replacementTopicId },
       destination: { ...config.backupForum, topicId: backupTopicId },
     }),
-    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, selection },
+    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, useCurrentTopic, selection },
   };
 }
 
@@ -112,7 +112,7 @@ function planScope(config, { source, destination, local, rebuild, intake, organi
     ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : []),
     ...(rebuild?.coverIds ? [rebuild.coverIds] : []),
     ...(rebuild?.blockIds || rebuild?.excludeIds ? [{ blocks: rebuild.blockIds, excluded: rebuild.excludeIds }] : []),
-    ...(rebuild?.publications ? [rebuild.publications] : [])]);
+    ...(rebuild?.publications ? [rebuild.publications] : []), ...(rebuild?.useCurrentTopic ? [true] : [])]);
 }
 
 async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, recoverTail = false }) {
@@ -184,7 +184,7 @@ export async function findArchivedRebuild(config, input) {
     const job = /^letter-rebuild-cancelled-([a-f0-9]{64})\.jsonl$/.exec(name)?.[1];
     if (!job) continue;
     const saved = await archivedRebuild(config, job);
-    if (!saved || !['letter', 'currentTopicId', 'replacementTopicId', 'backupTopicId']
+    if (!saved || !['letter', 'currentTopicId', 'replacementTopicId', 'backupTopicId', 'useCurrentTopic']
       .every(key => saved.log.selection[key] === input[key])) continue;
     if (!candidate || saved.log.at > candidate.log.at) candidate = saved;
   }
@@ -235,7 +235,7 @@ export function rebuildActivity(log, running, now, retryAt, reconciling) {
     deadline > now ? 'waiting' : (checkingReceipt && reconciling) || log.step > log.validated ? 'verifying' : 'running';
   const side = dual && log.step < log.units.length ? 'local' : 'destination';
   const issue = log.blocked?.issue ?? (checkingReceipt && phase === 'stopped' ? { side, code: 'receipt_unconfirmed' } : undefined);
-  return { phase, letter: log.selection.letter, total: log.total, local: (localCopies ?? copies).length,
+  return { phase, letter: log.selection.letter, ...(log.selection.useCurrentTopic && { useCurrentTopic: true }), total: log.total, local: (localCopies ?? copies).length,
     ...(phase === 'stopped' && { canResume: true }),
     ...(dual && { backup: copies.length }), ...(phase === 'waiting' && { retryAt: deadline }),
     ...(issue && { issue }) };
