@@ -1,0 +1,212 @@
+---
+import '../../../styles/fonts.css';
+import '../../../rhea/tokens.css';
+import '../../../rhea/styles.css';
+import '../../../rhea/tones.css';
+import '../../../rhea/autoral.css';
+import '../../../rhea/lamps.css';
+import '../../../rhea/ui.css';
+import '../../../rhea/views.css';
+import '../../../rhea/explorer.css';
+import '../../../rhea/gdrive/styles.css';
+import RheaFace from '../../../rhea/RheaFace.astro';
+import BrandIcon from '../../../rhea/BrandIcon.astro';
+import { apiPath, host, pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+import { modelUrl } from '../../../rhea/image-catalog.mjs';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/gdrive', 'Meu Drive']];
+// The recognition models (pinned MediaPipe weights) are the only cross-origin download. Images stay in the tab.
+Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
+---
+<!doctype html>
+<html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-rhea-page="gdrive">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <title>{pageTitle('Meu Drive')}</title>
+  <script is:inline src="/rhea-ui/settings.js"></script>
+  <script>
+    import '../../../rhea/gdrive/browser.mjs';
+  </script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <div class="shell">
+    <aside class="sidebar prism-surface">
+      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
+      <nav class="side-nav" aria-label="Navegação da RHEA">
+        {links.map(([href, label]) => <a href={href} aria-current={label === 'Meu Drive' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
+      </nav>
+    </aside>
+    <div class="workspace">
+      <header class="mobile-head prism-surface">
+        <div class="mobile-masthead">
+          <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
+        </div>
+        <nav class="section-nav" aria-label="Navegação da RHEA">
+          {links.map(([href, label]) => <a href={href} aria-current={label === 'Meu Drive' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
+        </nav>
+      </header>
+      <main class="gd-main" id="conteudo" tabindex="-1">
+        <header class="gd-hero">
+          <p class="overline">Google Drive</p>
+          <h1 class="rhea-branded-heading"><BrandIcon provider="drive" />Meu Drive</h1>
+          <p>Navegue, organize e reconheça arquivos do seu Drive: pastas primeiro, arquivos depois.</p>
+          <span class="gd-bar-colors" aria-hidden="true"><i></i><i></i><i></i></span>
+        </header>
+
+        <section class="gd-card gd-consent" id="gd-consent" aria-labelledby="gd-consent-title">
+          <h2 id="gd-consent-title">Conectar o Meu Drive</h2>
+          <p id="gd-consent-text">A RHEA pede acesso completo ao Drive para listar, renomear, mover, copiar, favoritar e enviar à lixeira. Nada é apagado de forma definitiva.</p>
+          <p class="meta muted" id="gd-setup" role="status"></p>
+          <a class="gd-primary" id="gd-connect" href={apiPath('mobile-drive-connect') + '?from=gdrive'}>Autorizar acesso ao Drive completo</a>
+          <noscript><p>Ative o JavaScript para navegar pelo Drive.</p></noscript>
+        </section>
+
+        <section class="gd-app" id="gd-app" aria-label="Navegador do Meu Drive" hidden>
+          <nav class="gd-rail" id="gd-rail" aria-label="Visões do Drive">
+            <button type="button" data-view="" aria-current="page"><span class="gd-dot" data-color="blue"></span>Meu Drive</button>
+            <button type="button" data-view="shared"><span class="gd-dot" data-color="green"></span>Compartilhados comigo</button>
+            <button type="button" data-view="drives"><span class="gd-dot" data-color="yellow"></span>Drives compartilhados</button>
+            <button type="button" data-view="starred"><span class="gd-dot" data-color="yellow"></span>Favoritos</button>
+            <button type="button" data-view="recent"><span class="gd-dot" data-color="blue"></span>Recentes</button>
+            <button type="button" data-view="trash"><span class="gd-dot" data-color="green"></span>Lixeira</button>
+            <p class="gd-account meta muted" id="gd-account"></p>
+            <button type="button" class="gd-quiet" id="gd-disconnect">Desconectar</button>
+          </nav>
+
+          <div class="gd-stage">
+            <div class="gd-toolbar" role="toolbar" aria-label="Ferramentas do navegador">
+              <form id="gd-search" class="gd-searchform" role="search" autocomplete="off">
+                <label class="gd-sr" for="gd-q">Buscar no Drive</label>
+                <input id="gd-q" type="search" maxlength="150" placeholder="Buscar por nome…" enterkeyhint="search">
+                <button type="submit" class="gd-btn">Buscar</button>
+              </form>
+              <div class="gd-chips" id="gd-kinds" role="group" aria-label="Filtrar por tipo">
+                <button type="button" data-kind="" aria-pressed="true">Tudo</button>
+                <button type="button" data-kind="image" aria-pressed="false">Imagens</button>
+                <button type="button" data-kind="video" aria-pressed="false">Vídeos</button>
+                <button type="button" data-kind="audio" aria-pressed="false">Áudio</button>
+                <button type="button" data-kind="pdf" aria-pressed="false">PDF</button>
+              </div>
+              <div class="gd-tools">
+                <label class="gd-sr" for="gd-order">Ordenar por</label>
+                <select id="gd-order" class="gd-select">
+                  <option value="name">Nome</option>
+                  <option value="modified">Modificação</option>
+                  <option value="created">Criação</option>
+                  <option value="size">Tamanho</option>
+                </select>
+                <button type="button" class="gd-icon-btn" id="gd-direction" aria-label="Inverter a ordem" aria-pressed="false" title="Inverter a ordem"></button>
+                <span class="gd-seg" role="group" aria-label="Exibição">
+                  <button type="button" id="gd-layout-list" data-layout="list" aria-pressed="true" aria-label="Lista" title="Lista"></button>
+                  <button type="button" id="gd-layout-grid" data-layout="grid" aria-pressed="false" aria-label="Grade" title="Grade"></button>
+                </span>
+                <button type="button" class="gd-icon-btn" id="gd-refresh" aria-label="Atualizar" title="Atualizar"></button>
+                <button type="button" class="gd-btn gd-green" id="gd-new">Nova pasta</button>
+              </div>
+            </div>
+
+            <details class="gd-recog" id="gd-recog">
+              <summary><span class="gd-dot" data-color="yellow"></span>Reconhecimento de arquivos<small>Pixiv, personagens, duplicatas e nomes</small></summary>
+              <div class="gd-recog-body">
+                <p class="meta muted">Tudo roda no seu navegador. As imagens não são enviadas a nenhum serviço de IA. O Pixiv só recebe o ID da obra.</p>
+                <div class="gd-recog-grid">
+                  <fieldset class="gd-field">
+                    <legend>Modelo local (WD Tagger)</legend>
+                    <label for="gd-model">Modelo ONNX</label>
+                    <input id="gd-model" type="file" accept=".onnx">
+                    <label for="gd-tags">CSV de etiquetas</label>
+                    <input id="gd-tags" type="file" accept=".csv,text/csv">
+                    <p class="meta muted" id="gd-model-note">Opcional. Sem o modelo, a RHEA ainda lê IDs do Pixiv, mede resolução e acha duplicatas.</p>
+                    <button type="button" class="gd-quiet" id="gd-model-forget" hidden>Esquecer modelo salvo</button>
+                  </fieldset>
+                  <fieldset class="gd-field">
+                    <legend>Personagem de referência</legend>
+                    <label for="gd-character">Nome ou traços</label>
+                    <input id="gd-character" type="search" maxlength="120" placeholder="Ex.: Kaguya Shinomiya" autocomplete="off">
+                    <div class="gd-row">
+                      <button type="button" class="gd-btn" id="gd-character-find">Buscar referência</button>
+                      <label class="gd-btn gd-file" for="gd-reference">Usar uma imagem<input id="gd-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+                    </div>
+                    <ul class="gd-candidates" id="gd-candidates" aria-label="Referências encontradas"></ul>
+                  </fieldset>
+                </div>
+                <div class="gd-row">
+                  <button type="button" class="gd-primary" id="gd-recognize">Reconhecer imagens desta pasta</button>
+                  <button type="button" class="gd-btn" id="gd-recognize-stop" hidden>Cancelar</button>
+                  <button type="button" class="gd-btn gd-yellow" id="gd-artists">Organizar por artista (Pixiv)</button>
+                </div>
+                <progress id="gd-progress" max="1" value="0" hidden aria-label="Progresso do reconhecimento"></progress>
+                <p class="meta" id="gd-recog-status" role="status"></p>
+                <div class="gd-chips" id="gd-lens" role="group" aria-label="Destacar resultados" hidden>
+                  <button type="button" data-lens="" aria-pressed="true">Todas</button>
+                  <button type="button" data-lens="pixiv" aria-pressed="false">Pixiv</button>
+                  <button type="button" data-lens="character" aria-pressed="false">Personagem</button>
+                  <button type="button" data-lens="similar" aria-pressed="false">Semelhantes</button>
+                  <button type="button" data-lens="duplicate" aria-pressed="false">Duplicatas</button>
+                  <button type="button" data-lens="quality" aria-pressed="false">Baixa resolução</button>
+                </div>
+              </div>
+            </details>
+
+            <nav class="gd-trail" id="gd-trail" aria-label="Caminho da pasta"></nav>
+            <div class="gd-selection" id="gd-selection" hidden>
+              <strong id="gd-selection-count"></strong>
+              <button type="button" class="gd-btn" id="gd-bulk-move">Mover</button>
+              <button type="button" class="gd-btn" id="gd-bulk-star">Favoritar</button>
+              <button type="button" class="gd-btn" id="gd-bulk-trash">Enviar à lixeira</button>
+              <button type="button" class="gd-btn" id="gd-bulk-restore" hidden>Restaurar</button>
+              <button type="button" class="gd-quiet" id="gd-bulk-clear">Limpar seleção</button>
+            </div>
+            <p class="meta gd-status" id="gd-status" role="status"></p>
+
+            <section class="gd-section" id="gd-folders-section" aria-labelledby="gd-folders-title" hidden>
+              <h2 id="gd-folders-title">Pastas <span class="gd-count" id="gd-folders-count"></span></h2>
+              <ul class="gd-folders" id="gd-folders" aria-label="Pastas"></ul>
+            </section>
+            <section class="gd-section" id="gd-files-section" aria-labelledby="gd-files-title">
+              <h2 id="gd-files-title">Arquivos <span class="gd-count" id="gd-files-count"></span></h2>
+              <ul class="gd-files" id="gd-files" data-layout="list" aria-label="Arquivos"></ul>
+            </section>
+            <button type="button" class="gd-btn gd-more" id="gd-more" hidden>Mostrar mais</button>
+          </div>
+
+          <aside class="gd-detail" id="gd-detail" aria-label="Detalhes do arquivo" hidden>
+            <header>
+              <h2 id="gd-detail-name" tabindex="-1"></h2>
+              <button type="button" class="gd-icon-btn" id="gd-detail-close" aria-label="Fechar detalhes" title="Fechar"></button>
+            </header>
+            <figure class="gd-preview" id="gd-preview" hidden><img alt="" decoding="async"><figcaption></figcaption></figure>
+            <dl class="gd-facts" id="gd-facts"></dl>
+            <section class="gd-insight" id="gd-insight" aria-label="Reconhecimento" hidden></section>
+            <div class="gd-actions" id="gd-actions"></div>
+          </aside>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="gd-dialog" class="gd-dialog" aria-labelledby="gd-dialog-title">
+    <form method="dialog" id="gd-dialog-form">
+      <h2 id="gd-dialog-title"></h2>
+      <p id="gd-dialog-note" class="meta muted"></p>
+      <label class="gd-sr" for="gd-dialog-field">Nome</label>
+      <input id="gd-dialog-field" maxlength="200" autocomplete="off" hidden>
+      <div id="gd-dialog-body"></div>
+      <div class="gd-row gd-dialog-actions">
+        <button type="button" class="gd-btn" id="gd-dialog-cancel">Cancelar</button>
+        <button type="submit" class="gd-primary" id="gd-dialog-confirm">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="gd-toasts" id="gd-toasts" role="status" aria-live="polite"></div>
+</body>
+</html>
