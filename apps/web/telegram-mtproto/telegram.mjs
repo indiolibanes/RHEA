@@ -171,7 +171,13 @@ export function telegramClient(config, makeClient = (session, options) =>
               })),
             });
             const result = await read(operation, input);
-            if (backup && result.state === 'forum_topics') result.forum.scope = 'backup';
+            if (backup && result.state === 'forum_topics') {
+              result.forum.scope = 'backup';
+              result.forum.topics = result.forum.topics.map(topic => ({ ...topic,
+                ...(Number.isInteger(topic.topMessage) && topic.topMessage >= topic.id &&
+                  { hasPublications: topic.topMessage > topic.id }),
+              }));
+            }
             return result;
           },
           async ensureLetterDestination({ letter, target }) {

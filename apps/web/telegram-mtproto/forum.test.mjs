@@ -221,7 +221,10 @@ test('backup scope lists only topics with a distinct signed cursor and never acc
   assert.equal(backup.forum.channelId, backupForum.channelId);
   assert.equal(backup.forum.scope, 'backup');
   assert.equal(backup.forum.topics[0].title, 'Letra T');
-  assert.equal((await mtprotoResult(backup.state, backup).json()).forum.scope, 'backup');
+  const publicBackup = (await mtprotoResult(backup.state, backup).json()).forum;
+  assert.equal(publicBackup.scope, 'backup');
+  assert.equal(publicBackup.topics[0].hasPublications, true);
+  assert.equal(Object.hasOwn(publicBackup.topics[0], 'topMessage'), false);
   assert.equal((await read('forumtopics', { cursor: backup.forum.next })).state, 'forum_cursor_invalid');
   assert.equal(inputFor('forumpage', { cursor: null, topicId: 12, scope: 'backup' }), null);
   assert.equal(inputFor('forumtopics', { cursor: null, scope: 'arbitrary' }), null);

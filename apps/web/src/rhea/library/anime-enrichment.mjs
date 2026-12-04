@@ -1,4 +1,4 @@
-import { compareTitleOrder, letterFor, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
+import { compareTitleOrder, parseEpisodeLabel, titleKey, titleSortKey } from './catalog.mjs';
 import { forumId, forumLetter } from './forum-contract.mjs';
 import { archivePart, canonicalReleaseName, movieTitle, releaseFansub, stripFansubPrefix } from './forum-names.mjs';
 
@@ -260,14 +260,22 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
     (a.season ?? 1) - (b.season ?? 1)), sections, unassigned, unassignedPosts, ...(unordered && { conflicts }) };
 }
 
+export function forumTitleLetter(title) {
+  const [initial = ''] = titleSortKey(title);
+  if (/^[a-z]$/.test(initial)) return initial.toUpperCase();
+  if (/^\p{Nd}$/u.test(initial)) return '#';
+}
+
 export function alphabeticDestination(letter, topics, sourceTopicId, role = 'letter') {
   if (!forumLetter(letter)) return { state: 'unsupported' };
   const matches = topics.filter(topic => {
     if (!forumId(topic.id) || topic.id === 1 || topic.hidden || typeof topic.title !== 'string') return false;
     const label = titleKey(topic.title).replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
-    const match = /^(?:(?:letter|letra)(?:\s*[-–—:]\s*| ))?(?:([a-z#])|"([a-z#])"|'([a-z#])')( *\[ *new *\])?$/.exec(label);
-    return match && (match[1] ?? match[2] ?? match[3]).toUpperCase() === letter &&
-      (match[4] ? 'replacement' : 'letter') === role;
+    const suffix = / *\[ *new *\]$/.exec(label);
+    if ((suffix ? 'replacement' : 'letter') !== role) return false;
+    const name = (suffix ? label.slice(0, suffix.index) : label)
+      .replace(/^(?:letter|letra)(?:\s*[-–—:]\s*| )/, '').replace(/^("|')(.*)\1$/, '$2');
+    return name.toUpperCase() === letter || (letter === '#' && /^(?:numbers?|numeros?|0\s*[-–—]\s*9)$/.test(name));
   });
   // A closed topic is located but cannot receive files: it needs its own message, not "missing".
   const open = matches.filter(topic => !topic.closed);
@@ -279,7 +287,7 @@ export function alphabeticDestination(letter, topics, sourceTopicId, role = 'let
 
 export function proposeAnimePreview(group, candidate, topics = []) {
   const title = candidate.titles[0];
-  const letter = letterFor(title);
+  const letter = forumTitleLetter(title);
   const { topic: destination, state } = alphabeticDestination(letter, topics);
   const sorted = sortAnimeEpisodes(group.posts);
   const countMismatch = Number.isSafeInteger(candidate.episodes) && sorted.some(p => p.episode > candidate.episodes);

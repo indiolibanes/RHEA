@@ -33,7 +33,8 @@ export function forumResponse(state, value) {
         value.topics.some(topic => !forumId(topic?.id) || typeof topic?.title !== 'string')) return null;
     return { ...result, ...(value.scope ? { scope: value.scope } : {}),
       topics: value.topics.map(topic => ({ id: topic.id, title: topic.title.slice(0, 128),
-      closed: topic.closed === true, hidden: topic.hidden === true })) };
+      closed: topic.closed === true, hidden: topic.hidden === true,
+      ...(value.scope === 'backup' && typeof topic.hasPublications === 'boolean' && { hasPublications: topic.hasPublications }) })) };
   }
   if (!forumId(value.topicId) || !Array.isArray(value.posts) || value.posts.length > forumPageSize ||
       value.posts.some((post, index) => !forumId(post?.id) || !kinds.has(post.kind) ||

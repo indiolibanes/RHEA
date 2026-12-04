@@ -65,13 +65,14 @@ export function organizationInput(operation, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (isRebuildOperation(operation)) {
     const { currentTopicId, sourceTopicId, replacementTopicId, backupTopicId, beforeId, letter, ids, insertions, order,
-      coverIds, blockIds, excludeIds, publications, approval, confirm } = value;
+      coverIds, blockIds, excludeIds, publications, useCurrentTopic, approval, confirm } = value;
     const approving = operation === 'rebuildapprove';
     if (Object.keys(value).length !== (approving ? 8 : 6) + Number(insertions !== undefined) + Number(order !== undefined) +
-        Number(backupTopicId !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) +
+        Number(backupTopicId !== undefined) + Number(useCurrentTopic !== undefined) + Number(coverIds !== undefined) + Number(blockIds !== undefined) +
         Number(excludeIds !== undefined) + Number(publications !== undefined) ||
         ![sourceTopicId, replacementTopicId].every(forumId) ||
         !(forumId(currentTopicId) || (currentTopicId === null && order !== undefined && ids?.length && excludeIds === undefined)) ||
+        (useCurrentTopic !== undefined && (useCurrentTopic !== true || currentTopicId !== null || backupTopicId === undefined)) ||
         currentTopicId === 1 || replacementTopicId === 1 || (backupTopicId !== undefined && (!forumId(backupTopicId) || backupTopicId === 1)) ||
         new Set([currentTopicId, sourceTopicId, replacementTopicId]).size !== 3 ||
         (beforeId !== null && !forumId(beforeId)) || !forumLetter(letter) ||
@@ -99,7 +100,7 @@ export function organizationInput(operation, value) {
           JSON.stringify(insertions.flatMap(slot => slot.ids)) !== JSON.stringify(ids)) return null;
     }
     const confirmation = approving ? mirrorInput('mirrorapprove', { approval, confirm }) : {};
-    return confirmation && { currentTopicId, sourceTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }), beforeId, letter, ids,
+    return confirmation && { currentTopicId, sourceTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }), beforeId, letter, ids, ...(useCurrentTopic && { useCurrentTopic }),
       ...(insertions !== undefined && { insertions: insertions.map(({ beforeId, ids }) => ({ beforeId, ids })) }),
       ...(order !== undefined && { order }), ...(coverIds !== undefined && { coverIds }),
       ...(blockIds !== undefined && { blockIds }), ...(excludeIds !== undefined && { excludeIds }),

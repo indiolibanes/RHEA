@@ -80,6 +80,7 @@ test('detects every intake initial and counts a series once across seasons', () 
     { title: 'Élan', posts: [{ id: 1 }] },
     { title: 'élan', posts: [{ id: 2 }, { id: 3 }] },
     { title: '霧', posts: [{ id: 4 }] },
+    { title: '９ Horizons', posts: [{ id: 6 }] },
     { title: 'Kumo', posts: [{ id: 5 }] },
   ];
   assert.deepEqual(intakeLetterBatches(groups), [
@@ -350,4 +351,28 @@ test('leaves a whole Requests album in place if a companion belongs to another l
     intakePosts: [selected, { ...otherLetter, protected: true }] });
   assert.deepEqual(incompatible.ids, [2003]);
   assert.deepEqual(incompatible.heldAlbums, [{ ids: [2001, 2002], blockedBy: 2002, reason: 'unsupported' }]);
+});
+
+test('routes only numeric titles into # and recognizes the existing numeric topic labels', () => {
+  const posts = [10, 11].map(id => ({ id, kind: 'document', filename: 'Fixture ' + id + '.mkv' }));
+  const intakeWorks = [
+    { title: '★ 3 Horizons', posts: [posts[0]] },
+    { title: '霧', posts: [posts[1]] },
+  ];
+  const plan = planLetterRebuild({ letter: '#', currentPosts: [], intakePosts: posts, intakeWorks, complete: true });
+  assert.deepEqual(plan.ids, [10]);
+  const current = { id: 11, title: 'Números', closed: true };
+  const replacement = { id: 12, title: 'Letter 0–9 [NEW]' };
+  assert.deepEqual(letterRebuildTopics('#', [current, replacement], 1), {
+    current: { state: 'closed', topic: current }, replacement: { state: 'found', topic: replacement },
+  });
+});
+
+test('offers matching topics for manual selection when the current letter is ambiguous', () => {
+  const a = { id: 11, title: 'Letter A' };
+  const b = { id: 12, title: 'Letra A' };
+  const replacement = { id: 13, title: 'Letter A [NEW]' };
+  assert.deepEqual(letterRebuildTopics('A', [a, b, replacement], 1), {
+    current: { state: 'ambiguous', candidates: [a, b] }, replacement: { state: 'found', topic: replacement },
+  });
 });

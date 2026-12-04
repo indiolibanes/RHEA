@@ -1,12 +1,11 @@
 import { recognizeUnorderedTopic } from './unordered-recognition.mjs';
-import { alphabeticDestination, episodeLabel, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
+import { alphabeticDestination, episodeLabel, forumTitleLetter, groupTopicDocuments, proposeAnimePreview } from './anime-enrichment.mjs';
 import { aniListIdFromLink, animeFormats, animeProviders, lookupAnime, lookupMessage, providerFallback,
   retryableLookup } from './anime-lookup.mjs';
 import { animeProviderPreference, onAnimeProviderChange, saveAnimeProvider } from './anime-provider-preference.mjs';
 import { formatWait, sharedTelegramPause as pause } from './telegram-wait.mjs';
 import { manualAnimeMetadata } from './manual-anime-metadata.mjs';
 import { intakeLetterBatches, letterRebuildTopics, planLetterRebuild } from './letter-rebuild.mjs';
-import { letterFor } from './catalog.mjs';
 import { rebuildIntakeScan, rebuildLetterPageLimit, rebuildLimit } from './organization-contract.mjs';
 import { forumLetters, forumPageSize } from './forum-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
@@ -367,11 +366,11 @@ function show(candidate, manual = false) {
   if (candidate.cover) links.push(providerLink('Abrir capa sugerida', candidate.cover));
   get('links').replaceChildren(...links);
   summarize(plan.title, plan.sorted.length + (plan.sorted.length === 1 ? ' arquivo' : ' arquivos') +
-    (plan.sizedCount ? ' · ' + formatSize(plan.totalBytes) : ''), plan.letter === '#' ? 'Indefinida' : plan.letter,
+    (plan.sizedCount ? ' · ' + formatSize(plan.totalBytes) : ''), plan.letter === '#' ? letterLabel(plan.letter) : (plan.letter ?? 'Indefinida'),
     'Ainda não conferidos');
   setStep('destinations');
   updateDestinationButton();
-  get('check-destinations').hidden = plan.letter === '#';
+  get('check-destinations').hidden = !plan.letter;
   get('result').hidden = false;
   get('review-title').focus();
 }
@@ -490,23 +489,21 @@ async function discoverLetters(refresh = false, reuseIndex) {
     const byLetter = new Map(batches.map(batch => [batch.letter, batch]));
     for (const letter of forumLetters) {
       if (byLetter.has(letter)) continue;
-      const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
-      if (current.topic && ['found', 'missing', 'closed'].includes(replacement.state)) byLetter.set(letter, { letter, series: 0, files: 0 });
+      byLetter.set(letter, { letter, series: 0, files: 0 });
     }
     let needsRefresh = byLetter.size === 0;
     const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       const row = node('li');
-      const currentLabel = current.topic?.title ? 'Tópico atual: ' + current.topic.title :
-        current.state === 'missing' ? 'Sem tópico atual' : 'Confira qual é o tópico atual';
+      const currentLabel = current.topic?.title ? 'Tópico atual: ' + current.topic.title + (current.state === 'closed' ? ' · fechado' : '') :
+        current.state === 'missing' ? 'Sem tópico atual' : 'Selecione o tópico atual na próxima etapa';
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
-        replacement.state === 'missing' ? 'O destino [NEW] será criado ao escolher a letra' :
+        replacement.state === 'missing' ? 'A RHEA vai conferir se é preciso criar [NEW]' :
           replacement.state === 'closed' ? 'Destino [NEW] fechado · será reaberto se estiver vazio' : 'Confira qual é o destino [NEW]';
       if (!current.topic || replacement.state !== 'found') needsRefresh = true;
       const button = node('button', 'Organizar letra ' + letter);
       button.type = 'button';
       button.className = 'editorial-action';
-      button.disabled = !['found', 'closed', 'missing'].includes(current.state);
       button.addEventListener('click', () => {
         publication.clear();
         clearRebuild();
@@ -514,7 +511,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
         get('rebuild-title').focus();
       });
       if (rebuildSelection?.letter === letter) button.setAttribute('aria-current', 'true');
-      row.append(node('strong', 'Letra ' + letter + ' · ' + series + (series === 1 ? ' série' : ' séries')),
+      row.append(node('strong', letterLabel(letter) + ' · ' + series + (series === 1 ? ' série' : ' séries')),
         node('span', files + (files === 1 ? ' arquivo em ' : ' arquivos em ') + intake.title),
         node('span', currentLabel), node('span', targetLabel), button);
       return row;
@@ -546,14 +543,16 @@ get('refresh-letters').addEventListener('click', () => {
 });
 
 function clearRebuild() {
+  rebuildSelection?.controller.abort();
   rebuildRead?.abort();
   requestsRead?.abort();
   backupRead?.abort();
   requestsRead = undefined;
-  for (const key of ['letter-read', 'backup', 'requests']) clearRebuildWait(key);
+  for (const key of ['letter-read', 'backup', 'requests', 'destination']) clearRebuildWait(key);
   rebuildRead = rebuildSelection = rebuildInventory = undefined;
   letterMetadata?.controller.abort();
   letterMetadata = undefined;
+  get('choose-current').hidden = true;
   get('rebuild').hidden = get('backup').hidden = get('rebuild-summary').hidden = true;
   get('rebuild-metadata').hidden = get('rebuild-works').hidden = true;
   get('rebuild-metadata').textContent = '';
@@ -563,7 +562,7 @@ function clearRebuild() {
 }
 
 function prepareReconstruction(plan) {
-  const { current, target, letter } = rebuildSelection;
+  const { current, target, letter, useCurrentTopic } = rebuildSelection;
   const publications = publicationPlan(plan, [...source.posts, ...(rebuildInventory?.posts ?? [])],
     letterMetadata.result?.imported ?? new Map(), source.reference);
   const coverIds = plan.groups.filter(group => group.header && group.posts.length)
@@ -574,7 +573,8 @@ function prepareReconstruction(plan) {
   if (sheets) get('rebuild-summary').textContent += ' · ' + sheets + ' fichas · ' + pictures + ' capas novas do MAL';
   if (names) get('rebuild-summary').textContent += ' · ' + names + (names === 1 ?
     ' legenda recebe o nome do Markdown' : ' legendas recebem o nome do Markdown');
-  publication.prepare({ currentTopicId: current?.id ?? null, replacementTopicId: target.id, sourceTopicId: source.topicId,
+  publication.prepare({ currentTopicId: useCurrentTopic ? null : current?.id ?? null, replacementTopicId: target.id,
+    ...(useCurrentTopic && { useCurrentTopic }), sourceTopicId: source.topicId,
     backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
     ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
     ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }), ...(publications.length && { publications }) }, plan.order);
@@ -629,6 +629,10 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   get('rebuild-review').hidden = true;
   const feedback = get('current-inventory');
   if (!selection.current) {
+    if (selection.currentState !== 'missing') {
+      feedback.textContent = 'Escolha o tópico atual para conferir os arquivos desta letra.';
+      return;
+    }
     feedback.textContent = 'Esta letra ainda não tem tópico atual. Nenhum tópico de origem foi encontrado.';
     rebuildInventory = { posts: [], complete: true };
     renderRebuildPlan(rebuildInventory);
@@ -728,7 +732,7 @@ async function continueRequests() {
   get('load-more').hidden = false;
 }
 
-// The backup is required in the letter workflow. Its contents and write access are verified by preflight.
+// Check the backup even when the group of origin cannot be written to or has no incoming files.
 let backupRead;
 async function loadBackup(context) {
   backupRead?.abort();
@@ -736,35 +740,73 @@ async function loadBackup(context) {
   backupRead = request;
   clearRebuildWait('backup');
   context.backup = { state: 'checking' };
+  context.backupPrepared = false;
   get('backup').hidden = false;
   get('retry-destinations').hidden = true;
   get('backup-status').textContent = 'Localizando a letra no grupo de backup…';
-  const result = await inLane(async () => {
-    if (request.signal.aborted) return { state: 'unavailable' };
-    if (!context.target && ['missing', 'closed'].includes(context.replacementState)) {
-      get('backup-status').textContent = 'Preparando Letter ' + context.letter + ' [NEW] no grupo de origem…';
-      const local = await ensureDestination(context.letter, 'replacement', request.signal);
-      if (local.state !== 'found' || local.channelId !== context.channelId) return local.state === 'found' ?
-        { state: 'unavailable' } : local;
-      if (request.signal.aborted || rebuildSelection !== context) return { state: 'unavailable' };
-      context.target = local.topic;
-      get('rebuild-targets').textContent = [context.current?.title, source.title].filter(Boolean).join(' + ') + ' → ' + local.topic.title;
-    }
-    if (!context.target) return { state: ['closed', 'ambiguous'].includes(context.replacementState) ?
-      context.replacementState : 'missing_local' };
+  await inLane(async () => {
+    if (request.signal.aborted) return;
     const backup = await checkForum(context.letter, 'backup', request.signal);
-    return ['missing', 'closed'].includes(backup.state) && !request.signal.aborted ?
-      ensureDestination(context.letter, 'backup', request.signal) : backup;
-  }).catch(() => ({ state: 'unavailable' }));
-  if (request.signal.aborted || rebuildSelection !== context) return;
-  context.backup = result;
-  get('backup-status').textContent = result.state === 'found' ? 'Backup localizado · ' + result.topic.title :
-    destinationMessage(result.state, context.letter);
-  if (result.state === 'rate_limited') pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
-    if (rebuildSelection === context) void loadBackup(context);
+    if (!request.signal.aborted) setBackup(context, backup);
+  }).catch(() => {
+    if (!request.signal.aborted) setBackup(context, { state: 'unavailable' });
   });
-  get('retry-destinations').hidden = ['found', 'rate_limited', 'missing_local'].includes(result.state);
-  if (rebuildInventory) renderRebuildPlan(rebuildInventory);
+}
+
+function setBackup(context, result) {
+  if (rebuildSelection !== context) return;
+  context.backup = result;
+  const content = result.topic?.hasPublications === true ? ' · contém publicações' :
+    result.topic?.hasPublications === false ? ' · vazio' : ' · conteúdo não confirmado';
+  get('backup-status').textContent = result.topic ? 'Backup localizado · ' + result.topic.title + content +
+    (result.state === 'closed' ? ' · fechado' : '') : 'Backup · ' + destinationMessage(result.state, context.letter);
+  if (result.state === 'rate_limited') {
+    pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
+      if (rebuildSelection === context) void loadBackup(context);
+    });
+  }
+  get('retry-destinations').hidden = result.state === 'rate_limited' ||
+    (result.state === 'found' && !context.localError);
+  renderRebuildPlan(rebuildInventory);
+}
+
+async function prepareLetterDestinations(context, hasRequests) {
+  context.preparing = true;
+  const signal = context.signal;
+  try {
+    await inLane(async () => {
+      if (signal.aborted) return;
+      if (!context.target && !context.localError) {
+        if (['missing', 'closed'].includes(context.replacementState)) {
+          const local = await ensureDestination(context.letter, 'replacement', signal);
+          if (signal.aborted) return;
+          if (local.state === 'found' && local.channelId === context.channelId) context.replacementTopic = local.topic;
+          else context.localError = local.state === 'found' ? 'unverified' : local.state;
+        } else {
+          context.localError = context.replacementState;
+        }
+      }
+      if (signal.aborted || !hasRequests || (!context.target && !context.replacementTopic) ||
+          context.backupPrepared || !['missing', 'closed'].includes(context.backup?.state)) return;
+      context.backupPrepared = true;
+      const backup = await ensureDestination(context.letter, 'backup', signal).catch(() => ({ state: 'unavailable' }));
+      if (!signal.aborted) setBackup(context, backup);
+    });
+  } catch {
+    if (!signal.aborted) context.localError = 'unavailable';
+  } finally {
+    context.preparing = false;
+  }
+  if (signal.aborted) return;
+  if (context.localError === 'rate_limited') {
+    pauseRebuildTask('rebuild-status', 'destination', 'destino titular', 'a preparação do destino titular', () => {
+      if (rebuildSelection !== context) return;
+      context.localError = undefined;
+      renderRebuildPlan(rebuildInventory);
+    });
+  }
+  if (context.localError) get('retry-destinations').hidden = false;
+  renderRebuildPlan(rebuildInventory);
 }
 
 async function maintenance(operation, body, signal) {
@@ -784,7 +826,9 @@ async function ensureDestination(letter, target, signal) {
 }
 
 get('retry-destinations').addEventListener('click', () => {
-  if (rebuildSelection) void loadBackup(rebuildSelection);
+  if (!rebuildSelection) return;
+  rebuildSelection.localError = undefined;
+  void loadBackup(rebuildSelection);
 });
 
 const cleanupLetter = get('cleanup-letter');
@@ -873,26 +917,47 @@ get('cleanup-submit').addEventListener('click', async () => {
   }
 });
 
+const letterLabel = letter => letter === '#' ? 'Números (#)' : 'Letra ' + letter;
+
 function startRebuild(local, letter, confirmed) {
-  // The Markdown may have changed on the Drive since this page loaded it: read it again, the plan follows a new version.
   root.dispatchEvent(new Event('rhea:reference-refresh'));
+  const controller = new AbortController();
   const current = local.topic;
-  const target = local.replacement.state === 'found' ? local.replacement.topic : undefined;
-  rebuildSelection = { channelId: local.channelId, current, target, replacementState: local.replacement.state, letter, confirmed, requestsPages: 0 };
-  get('rebuild-title').textContent = 'Organizar letra ' + letter;
-  get('rebuild-targets').textContent = [current?.title, source.title].filter(Boolean).join(' + ') + ' → ' +
-    (target?.title ?? 'Letter ' + letter + ' [NEW]');
+  const candidates = local.candidates;
+  const replacement = local.replacement;
+  rebuildSelection = { channelId: local.channelId, current, currentState: local.state, candidates,
+    replacement, replacementState: replacement.state, replacementTopic: replacement.state === 'found' ? replacement.topic : undefined, letter, confirmed, requestsPages: 0, controller, signal: controller.signal };
+  get('rebuild-title').textContent = letter === '#' ? 'Organizar títulos numéricos (#)' : 'Organizar letra ' + letter;
+  get('rebuild-targets').textContent = [source.title, current?.title].filter(Boolean).join(' + ');
   get('rebuild').hidden = false;
   get('work-tools').hidden = !confirmed;
+  get('choose-current').hidden = !candidates?.length;
+  if (candidates?.length) {
+    get('choose-current-topic').replaceChildren(new Option('Selecione o tópico atual', ''),
+      ...candidates.map(topic => new Option(topic.title + ' · #' + topic.id + (topic.closed ? ' · fechado' : ''), topic.id)));
+    get('choose-current-topic').value = current?.id ?? '';
+  }
   void loadCurrentLetter();
   void continueRequests();
   void loadBackup(rebuildSelection);
+  renderRebuildPlan(rebuildInventory);
 }
+
+get('choose-current-topic').addEventListener('change', event => {
+  const context = rebuildSelection;
+  if (!context) return;
+  const topic = context.candidates?.find(item => item.id === Number(event.currentTarget.value));
+  const local = { channelId: context.channelId, candidates: context.candidates, replacement: context.replacement,
+    topic, state: !topic ? 'ambiguous' : topic.closed ? 'closed' : 'found' };
+  publication.clear();
+  clearRebuild();
+  startRebuild(local, context.letter, context.confirmed);
+});
 
 function refreshRebuildSource(snapshot, result) {
   source = snapshot;
   groups = result.groups;
-  if (rebuildInventory) renderRebuildPlan(rebuildInventory);
+  if (rebuildSelection) renderRebuildPlan(rebuildInventory);
 }
 
 onAnimeProviderChange(value => {
@@ -900,21 +965,39 @@ onAnimeProviderChange(value => {
   updateSearchButton();
 });
 
-function renderRebuildPlan({ posts, complete }) {
+function renderRebuildPlan({ posts = [], complete = false } = {}) {
   const selection = rebuildSelection;
   const intakeWorks = groups.map(group => group.key === selection.confirmed?.group.key ?
     { ...group, title: selection.confirmed.preview.title } : group);
-  const partial = !complete || !source.complete;
+  const hasRequests = intakeWorks.some(group => group.posts.length && forumTitleLetter(group.title) === selection.letter);
+  const createOnly = source.complete && !hasRequests;
+  const ready = source.complete && (createOnly || complete);
+  const direct = !createOnly && ready && !posts.length && selection.currentState === 'found';
+  if (ready) {
+    selection.useCurrentTopic = direct;
+    selection.target = direct ? selection.current : selection.replacementTopic;
+  }
+  if (selection.target) {
+    get('rebuild-targets').textContent = (createOnly ? '' : [source.title, posts.length ? selection.current?.title : undefined]
+      .filter(Boolean).join(' + ') + ' → ') + selection.target.title;
+  }
+  const backupState = selection.backup?.state ?? 'checking';
+  const needsLocal = !selection.target && !selection.localError;
+  const needsBackup = selection.target && !createOnly && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
+  if (ready && !selection.preparing && (needsLocal || needsBackup)) void prepareLetterDestinations(selection, !createOnly);
   const exceedsLimit = posts.length > rebuildLimit;
   const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
-  const plan = partial || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
+  const plan = !ready || createOnly || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     intakePosts: source.posts, reference: source.reference, complete: true, unorderedIntake: get('unordered').checked });
-  const backupState = selection.backup?.state ?? 'checking';
-  const blocker = !selection.target ? 'Aguardando a preparação do tópico [NEW].' :
+  const noRequests = 'Nenhum arquivo desta letra foi identificado em ' + source.title + '. ';
+  const localStatus = selection.localError ? destinationMessage(selection.localError, selection.letter) : 'Preparando o tópico [NEW]…';
+  const blocker = createOnly ? noRequests + (selection.target ? 'Tópico ' + selection.target.title + ' pronto. Nenhuma publicação foi copiada.' : localStatus) :
     exceedsLimit ? limitMessage :
-    partial ? 'Lendo o histórico da letra e de ' + source.title + '…' :
+    !ready ? (!selection.current && selection.candidates?.length ?
+      'Selecione o tópico atual para concluir a conferência.' : 'Lendo o histórico da letra e de ' + source.title + '…') :
+    !selection.target ? localStatus :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
-    !plan.order.length ? 'Nenhuma publicação encontrada para esta letra.' :
+    !plan.ids.length ? 'Há arquivos desta letra em ' + source.title + ' que precisam de revisão antes da cópia.' :
     plan.order.length + plan.excludeIds.length > rebuildLimit ? limitMessage :
     plan.checks.protectedGroups || posts.some(post => post.protected) ? 'O Telegram protege publicações desta letra contra cópia.' :
     // Without the Markdown the copy would keep the names Telegram shows: wait for it instead of copying.
@@ -926,7 +1009,7 @@ function renderRebuildPlan({ posts, complete }) {
   if (plan) summary.textContent = plan.groups.length + (plan.groups.length === 1 ? ' bloco de obra' : ' blocos de obras') +
     ' · ' + plan.order.length + (plan.order.length === 1 ? ' publicação' : ' publicações') +
     (plan.excluded.length ? ' · permanecem na origem: ' +
-      plan.excluded.map(({ title, letter, sharesAlbum }) => title + (sharesAlbum ? ' (compartilha um álbum)' : ' (Letra ' + letter + ')')).join(', ') : '');
+      plan.excluded.map(({ title, letter, sharesAlbum }) => title + (sharesAlbum ? ' (compartilha um álbum)' : ' (' + letterLabel(letter) + ')')).join(', ') : '');
   if (plan?.includedAlbumPosts.length) {
     summary.textContent += ' · incluídos para completar álbuns de Requests: ' +
       plan.includedAlbumPosts.map(id => '#' + id).join(', ');
@@ -948,6 +1031,11 @@ function renderRebuildPlan({ posts, complete }) {
   if (plan?.unassignedPosts.length) {
     summary.textContent += ' · Arquivos sem título reconhecível; confira a formatação: ' +
       plan.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)')).join('; ');
+  }
+  if (plan && !posts.length) {
+    summary.textContent += ' · ' + (selection.current ? 'O tópico atual está vazio.' : 'A letra está sem tópico atual.') +
+      (selection.currentState === 'closed' ? ' O tópico está fechado para escrita.' : '') +
+      ' Serão copiadas somente as publicações de ' + source.title + '.';
   }
   if (plan) void importLetterMetadata(plan);
   if (blocker) publication.clear();
@@ -1000,6 +1088,12 @@ get('check-destinations').addEventListener('click', async () => {
   results.hidden = true;
   feedback.textContent = 'Conferindo os tópicos de destino…';
   const { letter } = preview;
+  if (!letter) {
+    feedback.textContent = 'Use um título com inicial de A a Z ou com um número para identificar o tópico.';
+    button.disabled = false;
+    destinationRead = undefined;
+    return;
+  }
   publication.clear();
   clearRebuild();
   const lookup = scope => checkForum(letter, scope, request.signal).catch(() => ({ state: 'unavailable' }));

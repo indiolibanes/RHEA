@@ -441,7 +441,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['rebuild_blocked'] = True
         organization_calls = sum(call.startswith('organize') for call in calls)
         page.locator('#enrich-check-destinations').click()
-        expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T + Requests → Letter T [NEW]')
+        expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Requests + Letter T → Letter T [NEW]')
         expect(page.locator('#enrich-rebuild-review')).to_be_hidden()
         assert sum(call.startswith('organize') for call in calls) == organization_calls
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('5 publicações')
@@ -462,10 +462,12 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['extra_intake'] = True
         reach_enrichment(page, expected='Amber Archive')
         cards = page.locator('#enrich-letter-options li')
-        expect(cards.locator('strong')).to_have_text(['Letra A · 1 série', 'Letra L · 0 séries', 'Letra T · 2 séries'])
-        expect(cards.first).to_contain_text('Sem tópico atual')
-        expect(cards.last).to_contain_text('Tópico atual: Letter T')
-        expect(cards.last).to_contain_text('Destino: Letter T [NEW]')
+        expect(cards).to_have_count(27)
+        expect(cards.filter(has_text='Letra A · 1 série')).to_contain_text('Sem tópico atual')
+        expect(cards.filter(has_text='Letra L · 0 séries')).to_contain_text('Tópico atual: Letter L')
+        letter_t = cards.filter(has_text='Letra T · 2 séries')
+        expect(letter_t).to_contain_text('Tópico atual: Letter T')
+        expect(letter_t).to_contain_text('Destino: Letter T [NEW]')
         assert calls[-2:] == ['forumtopics', 'forumpage'], calls[-3:]
         previous_count = len(lookups)
         previous_writes = calls.count('rebuildapprove')
@@ -482,13 +484,15 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['k_round'] = True
         topic_reads = calls.count('forumtopics')
         reach_enrichment(page, expected='Kestrel Circuit')
-        expect(cards.first).to_contain_text('Tópico atual: Letter – “K”')
-        expect(cards.first).to_contain_text('O destino [NEW] será criado ao escolher a letra')
+        letter_k = cards.filter(has_text='Letra K · 1 série')
+        expect(letter_k).to_contain_text('Tópico atual: Letter – “K” · fechado')
+        expect(letter_k).to_contain_text('A RHEA vai conferir se é preciso criar [NEW]')
         assert calls.count('forumtopics') == topic_reads + 2  # Initial inventory and its remaining topic page.
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
-        expect(page.locator('#enrich-backup-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
+        expect(page.locator('#enrich-rebuild-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('Não há tópico Letter K neste grupo.')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
@@ -544,7 +548,7 @@ def scenario_destination_wait(playwright):
     context.route(f'**{API}/**', respond)
     page = context.new_page()
     reach_enrichment(page)
-    expect(page.locator('#enrich-letter-status')).to_have_text('2 letras detectadas.')
+    expect(page.locator('#enrich-letter-status')).to_have_text('27 letras detectadas.')
     expect(page.get_by_role('button', name='Organizar letra T')).to_be_enabled()
     page.locator('#enrich-use-title').click()
     before = calls.count('forumtopics')

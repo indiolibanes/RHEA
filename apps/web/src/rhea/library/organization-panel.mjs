@@ -265,7 +265,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       if (expected) status.textContent = 'O leitor retornou um registro pendente sem identificar uma execução ativa. Verifique a versão do leitor e o registro no Railway.';
       return;
     }
-    if (expected && ['letter', 'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId']
+    if (expected && ['letter', 'currentTopicId', 'sourceTopicId', 'replacementTopicId', 'backupTopicId', 'useCurrentTopic']
       .some(key => expected[key] !== plan[key])) {
       status.textContent = 'Pendência na letra ' + plan.letter + '. Selecione essa letra para acompanhar a cópia.';
       return;
@@ -411,7 +411,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       const occupied = (Array.isArray(result.occupied) && result.occupied.length ? result.occupied : [result.issue.side])
         .toSorted((a, b) => (a === 'local' ? 0 : 1) - (b === 'local' ? 0 : 1));
       const names = occupied.map(side => side === 'local' || !hasBackup() ?
-        'Letter ' + selection.letter + ' [NEW]' : 'Letter ' + selection.letter + ' do grupo de backup');
+        'Letter ' + selection.letter + (selection.useCurrentTopic ? '' : ' [NEW]') : 'Letter ' + selection.letter + ' do grupo de backup');
       const archiveAvailable = result.issue.detail === 'archived_rebuild';
       status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
         'O tópico ' + names[0] + ' já tem arquivos') + (archiveAvailable ?
