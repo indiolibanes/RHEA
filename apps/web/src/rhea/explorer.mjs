@@ -1,11 +1,12 @@
 import { bootstrapDriveWorkspace, driveAccount, enqueueFiles, json, openOnDrive, setUploadDestination, submitDrive } from './tools.mjs';
 import { apiPath, headerName } from './host.mjs';
+import { fileIcon, fileKind, glyph, kindLabel, shortDate } from './file-icons.mjs';
+import { formatSize } from './library/sizes.mjs';
 const folderType = 'application/vnd.google-apps.folder';
 
 const byId = id => document.getElementById(id);
 const inputParams = () => new URLSearchParams(location.search);
 const locale = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short' });
-const size = new Intl.NumberFormat('pt-BR', { style: 'unit', unit: 'byte' });
 const urlFor = (action, id) => apiPath(action) + '?' + new URLSearchParams({ id });
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -71,9 +72,26 @@ export function mountExplorer(openPreview) {
   let preparing = false;
 
   function setStatus(text) { notice.textContent = text; }
+  function showSkeleton() {
+    const rows = [];
+    for (let index = 0; index < 5; index += 1) {
+      const row = element('li', null, 'fx-skeleton');
+      row.setAttribute('aria-hidden', 'true');
+      row.append(element('span'), element('span'));
+      rows.push(row);
+    }
+    list.replaceChildren(...rows);
+  }
+  function clearSkeleton() { for (const row of list.querySelectorAll('.fx-skeleton')) row.remove(); }
+  function showEmpty(text) {
+    const row = element('li', null, 'fx-empty');
+    row.append(fileIcon('folder'), element('p', text));
+    list.append(row);
+  }
   function setSelection() {
     const count = selected.size;
     byId('explorer-selection').textContent = count + ' selecionado(s)';
+    byId('explorer-selection').dataset.active = String(count > 0);
     move.disabled = trash.disabled = !count;
   }
   function clearSelection() {
@@ -102,35 +120,46 @@ export function mountExplorer(openPreview) {
 
   function details(file, row) {
     const menu = element('details', null, 'explorer-menu');
-    const summary = element('summary', 'Ações');
+    const summary = element('summary');
     summary.setAttribute('aria-label', 'Ações de ' + file.name);
-    const actions = element('div', null, 'rhea-controls');
-    if (!isFolder(file)) actions.append(link('Baixar', urlFor('download', file.id)));
+    summary.title = 'Ações de ' + file.name;
+    summary.append(glyph('more'));
+    const actions = element('div', null, 'rhea-controls fx-menu');
+    const close = handler => event => { menu.open = false; return handler(event); };
+    if (!isFolder(file)) {
+      const download = link('Baixar', urlFor('download', file.id));
+      download.addEventListener('click', () => { menu.open = false; });
+      actions.append(download);
+    }
+    const open = openOnDrive(file);
+    open.addEventListener('click', () => { menu.open = false; });
     actions.append(
-      button('Propriedades', async () => {
+      button('Propriedades', close(async () => {
         try {
           const payload = await json('metadata?' + new URLSearchParams({ id: file.id }));
           const detail = row.querySelector('.explorer-info');
           const item = payload.file;
           detail.textContent = [
-            item.mimeType, item.size == null ? '' : size.format(item.size),
+            item.mimeType, item.size == null ? '' : formatSize(item.size, { exact: true }),
             item.modifiedAt ? 'Alterado ' + locale.format(new Date(item.modifiedAt)) : '',
             item.md5 ? 'MD5 ' + item.md5 : '',
           ].filter(Boolean).join(' · ');
           detail.hidden = false;
         } catch (error) { setStatus(error.message); }
-      }),
-      button('Renomear', event => showAction('rename', [file], event.currentTarget)),
-      button('Mover', event => showAction('move', [file], event.currentTarget)),
-      button('Mover para a lixeira', event => showAction('trash', [file], event.currentTarget)),
-      openOnDrive(file),
+      })),
+      button('Renomear', close(event => showAction('rename', [file], summary))),
+      button('Mover', close(event => showAction('move', [file], summary))),
+      button('Mover para a lixeira', close(event => showAction('trash', [file], summary))),
+      open,
     );
     menu.append(summary, actions);
     return menu;
   }
 
   function renderFile(file) {
-    const row = element('li', null, 'file-row explorer-row');
+    const row = element('li', null, 'file-row explorer-row fx-row');
+    const kind = fileKind(file);
+    row.dataset.kind = kind;
     const checked = element('input');
     checked.type = 'checkbox';
     checked.checked = selected.has(file.id);
@@ -140,15 +169,16 @@ export function mountExplorer(openPreview) {
       else selected.delete(file.id);
       setSelection();
     });
-    const title = button(null, event => isFolder(file) ? navigate(file.id) : openPreview(file, event.currentTarget), 'edit-title editorial-action');
+    const title = button(null, event => isFolder(file) ? navigate(file.id) : openPreview(file, event.currentTarget), 'edit-title editorial-action fx-name');
     title.append(element('bdi', file.name));
     if (!isFolder(file)) title.setAttribute('aria-haspopup', 'dialog');
-    const description = element('p', isFolder(file) ? 'Pasta' : file.size == null ? file.mimeType : size.format(file.size), 'meta muted');
+    const description = element('p', [kindLabel(kind), !isFolder(file) && file.size != null ? formatSize(file.size) : '',
+      shortDate(file.modifiedAt)].filter(Boolean).join(' · '), 'meta muted fx-meta');
     const info = element('p', null, 'explorer-info meta');
     info.hidden = true;
     const label = element('div');
     label.append(title, description, info);
-    row.append(checked, label, details(file, row));
+    row.append(checked, fileIcon(kind), label, details(file, row));
     list.append(row);
   }
 
@@ -181,9 +211,11 @@ export function mountExplorer(openPreview) {
     if (id) params.set('id', id);
     if (append && cursor) params.set('page', cursor);
     setStatus('Consultando o Google Drive…');
+    if (!append) showSkeleton();
     try {
       const data = await json('files?' + params, { headers: { [headerName('Account')]: account } });
       if (generation !== revision || account !== driveAccount()) return;
+      clearSkeleton();
       root = data.folderId;
       folderChain = data.breadcrumbs;
       loadedFolder = folderChain.at(-1)?.id ?? null;
@@ -202,10 +234,11 @@ export function mountExplorer(openPreview) {
         renderFile(file);
       }
       more.hidden = !cursor;
+      if (root && !known.size) showEmpty(search.value ? 'Nenhum resultado para “' + search.value + '”.' : 'Esta pasta está vazia.');
       setStatus(root ? known.size ? known.size + ' item(ns) carregado(s) · Sincronizado com o Drive' :
         'Nenhum item encontrado nesta pasta.' : 'A pasta de trabalho da RHEA ainda não está disponível nesta conta Google. Prepare a pasta para começar a organizar os arquivos.');
     } catch (error) {
-      if (generation === revision) { setStatus(error.message); more.hidden = true; }
+      if (generation === revision) { clearSkeleton(); setStatus(error.message); more.hidden = true; }
     } finally { if (generation === revision) more.disabled = false; }
   }
 
@@ -368,6 +401,15 @@ export function mountExplorer(openPreview) {
       void enqueueFiles(files, loadedFolder);
       setStatus(files.length + ' arquivo(s) adicionado(s) à fila de envio.');
     }
+  });
+  function closeMenus(except) {
+    for (const menu of list.querySelectorAll('.explorer-menu[open]')) if (menu !== except) menu.open = false;
+  }
+  list.addEventListener('toggle', event => { if (event.target.open) closeMenus(event.target); }, true);
+  document.addEventListener('click', event => { if (!event.target.closest?.('.explorer-menu')) closeMenus(); });
+  list.addEventListener('keydown', event => {
+    const menu = event.target.closest?.('.explorer-menu[open]');
+    if (event.key === 'Escape' && menu) { menu.open = false; menu.querySelector('summary').focus(); }
   });
   function refreshVisible() { if (!panel.hidden) void load(false, true); }
   window.addEventListener('rhea-explorer-activated', refreshVisible);

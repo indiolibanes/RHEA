@@ -1,4 +1,6 @@
 import { apiPath } from './host.mjs';
+import { fileIcon, fileKind, glyph, kindLabel, shortDate } from './file-icons.mjs';
+import { formatSize } from './library/sizes.mjs';
 
 const byId = id => document.getElementById(id);
 const panel = byId('cloud-browser');
@@ -12,18 +14,33 @@ const disconnect = byId('cloud-disconnect');
 const move = byId('cloud-move');
 const cancel = byId('cloud-cancel');
 const selection = byId('cloud-selection');
+const bar = byId('cloud-bar');
+const dialog = byId('cloud-dialog');
 const folderType = 'application/vnd.google-apps.folder';
+const shortcutType = 'application/vnd.google-apps.shortcut';
 const root = { id: 'root', name: 'Meu Drive' };
 let current;
 let selected;
 let generation = 0;
 let writing = false;
 
-function button(label, action) {
+function crumb(label, action) {
   const element = document.createElement('button');
   element.type = 'button';
-  element.className = 'editorial-action';
+  element.className = 'fx-crumb';
   element.textContent = label;
+  element.addEventListener('click', action);
+  return element;
+}
+
+// Icon-only command: the accessible name keeps the long wording ("Renomear X"), the sight gets the glyph.
+function iconButton(label, icon, action) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'fx-btn';
+  element.setAttribute('aria-label', label);
+  element.title = label;
+  element.append(glyph(icon));
   element.addEventListener('click', action);
   return element;
 }
@@ -38,11 +55,40 @@ async function request(action, { query, body } = {}) {
   return data;
 }
 
+// One dialog for both questions (new name, move confirmation). Resolves to the typed name, true, or null.
+function ask({ title, note, name, confirm }) {
+  const field = byId('cloud-dialog-field');
+  const input = byId('cloud-dialog-name');
+  byId('cloud-dialog-title').textContent = title;
+  byId('cloud-dialog-note').textContent = note;
+  byId('cloud-dialog-confirm').textContent = confirm;
+  field.hidden = name === undefined;
+  input.required = name !== undefined;
+  input.value = name ?? '';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok' ? (name === undefined ? true : input.value.trim()) : null);
+    }, { once: true });
+    dialog.returnValue = '';
+    dialog.showModal();
+    if (name !== undefined) { input.focus(); input.select(); }
+  });
+}
+
+function markSelected() {
+  for (const row of listing.querySelectorAll('[data-file-id]')) {
+    const active = row.dataset.fileId === selected?.fileId;
+    row.toggleAttribute('data-selected', active);
+    row.querySelector('[data-pick]')?.setAttribute('aria-pressed', String(active));
+  }
+}
+
 function renderSelection() {
-  selection.hidden = cancel.hidden = !selected;
+  bar.hidden = selection.hidden = cancel.hidden = !selected;
   selection.textContent = selected ? 'Para mover: ' + selected.name : '';
   move.hidden = !selected || !current?.data.folder || current.data.folder.id === selected.folder;
   move.disabled = cancel.disabled = writing;
+  markSelected();
 }
 
 async function write(action, body) {
@@ -62,11 +108,93 @@ async function write(action, body) {
   }
 }
 
+function skeleton() {
+  const rows = [];
+  for (let index = 0; index < 5; index += 1) {
+    const row = document.createElement('li');
+    row.className = 'fx-skeleton';
+    row.setAttribute('aria-hidden', 'true');
+    row.append(document.createElement('span'), document.createElement('span'));
+    rows.push(row);
+  }
+  listing.replaceChildren(...rows);
+}
+
+function empty(search) {
+  const row = document.createElement('li');
+  row.className = 'fx-empty';
+  const text = document.createElement('p');
+  text.textContent = search ? 'Nenhum resultado para “' + search + '”.' : 'Esta pasta está vazia.';
+  row.append(fileIcon(search ? 'other' : 'folder'), text);
+  return row;
+}
+
+function renderRow(item, data, activeTrail) {
+  const row = document.createElement('li');
+  const directory = item.mimeType === folderType;
+  const kind = fileKind(item);
+  row.className = 'fx-row';
+  row.dataset.kind = kind;
+  row.dataset.fileId = item.id;
+  const main = document.createElement('div');
+  main.className = 'fx-main';
+  const meta = document.createElement('p');
+  meta.className = 'fx-meta';
+  meta.textContent = [kindLabel(kind), item.size != null && !directory ? formatSize(item.size) : '', shortDate(item.modifiedAt)]
+    .filter(Boolean).join(' · ');
+  let name;
+  if (directory) {
+    const open = () => load([...activeTrail, item]);
+    name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'fx-name';
+    name.setAttribute('aria-label', 'Abrir ' + item.name);
+    name.addEventListener('click', open);
+    const label = document.createElement('bdi');
+    label.textContent = item.name;
+    name.append(label);
+    row.dataset.openable = '';
+    // The whole row opens the folder; the command buttons keep their own click.
+    row.addEventListener('click', event => { if (!event.target.closest('button, a')) open(); });
+  } else {
+    name = document.createElement('span');
+    name.className = 'fx-name';
+    const label = document.createElement('bdi');
+    label.textContent = item.name;
+    name.append(label);
+  }
+  main.append(name, meta);
+  const actions = document.createElement('div');
+  actions.className = 'fx-actions';
+  if (data.folder && item.version) {
+    const target = { account: data.account, folder: data.folder.id, fileId: item.id, version: item.version };
+    actions.append(iconButton('Renomear ' + item.name, 'rename', async () => {
+      if (writing) return;
+      const name = await ask({ title: 'Renomear no Google Drive', note: kindLabel(kind) + ' · ' + item.name,
+        name: item.name, confirm: 'Renomear' });
+      if (name && name !== item.name) void write('-rename', { ...target, name });
+    }));
+    if (!directory && item.mimeType !== shortcutType) {
+      const pick = iconButton('Selecionar ' + item.name + ' para mover', 'move', () => {
+        if (writing) return;
+        selected = selected?.fileId === item.id ? undefined : { ...target, name: item.name };
+        renderSelection();
+      });
+      pick.dataset.pick = '';
+      pick.setAttribute('aria-pressed', 'false');
+      actions.append(pick);
+    }
+  }
+  if (directory) actions.append(glyph('chevron', 'fx-glyph fx-chevron'));
+  row.append(fileIcon(kind), main, actions);
+  return row;
+}
+
 async function load(trail = [root], search = '', page = '') {
   const pending = ++generation;
   current = undefined;
   next.hidden = true;
-  listing.replaceChildren();
+  skeleton();
   breadcrumbs.replaceChildren();
   renderSelection();
   status.textContent = 'Consultando o Meu Drive…';
@@ -75,6 +203,7 @@ async function load(trail = [root], search = '', page = '') {
     if (pending !== generation) return;
     connect.hidden = data.connected || data.configured === false;
     explorer.hidden = disconnect.hidden = !data.connected;
+    listing.replaceChildren();
     if (!data.connected) {
       selected = undefined;
       renderSelection();
@@ -85,43 +214,20 @@ async function load(trail = [root], search = '', page = '') {
     current = { data, trail, search, page };
     const activeTrail = search ? [root] : trail;
     for (const [index, item] of activeTrail.entries()) {
-      const crumb = button(item.name, () => load(activeTrail.slice(0, index + 1)));
-      if (!search && index === activeTrail.length - 1) crumb.setAttribute('aria-current', 'location');
-      breadcrumbs.append(crumb);
+      const element = crumb(item.name, () => load(activeTrail.slice(0, index + 1)));
+      if (!search && index === activeTrail.length - 1) element.setAttribute('aria-current', 'location');
+      breadcrumbs.append(element);
     }
     status.textContent = (search ? 'Busca por “' + search + '”' : trail.at(-1).name) +
       (data.name ? ' · ' + data.name : '') + (data.files.length ? '' : ' · Nenhum item nesta página');
-    for (const item of data.files) {
-      const row = document.createElement('li');
-      const directory = item.mimeType === folderType;
-      const name = document.createElement('span');
-      name.textContent = item.name;
-      const actions = document.createElement('div');
-      actions.className = 'rhea-controls';
-      if (directory) actions.append(button('Abrir ' + item.name, () => load([...activeTrail, item])));
-      if (data.folder && item.version) {
-        const target = { account: data.account, folder: data.folder.id, fileId: item.id, version: item.version };
-        actions.append(button('Renomear ' + item.name, () => {
-          if (writing) return;
-          const name = window.prompt('Novo nome no Google Drive', item.name)?.trim();
-          if (name && name !== item.name) void write('-rename', { ...target, name });
-        }));
-        if (!directory && item.mimeType !== 'application/vnd.google-apps.shortcut') {
-          actions.append(button('Selecionar ' + item.name + ' para mover', () => {
-            if (writing) return;
-            selected = { ...target, name: item.name };
-            renderSelection();
-          }));
-        }
-      }
-      row.append(name, actions);
-      listing.append(row);
-    }
+    for (const item of data.files) listing.append(renderRow(item, data, activeTrail));
+    if (!data.files.length) listing.append(empty(search));
     next.hidden = !data.next;
     next.onclick = () => load(trail, search, data.next);
     renderSelection();
   } catch (error) {
     if (pending !== generation) return;
+    listing.replaceChildren();
     explorer.hidden = connect.hidden = disconnect.hidden = true;
     status.textContent = error.message;
   }
@@ -153,13 +259,19 @@ disconnect.addEventListener('click', async () => {
   }
 });
 cancel.addEventListener('click', () => { selected = undefined; renderSelection(); });
-move.addEventListener('click', () => {
+move.addEventListener('click', async () => {
   if (!selected || !current?.data.folder || writing) return;
   const destination = current.data.folder;
-  if (window.confirm('Mover “' + selected.name + '” para “' + destination.name + '”?')) {
-    void write('-move', { ...selected, destination: destination.id });
+  const source = selected;
+  const confirmed = await ask({ title: 'Mover no Google Drive',
+    note: 'Mover “' + source.name + '” para “' + destination.name + '”?', confirm: 'Mover para cá' });
+  if (confirmed && selected === source && current?.data.folder?.id === destination.id) {
+    void write('-move', { ...source, destination: destination.id });
   }
 });
+byId('cloud-dialog-cancel').addEventListener('click', () => dialog.close('cancel'));
+// A click on the backdrop dismisses the dialog (the dialog box itself fills its own bounds).
+dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close('cancel'); });
 const url = new URL(location.href);
 let outcome = url.searchParams.get('cloud-drive');
 if (outcome) {

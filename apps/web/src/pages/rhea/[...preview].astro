@@ -6,6 +6,7 @@ import '../../rhea/tones.css';
 import '../../rhea/autoral.css';
 import '../../rhea/lamps.css';
 import '../../rhea/ui.css';
+import '../../rhea/explorer.css';
 import '../../rhea/upload-abyss.css';
 import RheaFace from '../../rhea/RheaFace.astro';
 import BrandIcon from '../../rhea/BrandIcon.astro';
@@ -119,27 +120,55 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <h2 id="explorer-title" class="rhea-branded-heading"><BrandIcon provider="drive" />Arquivos do Drive</h2>
             <button class="editorial-action" id="explorer-refresh" type="button">Atualizar</button>
           </div>
-          <details id="cloud-browser">
-            <summary class="editorial-action">Meu Drive</summary>
+          <details id="cloud-browser" class="fx-card">
+            <summary class="fx-summary">
+              <BrandIcon provider="drive" />
+              <span class="fx-summary-text"><strong>Meu Drive</strong><small>Todas as pastas da conta Google, não só a da RHEA</small></span>
+              <svg class="fx-glyph fx-summary-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>
+            </summary>
             <p id="cloud-status" role="status"></p>
-            <div class="rhea-controls">
-              <a id="cloud-connect" class="editorial-action" href={apiPath('mobile-drive-connect') + '?from=web'} hidden>Autorizar acesso ao Drive completo</a>
-              <button id="cloud-disconnect" class="editorial-action" type="button" hidden>Desconectar Meu Drive</button>
+            <div id="cloud-consent" class="fx-consent">
+              <svg class="fx-glyph fx-consent-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z M9 12l2 2 4-4" /></svg>
+              <div>
+                <h3>Abra o Meu Drive completo</h3>
+                <p>A RHEA só enxerga a própria pasta de trabalho. Com o acesso completo ela lista, renomeia e move arquivos de qualquer pasta da conta, sempre depois de uma confirmação sua.</p>
+              </div>
+              <a id="cloud-connect" class="editorial-action rhea-primary" href={apiPath('mobile-drive-connect') + '?from=web'} hidden>Autorizar acesso ao Drive completo</a>
             </div>
             <div id="cloud-explorer" hidden>
-              <form id="cloud-search" class="rhea-controls">
-                <label>Nome no Meu Drive <input name="name" type="search" maxlength="150" required></label>
-                <button class="editorial-action" type="submit">Buscar</button>
-              </form>
-              <nav id="cloud-trail" class="rhea-controls" aria-label="Pasta no Meu Drive"></nav>
-              <div class="rhea-controls">
-                <p id="cloud-selection" role="status" hidden></p>
-                <button id="cloud-move" class="editorial-action" type="button" hidden>Mover para esta pasta</button>
-                <button id="cloud-cancel" class="editorial-action" type="button" hidden>Cancelar seleção</button>
+              <div class="fx-commandbar">
+                <form id="cloud-search" class="fx-searchform">
+                  <label class="fx-search">
+                    <span class="fx-sr">Nome no Meu Drive</span>
+                    <svg class="fx-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M20 20l-4.8-4.8" /></svg>
+                    <input name="name" type="search" maxlength="150" required placeholder="Buscar no Meu Drive">
+                  </label>
+                  <button class="editorial-action" type="submit">Buscar</button>
+                </form>
+                <button id="cloud-disconnect" class="editorial-action" type="button" hidden>Desconectar Meu Drive</button>
               </div>
-              <ul id="cloud-items" class="file-list" aria-label="Itens no Meu Drive"></ul>
+              <nav id="cloud-trail" class="fx-trail" aria-label="Pasta no Meu Drive"></nav>
+              <div id="cloud-bar" class="fx-selectionbar" hidden>
+                <p id="cloud-selection" role="status" hidden></p>
+                <div class="fx-selectionbar-actions">
+                  <button id="cloud-move" class="editorial-action rhea-primary" type="button" hidden>Mover para esta pasta</button>
+                  <button id="cloud-cancel" class="editorial-action" type="button" hidden>Cancelar seleção</button>
+                </div>
+              </div>
+              <ul id="cloud-items" class="file-list fx-list" aria-label="Itens no Meu Drive"></ul>
               <button id="cloud-next" class="editorial-action" type="button" hidden>Carregar próxima página</button>
             </div>
+            <dialog id="cloud-dialog" class="fx-dialog" aria-labelledby="cloud-dialog-title" aria-describedby="cloud-dialog-note">
+              <form method="dialog" id="cloud-dialog-form">
+                <h2 id="cloud-dialog-title">Meu Drive</h2>
+                <p id="cloud-dialog-note" class="meta"></p>
+                <label id="cloud-dialog-field" class="fx-field" hidden>Novo nome <input id="cloud-dialog-name" type="text" maxlength="255" autocomplete="off"></label>
+                <div class="fx-dialog-actions">
+                  <button class="editorial-action" id="cloud-dialog-cancel" type="button" formnovalidate>Cancelar</button>
+                  <button class="editorial-action rhea-primary" id="cloud-dialog-confirm" type="submit" value="ok">Confirmar</button>
+                </div>
+              </form>
+            </dialog>
           </details>
           <script>
             import '../../rhea/cloud-browser.mjs';
@@ -168,9 +197,9 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
               <div id="upload-batches"></div>
             </div>
           </details>
-          <h3>Pasta de trabalho da RHEA</h3>
-          <nav id="explorer-breadcrumbs" class="rhea-controls" aria-label="Pasta atual"></nav>
-          <div class="rhea-controls">
+          <h3 class="fx-heading">Pasta de trabalho da RHEA</h3>
+          <nav id="explorer-breadcrumbs" class="fx-trail" aria-label="Pasta atual"></nav>
+          <div class="rhea-controls fx-primary-actions">
             <button class="editorial-action" id="explorer-upload" type="button" hidden>Adicionar arquivos nesta pasta</button>
             <input id="explorer-pick" type="file" multiple hidden>
             <button class="editorial-action" id="explorer-upload-folder" type="button" hidden>Adicionar subpasta</button>
@@ -179,14 +208,14 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
             <a class="editorial-action" id="image-catalog-link" href="/rhea/image-catalog" hidden>Catálogo do Drive</a>
           </div>
           <div id="explorer-tools" hidden>
-            <button class="editorial-action" id="explorer-default-destination" type="button" disabled>Usar esta pasta nos próximos envios</button>
-            <div class="rhea-controls explorer-filters">
-              <label>Nome <input type="search" id="explorer-search" maxlength="120" placeholder="Buscar nesta pasta"></label>
-              <label>Filtro <select id="explorer-filter"><option value="">Todos</option><option value="folder">Pastas</option><option value="file">Arquivos</option><option value="image">Imagens</option><option value="video">Vídeos</option></select></label>
-              <label>Ordenar <select id="explorer-order"><option value="modifiedTime:desc">Mais recentes</option><option value="modifiedTime:asc">Mais antigos</option><option value="name:asc">Nome A–Z</option><option value="name:desc">Nome Z–A</option><option value="size:desc">Tamanho na página</option><option value="mimeType:asc">Tipo na página</option></select></label>
-              <label>Exibição <select id="explorer-view"><option value="list">Lista</option><option value="grid">Grade</option></select></label>
+            <button class="editorial-action fx-destination" id="explorer-default-destination" type="button" disabled>Usar esta pasta nos próximos envios</button>
+            <div class="rhea-controls explorer-filters fx-filters">
+              <label class="fx-search"><span class="fx-sr">Nome</span><svg class="fx-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M20 20l-4.8-4.8" /></svg><input type="search" id="explorer-search" maxlength="120" placeholder="Buscar nesta pasta"></label>
+              <label class="fx-select"><span>Filtro</span><select id="explorer-filter"><option value="">Todos</option><option value="folder">Pastas</option><option value="file">Arquivos</option><option value="image">Imagens</option><option value="video">Vídeos</option></select></label>
+              <label class="fx-select"><span>Ordenar</span><select id="explorer-order"><option value="modifiedTime:desc">Mais recentes</option><option value="modifiedTime:asc">Mais antigos</option><option value="name:asc">Nome A–Z</option><option value="name:desc">Nome Z–A</option><option value="size:desc">Tamanho na página</option><option value="mimeType:asc">Tipo na página</option></select></label>
+              <label class="fx-select"><span>Exibição</span><select id="explorer-view"><option value="list">Lista</option><option value="grid">Grade</option></select></label>
             </div>
-            <div class="rhea-controls">
+            <div class="rhea-controls fx-commands">
               <button class="editorial-action" id="explorer-create" type="button">Criar pasta</button>
               <button class="editorial-action" id="explorer-select" type="button">Selecionar carregados</button>
               <button class="editorial-action" id="explorer-clear" type="button">Limpar seleção</button>
@@ -197,7 +226,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           </div>
           <p class="meta" id="explorer-status" role="status"></p>
           <button class="editorial-action" id="explorer-bootstrap" type="button" hidden>Preparar pasta de trabalho</button>
-          <ul id="explorer-files" class="file-list" aria-label="Itens na pasta"></ul>
+          <ul id="explorer-files" class="file-list fx-list" aria-label="Itens na pasta"></ul>
           <button class="editorial-action" id="explorer-more" type="button" hidden>Carregar mais</button>
         </section>
         <section id="assistente" class="prism-surface" hidden data-rhea-view aria-labelledby="h-assistant">
