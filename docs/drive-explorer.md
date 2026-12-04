@@ -8,6 +8,14 @@ The existing `drive.file` scope imposes a per-file visibility boundary even insi
 
 **Meu Drive** can browse, search, rename and move files that already exist in the connected account. Open the browser, choose **Autorizar acesso ao Drive completo**, and approve Google’s consent screen for the intended account. Search for **PIXIV**, open the folder, select a file, then open its destination and confirm the move. The file's original parent and revision are checked again before writing. The scoped RHEA workspace and MCP grants keep their existing root. Image recognition and duplicate review remain in **Catálogo do Drive**, using the configured PIXIV collection.
 
+## Interface
+
+Both explorers share one visual language, taken from Fluent 2 and Adobe Spectrum rather than Material: a command bar over a details list, a tinted file-type tile per row (`src/rhea/file-icons.mjs`), one tonal state layer for hover, press and selection, and a single gold primary per area. The styles live in `src/rhea/explorer.css` and use only the tone tokens, so Floresta, Terra and Marfim all apply.
+
+- **Meu Drive** shows a consent card with the gold **Autorizar acesso ao Drive completo** action until the account is authorized. After that it shows a command bar (search, **Desconectar Meu Drive**), breadcrumbs, and rows with icon-only commands. Their accessible names keep the long wording (**Renomear …**, **Selecionar … para mover**, **Abrir …**). Renaming and moving ask for confirmation in an in-page dialog instead of the browser's `prompt` and `confirm`.
+- **Pasta de trabalho da RHEA** keeps its toolbar ids. Rows have a checkbox, a file-type tile, the size and date, and one **Ações** menu (download, properties, rename, move, trash, open on Drive) that closes on Escape, outside click or choice. Grid view renders tiles.
+- Loading shows skeleton rows and an empty folder or search shows an empty state. Motion uses the `--motion-*` tokens and is off under `prefers-reduced-motion`.
+
 Text and Markdown are limited to a 64 KiB preview. Markdown shows safe headings and paragraphs through text nodes. It does not load links, HTML or embeds. Eligible JPEG, PNG, WebP, GIF, MP4 and WebM are loaded on request up to 12 MiB, with native media controls. PDF, ZIP and GLB/GLTF currently have metadata and external opening or attachment download. Embedded rendering of those formats requires a separate sandbox and resource-budget pass. There are no automatic model loads.
 
 For acceptance, create two folders in a test account, send a synthetic file into one of them and use the in-app UI to rename it and move it. Open its receipt and compare the location in Drive. Try an authorized Drive ID located outside the root and expect the scoped endpoint to refuse it. Use a synthetic file for trash and verify that Drive can restore it.

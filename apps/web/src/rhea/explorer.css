@@ -1,0 +1,402 @@
+/*
+ * Drive explorers ("Meu Drive" and the RHEA work folder), in the Fluent 2 / Adobe Spectrum idiom:
+ * a command bar over a details list, rows with file-type tiles, one tonal state layer for hover, press and selection,
+ * a single contextual menu per row, skeleton and empty states, and one gold primary per area.
+ * Colour comes only from the tone tokens (--color-*), so Floresta, Terra and Marfim all work.
+ * Loaded after ui.css; ids, classes and accessible names used by the tests stay as they were.
+ */
+#explorador {
+  --fx-hover: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  --fx-press: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  --fx-select: color-mix(in srgb, var(--color-accent) 15%, var(--color-surface));
+  --fx-line: var(--color-outline-variant);
+  --fx-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
+  --fx-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
+}
+html[data-theme='light'] #explorador { --fx-shadow: 0 1px 2px rgb(60 40 0 / .12), 0 12px 28px rgb(60 40 0 / .18); }
+#explorador [hidden] { display: none !important; }
+.fx-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── Glyphs and file-type tiles ─────────────────────────────────────────────── */
+.fx-glyph { inline-size: 1.25rem; block-size: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#explorador [data-kind] { --kind: #98a2a0; }
+#explorador [data-kind='folder'] { --kind: var(--color-accent); }
+#explorador [data-kind='image'] { --kind: #2fb5a3; }
+#explorador [data-kind='video'] { --kind: #a679ee; }
+#explorador [data-kind='audio'] { --kind: #ee73a4; }
+#explorador [data-kind='pdf'] { --kind: #ee5d4a; }
+#explorador [data-kind='doc'] { --kind: #5b97f2; }
+#explorador [data-kind='sheet'] { --kind: #3dbb68; }
+#explorador [data-kind='slides'] { --kind: #f08d3a; }
+#explorador [data-kind='archive'] { --kind: #b79a58; }
+#explorador [data-kind='code'] { --kind: #6fb4d8; }
+#explorador [data-kind='text'] { --kind: #8ea3b6; }
+#explorador [data-kind='shortcut'] { --kind: #53c1de; }
+.fx-icon {
+  display: grid; place-items: center; flex: none; inline-size: 2.5rem; block-size: 2.5rem; border-radius: .7rem;
+  background: color-mix(in srgb, var(--kind) 17%, var(--color-surface));
+  color: color-mix(in srgb, var(--kind) 80%, var(--color-text-primary));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kind) 30%, transparent);
+}
+.fx-icon .fx-glyph { inline-size: 1.4rem; block-size: 1.4rem; }
+.fx-icon[data-kind='folder'] path { fill: color-mix(in srgb, currentColor 26%, transparent); }
+
+/* ── Meu Drive card ─────────────────────────────────────────────────────────── */
+#cloud-browser.fx-card { margin-block: 1rem; border: 1px solid var(--fx-line); border-radius: 1rem; background: var(--color-surface); }
+#cloud-browser > :not(summary) { margin-inline: clamp(.85rem, 2.6vw, 1.25rem); }
+#cloud-browser > :last-child { margin-block-end: clamp(.85rem, 2.6vw, 1.25rem); }
+.fx-summary {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .85rem;
+  min-block-size: 4rem; padding: .7rem clamp(.85rem, 2.6vw, 1.25rem); border-radius: 1rem; cursor: pointer; list-style: none;
+  background: transparent; color: var(--color-text-heading);
+}
+.fx-summary::-webkit-details-marker { display: none; }
+.fx-summary .rhea-brand-icon { inline-size: 1.75rem; block-size: 1.75rem; }
+.fx-summary-text { display: grid; gap: .1rem; min-inline-size: 0; }
+.fx-summary-text strong { font: 700 1.1rem/1.2 var(--font-heading); }
+.fx-summary-text small { color: var(--color-text-muted); font-size: .8125rem; line-height: 1.35; }
+.fx-summary-chevron { color: var(--color-text-muted); }
+#cloud-browser[open] > .fx-summary { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end: 1px solid var(--fx-line); }
+#cloud-browser[open] .fx-summary-chevron { transform: rotate(90deg); }
+.fx-summary:hover { background: var(--fx-hover); }
+.fx-summary:active { background: var(--fx-press); }
+.fx-summary:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--color-accent); }
+
+#cloud-status {
+  display: flex; align-items: center; gap: .55rem; margin-block: .85rem .25rem; color: var(--color-text-muted);
+  font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere;
+}
+#cloud-status:empty { display: none; }
+#cloud-status::before { content: ''; flex: none; inline-size: .5rem; block-size: .5rem; border-radius: 50%; background: var(--color-accent); }
+
+/* The consent card: the one place where the gold primary asks for the full-Drive permission. */
+.fx-consent {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .9rem 1rem; align-items: start; margin-block: .75rem;
+  padding: 1rem; border: 1px solid color-mix(in srgb, var(--color-accent) 38%, transparent); border-radius: .9rem;
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
+}
+.fx-consent:has(#cloud-connect[hidden]) { display: none; }
+.fx-consent-glyph {
+  inline-size: 2.75rem; block-size: 2.75rem; padding: .65rem; border-radius: 50%;
+  background: var(--color-accent-container); color: var(--color-on-accent-container);
+}
+.fx-consent h3 { margin: 0; font: 700 1.05rem/1.3 var(--font-heading); color: var(--color-text-heading); }
+.fx-consent p { margin: .3rem 0 0; color: var(--color-text-muted); font-size: .9rem; line-height: 1.5; }
+.fx-consent #cloud-connect { grid-column: 1 / -1; }
+@media (min-width: 720px) {
+  .fx-consent { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .fx-consent #cloud-connect { grid-column: auto; }
+}
+
+/* Buttons inside the card */
+#cloud-browser .editorial-action, .fx-dialog .editorial-action {
+  position: relative; overflow: hidden; min-block-size: 44px; padding: .5rem 1.1rem;
+  border: 1px solid var(--control-outline); border-radius: .7rem; background: transparent; color: var(--color-text-primary);
+  font: 700 .9rem/1.3 var(--font-ui); text-decoration: none;
+}
+#cloud-browser .editorial-action:is(:hover, :focus-visible):not(:disabled), .fx-dialog .editorial-action:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--color-accent); background: var(--fx-hover); text-decoration: none;
+}
+#cloud-browser .editorial-action:active:not(:disabled), .fx-dialog .editorial-action:active:not(:disabled) { background: var(--fx-press); }
+#cloud-browser .editorial-action:focus-visible, .fx-dialog .editorial-action:focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#cloud-browser .editorial-action.rhea-primary, .fx-dialog .editorial-action.rhea-primary {
+  border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent);
+  box-shadow: 0 1px 0 color-mix(in srgb, #fff 35%, transparent) inset, 0 6px 18px -8px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+#cloud-browser .editorial-action.rhea-primary:is(:hover, :focus-visible):not(:disabled), .fx-dialog .editorial-action.rhea-primary:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--color-accent-hover); background: var(--color-accent-hover); color: var(--color-on-accent);
+  box-shadow: 0 1px 0 color-mix(in srgb, #fff 35%, transparent) inset, 0 10px 24px -8px color-mix(in srgb, var(--color-accent) 80%, transparent);
+}
+#cloud-browser .editorial-action.rhea-primary:active:not(:disabled) { background: var(--color-accent); transform: translateY(1px); }
+#cloud-browser .editorial-action:disabled { opacity: .5; cursor: not-allowed; }
+#cloud-disconnect { border-color: transparent; background: transparent; color: var(--ui-danger); }
+#cloud-browser #cloud-disconnect:is(:hover, :focus-visible):not(:disabled) { border-color: var(--ui-danger-border); background: color-mix(in srgb, var(--ui-danger) 12%, transparent); }
+#cloud-connect { justify-self: stretch; }
+@media (min-width: 720px) { #cloud-connect { justify-self: end; white-space: nowrap; } }
+#cloud-next { display: flex; margin: .75rem auto 0; }
+
+/* ── Command bar, search, breadcrumbs ──────────────────────────────────────── */
+.fx-commandbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
+  margin-block: .85rem .6rem; padding: .5rem; border: 1px solid var(--fx-line); border-radius: .9rem; background: var(--color-surface-container);
+}
+.fx-searchform { display: flex; flex: 1 1 18rem; gap: .5rem; margin: 0; }
+.fx-searchform .editorial-action { flex: none; white-space: nowrap; }
+.fx-search { position: relative; display: block; flex: 1 1 auto; min-inline-size: 0; }
+.fx-search .fx-glyph { position: absolute; inset-inline-start: .85rem; inset-block-start: 50%; translate: 0 -50%; color: var(--color-text-muted); pointer-events: none; }
+#explorador .fx-search input {
+  inline-size: 100%; box-sizing: border-box; min-block-size: 44px; padding-inline: 2.6rem .8rem; border-radius: .7rem;
+  background: var(--color-surface); border: 1px solid var(--control-outline); border-block-end-width: 2px;
+}
+#explorador .fx-search input:focus { outline: 0; border-color: var(--color-accent); }
+#explorador .fx-search input:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 28%, transparent); }
+
+.fx-trail { display: flex; align-items: center; flex-wrap: nowrap; gap: 0; margin: .25rem 0 .5rem; padding: .15rem 0; overflow-x: auto; scrollbar-width: none; }
+.fx-trail::-webkit-scrollbar { display: none; }
+#explorador .fx-trail > :is(.fx-crumb, .editorial-action) {
+  position: relative; flex: none; min-block-size: 40px; padding: .25rem .65rem; border: 0; border-radius: .55rem; background: transparent;
+  color: var(--color-text-muted); font: 600 .9rem/1.3 var(--font-ui); white-space: nowrap; text-decoration: none;
+}
+#explorador .fx-trail > :is(.fx-crumb, .editorial-action):is(:hover, :focus-visible) { background: var(--fx-hover); color: var(--color-text-primary); text-decoration: none; }
+#explorador .fx-trail > :is(.fx-crumb, .editorial-action):focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#explorador .fx-trail > [aria-current='location'] { color: var(--color-text-heading); font-weight: 700; }
+#explorador .fx-trail > * + * { margin-inline-start: 1.1rem; }
+#explorador .fx-trail > * + *::before {
+  content: '›'; position: absolute; inset-inline-start: -.9rem; inset-block-start: 50%; translate: 0 -52%; margin: 0;
+  color: var(--color-text-muted); font-size: 1.15rem; pointer-events: none;
+}
+
+/* Contextual bar while a file waits to be moved */
+.fx-selectionbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-block: .5rem;
+  padding: .45rem .5rem .45rem 1rem; border: 1px solid color-mix(in srgb, var(--color-accent) 50%, transparent); border-radius: .9rem;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+}
+.fx-selectionbar p { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-weight: 700; color: var(--color-text-heading); }
+.fx-selectionbar-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* ── Details list ───────────────────────────────────────────────────────────── */
+#explorador .fx-list { margin: .5rem 0 0; padding: 0; border: 1px solid var(--fx-line); border-radius: .95rem; background: var(--color-surface); list-style: none; }
+#explorador .fx-list:empty { display: none; }
+#explorador .fx-row {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .85rem;
+  min-block-size: 3.9rem; padding: .6rem .85rem; border: 0; border-block-start: 1px solid var(--fx-line); border-radius: 0;
+  background: transparent; box-shadow: none; overflow-wrap: anywhere;
+}
+#explorador .fx-list > .fx-row:first-child { border-block-start: 0; border-start-start-radius: .95rem; border-start-end-radius: .95rem; }
+#explorador .fx-list > .fx-row:last-child { border-end-start-radius: .95rem; border-end-end-radius: .95rem; }
+#explorador .fx-row::before {
+  content: ''; position: absolute; inset-inline-start: 0; inset-block: .7rem; inline-size: 3px; border-radius: 3px;
+  background: var(--color-accent); scale: 1 0; transition: scale var(--motion-standard) var(--motion-enter);
+}
+#explorador .fx-row[data-selected]::before, #explorador .explorer-row:has(> input:checked)::before { scale: 1 1; }
+#explorador .fx-row[data-openable] { cursor: pointer; }
+#explorador .fx-main { min-inline-size: 0; }
+#explorador .fx-name {
+  display: inline; min-block-size: 0; padding: 0; border: 0; border-radius: .25rem; background: transparent; box-shadow: none;
+  color: var(--color-text-heading); font: 650 1rem/1.3 var(--font-ui); text-align: start; text-decoration: none; overflow-wrap: anywhere;
+}
+#explorador button.fx-name { cursor: pointer; }
+#explorador .fx-name:is(:hover, :focus-visible):not(:disabled) { background: transparent; color: var(--color-text-heading); text-decoration: none; }
+#explorador .fx-name:focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#explorador .fx-row[data-openable]:hover .fx-name { text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: .25em; text-decoration-thickness: 2px; }
+#explorador .fx-meta { margin: .15rem 0 0; color: var(--color-text-muted); font-size: .8125rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+#explorador .explorer-info { margin: .3rem 0 0; padding: .35rem .6rem; border-radius: .5rem; background: var(--color-surface-container); font-family: var(--font-technical); font-size: .75rem; }
+#explorador .fx-actions { display: flex; align-items: center; gap: .1rem; }
+#explorador .fx-btn {
+  display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; min-block-size: 0; padding: 0; border: 0; border-radius: .65rem;
+  background: transparent; color: var(--color-text-muted); cursor: pointer;
+}
+#explorador .fx-btn:is(:hover, :focus-visible) { background: var(--fx-hover); color: var(--color-text-primary); }
+#explorador .fx-btn:active { background: var(--fx-press); }
+#explorador .fx-btn:focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#explorador .fx-btn[aria-pressed='true'] { background: var(--color-accent-container); color: var(--color-on-accent-container); }
+#explorador .fx-chevron { box-sizing: content-box; inline-size: 1.25rem; block-size: 1.25rem; padding: .625rem; color: var(--color-text-muted); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  #explorador .fx-row:hover, html[data-mode='autoral'] #explorador .fx-row:hover { background: var(--fx-hover); box-shadow: none; }
+  #explorador .fx-row:active:not(:has(button:active, summary:active, input:active)) { background: var(--fx-press); }
+  #explorador .fx-btn { opacity: .75; }
+  #explorador .fx-row:is(:hover, :focus-within) .fx-btn, #explorador .fx-btn[aria-pressed='true'] { opacity: 1; }
+}
+@media (pointer: coarse) { #explorador .fx-btn { inline-size: 2.75rem; block-size: 2.75rem; } }
+html[data-mode='autoral'] #explorador .fx-row:focus-within { background: transparent; box-shadow: none; }
+#explorador .fx-row[data-selected], #explorador .explorer-row:has(> input:checked), html[data-mode='autoral'] #explorador .fx-row[data-selected]:hover { background: var(--fx-select); }
+
+/* Skeleton and empty states */
+#explorador .fx-skeleton {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .85rem; overflow: hidden;
+  min-block-size: 3.9rem; padding: .6rem .85rem; border-block-start: 1px solid var(--fx-line);
+  --sk: color-mix(in srgb, var(--color-text-muted) 22%, transparent);
+}
+#explorador .fx-list > .fx-skeleton:first-child { border-block-start: 0; }
+.fx-skeleton > span:first-child { inline-size: 2.5rem; block-size: 2.5rem; border-radius: .7rem; background: var(--sk); }
+.fx-skeleton > span:last-child {
+  block-size: 2rem; background: linear-gradient(var(--sk), var(--sk)) 0 0 / 52% .85rem no-repeat, linear-gradient(var(--sk), var(--sk)) 0 1.25rem / 30% .65rem no-repeat;
+}
+#explorador .fx-empty { display: grid; justify-items: center; gap: .6rem; padding: 2.25rem 1rem; color: var(--color-text-muted); text-align: center; }
+#explorador .fx-empty .fx-icon { inline-size: 3.5rem; block-size: 3.5rem; border-radius: 1rem; }
+#explorador .fx-empty .fx-icon .fx-glyph { inline-size: 1.9rem; block-size: 1.9rem; }
+#explorador .fx-empty p { margin: 0; }
+
+/* ── Work-folder explorer ───────────────────────────────────────────────────── */
+#explorador .fx-heading { margin-block: 1.25rem .35rem; }
+#explorador .fx-primary-actions { align-items: center; gap: .5rem; margin-block: .4rem .75rem; }
+#explorador #explorer-tools { gap: .85rem; padding: .85rem; border-radius: .95rem; background: var(--color-surface-container); }
+#explorador #explorer-tools .editorial-action, #explorador #explorer-more, #explorador #explorer-bootstrap {
+  min-block-size: 44px; padding: .45rem 1rem; border: 1px solid var(--control-outline); border-radius: .7rem; background: transparent;
+  color: var(--color-text-primary); font: 700 .9rem/1.3 var(--font-ui); text-decoration: none;
+}
+#explorador #explorer-tools .editorial-action:is(:hover, :focus-visible):not(:disabled), #explorador :is(#explorer-more, #explorer-bootstrap):is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--color-accent); background: var(--fx-hover); text-decoration: none;
+}
+#explorador :is(#explorer-tools .editorial-action, #explorer-more, #explorer-bootstrap):focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#explorador #explorer-tools .fx-destination { justify-self: start; border-style: dashed; color: var(--color-accent); }
+#explorador #explorer-tools .fx-destination:disabled { border-style: dashed; color: var(--color-text-muted); }
+#explorador #explorer-bootstrap { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
+#explorador #explorer-bootstrap:is(:hover, :focus-visible):not(:disabled) { background: var(--color-accent-hover); }
+#explorador #explorer-more { display: flex; margin: .75rem auto 0; }
+.fx-filters { display: grid !important; grid-template-columns: minmax(13rem, 2.2fr) repeat(3, minmax(8.5rem, 1fr)); align-items: end; gap: .6rem; margin: 0 !important; }
+.fx-select { position: relative; display: grid; gap: .3rem; min-inline-size: 0; }
+.fx-select > span { color: var(--color-text-muted); font: 700 .75rem/1.1 var(--font-ui); letter-spacing: .03em; }
+.fx-select select { appearance: none; inline-size: 100%; box-sizing: border-box; min-block-size: 44px; padding-inline-end: 2.2rem; border-radius: .7rem; background: var(--color-surface); }
+.fx-select select:focus-visible { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 28%, transparent); }
+.fx-select::after {
+  content: ''; position: absolute; inset-inline-end: 1rem; inset-block-end: 1.3rem; inline-size: .45rem; block-size: .45rem;
+  border: solid var(--color-text-muted); border-width: 0 2px 2px 0; rotate: 45deg; pointer-events: none;
+}
+.fx-commands { display: flex !important; flex-wrap: wrap; align-items: center; gap: .4rem !important; }
+.fx-commands #explorer-selection {
+  margin-inline-start: auto; padding: .3rem .85rem; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--fx-line);
+  color: var(--color-text-muted); font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.fx-commands #explorer-selection[data-active='true'] { border-color: var(--color-accent); background: var(--color-accent-container); color: var(--color-on-accent-container); }
+.fx-commands .editorial-action:disabled { border-style: solid !important; border-color: transparent !important; background: transparent !important; opacity: .45; }
+#explorador #explorer-trash:not(:disabled) { color: var(--ui-danger); border-color: var(--ui-danger-border); }
+
+#explorador .explorer-row {
+  grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: 'check icon label menu'; gap: .35rem .75rem; align-items: center;
+}
+#explorador .explorer-row > input { grid-area: check; }
+#explorador .explorer-row > .fx-icon { grid-area: icon; }
+#explorador .explorer-row > div { grid-area: label; min-inline-size: 0; }
+#explorador .explorer-row > .explorer-menu { grid-area: menu; }
+#explorador .explorer-row p { margin-block: .15rem 0; }
+
+/* Fluent checkbox: a 44px hit area around a 22px box. */
+#explorador .explorer-row > input[type='checkbox'] {
+  appearance: none; -webkit-appearance: none; position: relative; display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; min-block-size: 0;
+  margin: -.25rem; padding: 0; border: 0; border-radius: .6rem; background: transparent; cursor: pointer;
+}
+#explorador .explorer-row > input[type='checkbox']::before {
+  content: ''; grid-area: 1 / 1; inline-size: 1.375rem; block-size: 1.375rem; box-sizing: border-box; border: 1.5px solid var(--color-outline); border-radius: .4rem;
+  background: transparent; transition: background-color var(--motion-fast) var(--motion-enter), border-color var(--motion-fast) var(--motion-enter);
+}
+#explorador .explorer-row > input[type='checkbox']::after {
+  content: ''; grid-area: 1 / 1; inline-size: .35rem; block-size: .7rem; border: solid var(--color-on-accent); border-width: 0 2.25px 2.25px 0;
+  translate: 0 -1px; rotate: 45deg; scale: 0; transition: scale var(--motion-fast) var(--motion-enter);
+}
+#explorador .explorer-row > input[type='checkbox']:hover::before { border-color: var(--color-accent); }
+#explorador .explorer-row > input[type='checkbox']:checked::before { border-color: var(--color-accent); background: var(--color-accent); }
+#explorador .explorer-row > input[type='checkbox']:checked::after { scale: 1; }
+#explorador .explorer-row > input[type='checkbox']:focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+@media (pointer: coarse) { #explorador .explorer-row > input[type='checkbox'] { inline-size: 2.75rem; block-size: 2.75rem; margin: -.5rem; } }
+
+/* Row menu: a popover with menu items */
+#explorador .explorer-menu { position: relative; }
+#explorador .explorer-menu > summary {
+  display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; min-block-size: 0; padding: 0; border-radius: .65rem;
+  color: var(--color-text-muted); cursor: pointer; list-style: none;
+}
+#explorador .explorer-menu > summary::-webkit-details-marker { display: none; }
+#explorador .explorer-menu > summary .fx-glyph { stroke-width: 3; }
+#explorador .explorer-menu > summary:hover { background: var(--fx-hover); color: var(--color-text-primary); }
+#explorador .explorer-menu[open] > summary { background: var(--fx-press); color: var(--color-text-primary); }
+#explorador .explorer-menu > summary:focus-visible { outline: 0; box-shadow: var(--fx-ring); }
+#explorador .explorer-menu[open] { grid-column: auto; }
+@media (pointer: coarse) { #explorador .explorer-menu > summary { inline-size: 2.75rem; block-size: 2.75rem; } }
+#explorador .fx-menu {
+  position: absolute; z-index: 6; inset-inline-end: 0; inset-block-start: calc(100% + .3rem); display: grid; gap: .1rem; margin: 0;
+  min-inline-size: 14rem; padding: .35rem; border: 1px solid var(--color-outline); border-radius: .85rem;
+  background: var(--color-surface-container-high); box-shadow: var(--fx-shadow);
+}
+#explorador .explorer-row:is(:last-child, :nth-last-child(2)):not(:first-child) .fx-menu { inset-block: auto calc(100% + .3rem); }
+#explorador .fx-menu > .editorial-action {
+  justify-content: flex-start; inline-size: 100%; min-block-size: 44px; padding: .45rem .75rem; border: 0; border-radius: .55rem; background: transparent;
+  color: var(--color-text-primary); font: 600 .9375rem/1.3 var(--font-ui); text-decoration: none;
+}
+#explorador .fx-menu > .editorial-action:is(:hover, :focus-visible):not(:disabled) { background: var(--fx-hover); text-decoration: none; }
+#explorador .fx-menu > .editorial-action:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--color-accent); }
+#explorador .fx-menu > .editorial-action:nth-last-child(2) { margin-block-start: .2rem; border-block-start: 1px solid var(--fx-line); border-radius: 0 0 .55rem .55rem; color: var(--ui-danger); }
+
+/* Rows animate in (own stacking context), so the row that owns the open menu rises above its neighbours. */
+#explorador .fx-row:has(.explorer-menu[open]) { z-index: 7; }
+
+/* Grid view: tiles */
+#explorador #explorer-files[data-view='grid'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr)); gap: .75rem; border: 0; background: transparent; }
+#explorador #explorer-files[data-view='grid'] > .explorer-row {
+  grid-template-columns: 1fr auto; grid-template-areas: 'check menu' 'icon icon' 'label label'; align-items: start; align-content: start; gap: .5rem .5rem; min-block-size: 0; padding: .75rem;
+  border: 1px solid var(--fx-line); border-radius: 1rem; background: var(--color-surface);
+}
+#explorador #explorer-files[data-view='grid'] > .explorer-row::before { inset-block: .75rem auto; inline-size: auto; block-size: 3px; inset-inline: .75rem; scale: 0 1; }
+#explorador #explorer-files[data-view='grid'] > .explorer-row:has(> input:checked)::before { scale: 1 1; }
+#explorador #explorer-files[data-view='grid'] .fx-icon { inline-size: 3.5rem; block-size: 3.5rem; border-radius: 1rem; }
+#explorador #explorer-files[data-view='grid'] .fx-icon .fx-glyph { inline-size: 1.9rem; block-size: 1.9rem; }
+#explorador #explorer-files[data-view='grid'] > .explorer-row .fx-menu { inset-inline-end: 0; }
+#explorador #explorer-files[data-view='grid'] .fx-skeleton { border: 1px solid var(--fx-line); border-radius: 1rem; }
+
+/* Status line of the work folder */
+#explorador #explorer-status:not(:empty) { border-radius: .7rem; border-inline-start-width: 3px; }
+
+/* ── Dialogs (rename, move, trash) ──────────────────────────────────────────── */
+.fx-dialog, #explorer-action {
+  inline-size: min(32rem, calc(100% - 2rem)); padding: 1.35rem; border: 1px solid var(--color-outline-variant); border-radius: 1.1rem;
+  background: var(--color-surface-container-high); color: var(--color-text-primary); box-shadow: 0 24px 64px rgb(0 0 0 / .5);
+}
+.fx-dialog::backdrop, #explorer-action::backdrop { background: rgb(5 5 3 / .6); backdrop-filter: blur(3px); }
+.fx-dialog h2, #explorer-action h2 { margin: 0; font: 700 1.3rem/1.25 var(--font-heading); color: var(--color-text-heading); }
+.fx-dialog .meta { margin: .4rem 0 0; overflow-wrap: anywhere; }
+.fx-field { display: grid; gap: .35rem; margin-block-start: 1rem; font-weight: 700; font-size: .875rem; }
+.fx-field input, #explorer-action input { min-block-size: 44px; border-radius: .7rem; background: var(--color-surface); }
+.fx-field input:focus, #explorer-action input:focus { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 28%, transparent); }
+.fx-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-block-start: 1.25rem; }
+#explorer-action #explorer-destination { display: grid; gap: .25rem; margin-block-start: .75rem; max-block-size: 40vh; overflow: auto; }
+#explorer-action #explorer-destination > .editorial-action {
+  justify-content: flex-start; min-block-size: 44px; border: 0; border-radius: .6rem; background: transparent; color: var(--color-text-primary);
+}
+#explorer-action #explorer-destination > .editorial-action:is(:hover, :focus-visible) { background: var(--fx-hover); text-decoration: none; }
+
+/* ── Motion ─────────────────────────────────────────────────────────────────── */
+@keyframes fx-row-in { from { opacity: 0; translate: 0 .5rem; } }
+@keyframes fx-rise { from { opacity: 0; translate: 0 .4rem; } }
+@keyframes fx-pop { from { opacity: 0; translate: 0 -.25rem; scale: .97; } }
+@keyframes fx-dialog-in { from { opacity: 0; translate: 0 .75rem; scale: .98; } }
+@keyframes fx-shimmer { to { translate: 100% 0; } }
+@keyframes fx-sheen { 0%, 55% { translate: -120% 0; } 100% { translate: 220% 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .fx-summary-chevron { transition: transform var(--motion-standard) var(--motion-enter); }
+  .fx-summary, #explorador .fx-btn, #explorador .fx-row, #explorador .fx-crumb { transition: background-color var(--motion-fast) var(--motion-enter), color var(--motion-fast) var(--motion-enter); }
+  #cloud-browser[open] > :not(summary):not(dialog), #explorador .fx-selectionbar:not([hidden]) { animation: fx-rise var(--motion-standard) var(--motion-enter) both; }
+  #explorador .fx-row, #explorador .fx-empty { animation: fx-row-in 280ms var(--motion-enter) both; animation-delay: calc(var(--i, 11) * 24ms); }
+  #explorador .fx-list > :nth-child(1) { --i: 0; } #explorador .fx-list > :nth-child(2) { --i: 1; } #explorador .fx-list > :nth-child(3) { --i: 2; }
+  #explorador .fx-list > :nth-child(4) { --i: 3; } #explorador .fx-list > :nth-child(5) { --i: 4; } #explorador .fx-list > :nth-child(6) { --i: 5; }
+  #explorador .fx-list > :nth-child(7) { --i: 6; } #explorador .fx-list > :nth-child(8) { --i: 7; } #explorador .fx-list > :nth-child(9) { --i: 8; }
+  #explorador .fx-list > :nth-child(10) { --i: 9; }
+  #explorador .fx-row[data-openable]:hover .fx-chevron { translate: .2rem 0; }
+  #explorador .fx-chevron { transition: translate var(--motion-fast) var(--motion-enter); }
+  #explorador .fx-menu { animation: fx-pop var(--motion-fast) var(--motion-enter) both; }
+  .fx-dialog[open], #explorer-action[open] { animation: fx-dialog-in var(--motion-standard) var(--motion-enter) both; }
+  #explorador .fx-skeleton::after {
+    content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-text-primary) 9%, transparent), transparent);
+    translate: -100% 0; animation: fx-shimmer 1.3s linear infinite;
+  }
+  #cloud-connect::after {
+    content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgb(255 255 255 / .5) 50%, transparent 65%);
+    translate: -120% 0; animation: fx-sheen 4.5s var(--motion-move) 1s infinite; pointer-events: none;
+  }
+  #cloud-consent:not(:has(#cloud-connect[hidden])) .fx-consent-glyph { animation: fx-pop var(--motion-large) var(--motion-enter) both; }
+}
+
+/* ── Narrow screens ─────────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .fx-filters { grid-template-columns: 1fr 1fr; }
+  .fx-filters > .fx-search { grid-column: 1 / -1; }
+  .fx-commandbar { padding: .45rem; }
+  .fx-searchform { flex-basis: 100%; }
+  #cloud-disconnect { margin-inline-start: auto; }
+}
+@media (max-width: 420px) {
+  #explorador .fx-row { gap: .65rem; padding-inline: .65rem; }
+  #explorador .explorer-row { gap: .25rem .55rem; }
+  #explorador .fx-icon { inline-size: 2.25rem; block-size: 2.25rem; }
+  .fx-commands #explorer-selection { margin-inline-start: 0; }
+}
+
+/* ── Contrast and forced colors ─────────────────────────────────────────────── */
+@media (forced-colors: active) {
+  #cloud-browser.fx-card, .fx-commandbar, #explorador .fx-list, .fx-consent, .fx-selectionbar, .fx-dialog, #explorer-action { border-color: CanvasText; }
+  #explorador .fx-row[data-selected], #explorador .explorer-row:has(> input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+  #cloud-browser .editorial-action.rhea-primary { forced-color-adjust: none; background: ButtonText; color: ButtonFace; border-color: ButtonText; }
+  .fx-icon { box-shadow: inset 0 0 0 1px CanvasText; }
+  #explorador .explorer-row > input[type='checkbox']::before { border-color: CanvasText; }
+  #explorador .explorer-row > input[type='checkbox']:checked::before { background: Highlight; border-color: Highlight; }
+}
