@@ -2,6 +2,8 @@ import { intentLifetime } from '../../../src/rhea/mcp/admission.mjs';
 import { storage } from '../../../src/rhea/mcp/storage.mjs';
 import { driveLinks, fullDriveScope } from '../../../src/rhea/mcp/drive-link.mjs';
 import { mobileDrive } from '../../../src/rhea/mobile-drive.mjs';
+import { lookupAuthors } from '../../../src/rhea/pixiv-lookup.mjs';
+import { PixivPause } from '../../../src/rhea/pixiv.mjs';
 import { mobileDriveConfiguration } from '../../../src/rhea/mcp/full-drive-config.mjs';
 import { configuration } from '../../../src/rhea/mcp/security.mjs';
 import { privateMcp } from '../../../src/rhea/mcp/private.mjs';
@@ -377,7 +379,7 @@ async function download(url, service) {
 const methods = { 'mobile-drive': 'GET', 'mobile-drive-connect': 'GET', 'mobile-drive-callback': 'GET',
   'mobile-drive-rename': 'POST', 'mobile-drive-move': 'POST', 'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
   'mobile-drive-trash': 'POST', 'mobile-drive-folder': 'POST', 'mobile-drive-copy': 'POST', 'mobile-drive-star': 'POST',
-  'mobile-drive-info': 'GET', 'mobile-drive-image': 'GET', 'mobile-drive-characters': 'GET', 'mobile-drive-reference': 'GET',
+  'mobile-drive-info': 'GET', 'mobile-drive-image': 'GET', 'mobile-drive-pixiv': 'GET', 'mobile-drive-characters': 'GET', 'mobile-drive-reference': 'GET',
   'mobile-drive-reserve': 'POST', 'mobile-drive-start': 'POST', 'mobile-drive-chunk': 'PUT', status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
   'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
@@ -433,6 +435,15 @@ export async function onRequest({ request, env, data, params }) {
         const input = await bodyJson(request);
         if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou.');
         return json(await service[writes[action]](input));
+      }
+      if (action === 'mobile-drive-pixiv') {
+        const wanted = (url.searchParams.get('wanted') ?? '').split(',').filter(Boolean).slice(0, 200);
+        try {
+          return json(await lookupAuthors(url.searchParams.get('work'), wanted));
+        } catch (error) {
+          if (!(error instanceof PixivPause)) throw error;
+          return json({ error: error.message, retryAfter: error.retryAfter }, 429);
+        }
       }
       if (action === 'mobile-drive-info') return json(await service.info(url.searchParams.get('id')));
       // Image bytes come from the signed-in account, so the recognition models can read them in the browser.

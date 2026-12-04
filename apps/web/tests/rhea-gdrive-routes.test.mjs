@@ -14,7 +14,7 @@ test('new Drive actions accept only their own HTTP method', async () => {
     assert.equal((await call(action, 'GET')).status, 405, action + ' must reject GET');
     assert.equal((await call(action, 'POST')).status, 503, action + ' needs the full-drive setup');
   }
-  for (const action of ['mobile-drive-info', 'mobile-drive-image', 'mobile-drive-characters', 'mobile-drive-reference']) {
+  for (const action of ['mobile-drive-info', 'mobile-drive-image', 'mobile-drive-characters', 'mobile-drive-reference', 'mobile-drive-pixiv']) {
     assert.equal((await call(action, 'POST')).status, 405, action + ' must reject POST');
     assert.equal((await call(action, 'GET')).status, 503, action + ' needs the full-drive setup');
   }
