@@ -535,7 +535,7 @@ with sync_playwright() as playwright:
     page.evaluate('window.releaseTelegramFixture()')
     widget.dispatch_event('rhea:telegram-show')
     expect(page.get_by_role('button', name='Ler histórico')).to_be_visible()
-    expect(page.get_by_role('heading', name='Catálogo do Telegram')).to_be_visible()
+    expect(page.get_by_role('heading', name='Catálogo · Requests')).to_be_visible()
     expect(page.locator('#message-count')).to_have_text('2')
     expect(page.locator('#catalog-items')).not_to_contain_text('Stale result')
     page.get_by_role('button', name='Desconectar Telegram').click()
