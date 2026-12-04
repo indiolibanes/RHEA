@@ -47,6 +47,11 @@
       <section id="enrich-letter-plans" class="library-card library-card-main" hidden aria-labelledby="enrich-letter-title">
         <h3 id="enrich-letter-title" class="library-card-title" tabindex="-1">Letras prontas para organizar</h3>
         <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
+        <div class="library-read-progress" id="enrich-intake-progress" hidden>
+          <progress aria-label="Leitura de Requests"></progress>
+          <p id="enrich-intake-progress-text" role="status"></p>
+          <p id="enrich-intake-timer" role="timer" hidden></p>
+        </div>
         <p id="enrich-letter-status" role="status"></p>
         <button class="editorial-action" id="enrich-retry-inventory" type="button" aria-describedby="enrich-letter-status" hidden>Tentar novamente</button>
         <ul id="enrich-letter-options" class="library-letter-plans"></ul>
@@ -142,33 +147,72 @@
     <div class="library-step-body">
       <section id="enrich-rebuild" class="library-card library-card-main" hidden>
         <h3 id="enrich-rebuild-title" class="library-card-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
-        <p id="enrich-rebuild-targets"></p>
+        <div class="library-review-grid" id="enrich-rebuild-targets">
+          <section class="library-review-block" aria-labelledby="enrich-origins-title">
+            <h4 id="enrich-origins-title">Origem</h4>
+            <ul id="enrich-review-origins" class="library-review-list" role="list"></ul>
+            <div class="library-read-progress" id="enrich-review-intake-progress" hidden>
+              <progress aria-label="Leitura de Requests"></progress>
+              <p id="enrich-review-requests-progress" role="status"></p>
+              <p id="enrich-review-requests-timer" role="timer" hidden></p>
+            </div>
+            <p id="enrich-current-inventory" class="library-review-status" role="status"></p>
+            <div id="enrich-current-reading" class="library-read-progress" hidden>
+              <progress aria-label="Leitura do tópico da letra"></progress>
+              <p id="enrich-current-progress" role="status"></p>
+            </div>
+            <div id="enrich-inventory-alert" hidden>
+              <p id="enrich-rebuild-requests" role="status"></p>
+              <button class="editorial-action" id="enrich-retry-requests" type="button">Tentar novamente</button>
+            </div>
+            <button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button>
+          </section>
+          <section class="library-review-block" aria-labelledby="enrich-target-title">
+            <h4 id="enrich-target-title">Destino no grupo principal</h4>
+            <ul id="enrich-review-target" class="library-review-list" role="list"></ul>
+            <p id="enrich-review-target-status" class="library-review-status" role="status"></p>
+          </section>
+          <section class="library-review-block" id="enrich-backup" aria-labelledby="enrich-backup-title" hidden>
+            <h4 id="enrich-backup-title">Backup</h4>
+            <ul id="enrich-review-backup-topic" class="library-review-list" role="list"></ul>
+            <p id="enrich-backup-status" class="library-review-status" role="status"></p>
+            <button id="enrich-retry-destinations" class="editorial-action" type="button" hidden>Conferir destinos de novo</button>
+          </section>
+        </div>
         <div id="enrich-rebuild-wait" class="library-wait-box" hidden>
           <p id="enrich-rebuild-wait-status" role="status"></p>
           <p id="enrich-rebuild-wait-timer" class="library-wait" role="timer"></p>
         </div>
-        <p id="enrich-current-inventory" role="status"></p>
-        <div id="enrich-inventory-alert" hidden>
-          <p id="enrich-rebuild-requests" role="status"></p>
-          <button class="editorial-action" id="enrich-retry-requests" type="button">Tentar novamente</button>
-        </div>
-        <p id="enrich-backup" hidden><span id="enrich-backup-status" role="status"></span>
-          <button id="enrich-retry-destinations" class="editorial-action" type="button" hidden>Conferir destinos de novo</button>
-        </p>
-        <p id="enrich-rebuild-summary" hidden></p>
-        <p id="enrich-rebuild-metadata" role="status" hidden></p>
+        <section class="library-review-block" id="enrich-rebuild-summary" aria-labelledby="enrich-plan-title" hidden>
+          <h4 id="enrich-plan-title">Resumo da cópia</h4>
+          <ul id="enrich-plan-counts" class="library-plan-counts" role="list"></ul>
+          <ul id="enrich-plan-enrichment" class="library-plan-counts" role="list"></ul>
+          <p id="enrich-plan-sources" class="library-review-status"></p>
+          <details id="enrich-plan-review" class="library-rebuild-order" hidden>
+            <summary>Itens para conferir</summary>
+            <div id="enrich-plan-notes"></div>
+          </details>
+        </section>
+        <section class="library-review-block" id="enrich-metadata-panel" aria-labelledby="enrich-metadata-title" hidden>
+          <h4 id="enrich-metadata-title">Fichas das obras</h4>
+          <p id="enrich-rebuild-metadata" class="library-review-status" role="status"></p>
+          <p id="enrich-metadata-progress" role="status"></p>
+        </section>
         <details id="enrich-rebuild-works" class="library-rebuild-order" hidden>
           <summary>Obras, nomes e fichas</summary>
-          <ol class="library-order" id="enrich-rebuild-work-list"></ol>
+          <ul class="library-review-list" id="enrich-rebuild-work-list" role="list"></ul>
         </details>
-        <div class="library-actions library-write-actions" id="enrich-write-actions" hidden>
-          <button class="editorial-action relay-primary" id="enrich-write-authorize" type="button" disabled>Autorizar escrita</button>
-          <button class="editorial-action" id="enrich-write-redo" type="button" disabled>Refazer escrita</button>
+        <div class="library-review-block">
+          <h4>Escrita</h4>
+          <p id="enrich-rebuild-status" class="library-review-status" role="status"></p>
+          <p id="enrich-write-hint" class="library-note" hidden></p>
+          <p id="enrich-write-alert" class="library-write-alert" role="alert" hidden></p>
+          <div class="library-actions library-write-actions" id="enrich-write-actions" hidden>
+            <button class="editorial-action relay-primary" id="enrich-write-authorize" type="button" disabled>Autorizar escrita</button>
+            <button class="editorial-action" id="enrich-write-redo" type="button" disabled>Refazer escrita</button>
+            <a class="editorial-action relay-primary" id="enrich-write-telegram" target="_blank" rel="noopener noreferrer" hidden>Conferir no Telegram</a>
+          </div>
         </div>
-        <p id="enrich-write-hint" class="library-note" hidden></p>
-        <p id="enrich-write-alert" class="library-write-alert" role="alert" hidden></p>
-        <p id="enrich-rebuild-status" role="status"></p>
-        <div class="library-actions"><button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button></div>
       </section>
     </div>
   </section>
@@ -181,8 +225,8 @@
       <button class="editorial-action" id="enrich-publish-pause" type="button" hidden>Pausar após este lote</button>
     </div>
     <ul class="library-progress" id="enrich-progress" aria-label="Progresso das cópias" hidden>
-      <li><span>Mesmo grupo</span><progress class="visually-hidden" id="enrich-progress-local" max="1" value="0"></progress><strong id="enrich-progress-local-text"></strong></li>
-      <li><span>Backup</span><progress class="visually-hidden" id="enrich-progress-backup" max="1" value="0"></progress><strong id="enrich-progress-backup-text"></strong></li>
+      <li><span id="enrich-progress-local-label">Grupo principal</span><strong id="enrich-progress-local-text"></strong><progress id="enrich-progress-local" aria-labelledby="enrich-progress-local-label" max="1" value="0"></progress></li>
+      <li><span id="enrich-progress-backup-label">Backup</span><strong id="enrich-progress-backup-text"></strong><progress id="enrich-progress-backup" aria-labelledby="enrich-progress-backup-label" max="1" value="0"></progress></li>
     </ul>
     <p id="enrich-publish-status" role="status" tabindex="-1"></p>
     <div class="library-actions">

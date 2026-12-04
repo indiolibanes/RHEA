@@ -1,6 +1,7 @@
 import { insertedCovers, organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
+import { letterTopicTitle } from './forum-contract.mjs';
 
 const previewRetryLimit = 2;
 
@@ -80,6 +81,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
       container.hidden = true;
+      const { phase, destination, local, backup, total } = activity.current;
+      if (phase === 'done' && writeState !== 'done' && destination?.topicId === selection.replacementTopicId &&
+          local === total && backup === total) {
+        removeSavedCopy();
+        notify('done', { topicId: destination.topicId });
+      }
     } else if (approved && queued && ['idle', 'archived'].includes(activity.current?.phase) && !active) {
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
@@ -393,14 +400,13 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       }
       lastProgress = details;
       const { local, backup } = renderProgress(details, result.state === 'mirror_done' ? 'done' : paused ? 'paused' : 'running');
-      const counts = (rebuild ? '[NEW] ' : 'Mesmo grupo ') + local + '/' + details.total +
-        (hasBackup() ? ' · Backup ' + backup + '/' + details.total : '');
-      status.textContent = (result.state === 'mirror_done' ? 'Cópia concluída e conferida · ' :
-        queued ? 'Cópia em andamento no servidor · ' : 'Cópia em andamento · ') + counts;
+      status.textContent = result.state === 'mirror_done' ? 'Cópia concluída e conferida.' :
+        queued ? 'Cópia em andamento no servidor.' : paused ? 'Cópia pausada.' : 'Cópia em andamento.';
       if (isAutomaticRebuild()) {
         const complete = result.state === 'mirror_done' && hasBackup() && details.total > 0 &&
           local === details.total && backup === details.total;
         notify(result.state === 'mirror_done' ? 'done' : 'writing', complete ? {
+          topicId: selection.replacementTopicId,
           cleanup: { letter: selection.letter, fromRequests: selection.ids.length > 0 },
         } : {});
       }
@@ -411,7 +417,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       const occupied = (Array.isArray(result.occupied) && result.occupied.length ? result.occupied : [result.issue.side])
         .toSorted((a, b) => (a === 'local' ? 0 : 1) - (b === 'local' ? 0 : 1));
       const names = occupied.map(side => side === 'local' || !hasBackup() ?
-        'Letter ' + selection.letter + (selection.useCurrentTopic ? '' : ' [NEW]') : 'Letter ' + selection.letter + ' do grupo de backup');
+        letterTopicTitle(selection.letter, !selection.useCurrentTopic) : letterTopicTitle(selection.letter) + ' do grupo de backup');
       const archiveAvailable = result.issue.detail === 'archived_rebuild';
       status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
         'O tópico ' + names[0] + ' já tem arquivos') + (archiveAvailable ?
@@ -542,8 +548,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               'A publicação #' + detached[0].id + ' será copiada sem o vínculo de resposta à capa #' + detached[0].detachedReplyTo + ' de outro bloco.' :
               detached.length > 1 ? detached.length + ' publicações serão copiadas sem o vínculo de resposta à capa de outro bloco.' : '';
             status.textContent = 'Conferência concluída. ' + ids.length +
-              (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino · ' +
-              [preview.localDestination, preview.destination].filter(Boolean).join(' · ') + (notice ? '. ' + notice : '');
+              (ids.length === 1 ? ' publicação' : ' publicações') + ' por destino.';
             approveAfterPreview = false;
             if (mayReapprove) {
               // Only reuse approval when the refreshed preview has the same reply changes.

@@ -132,7 +132,12 @@ function queueActivity(value) {
   const io = nonnegative(value.io?.read) !== undefined && nonnegative(value.io?.write) !== undefined ?
     { read: value.io.read, write: value.io.write } : undefined;
   const estimate = nonnegative(value.estimate) > 0 && value.estimate <= 604800 ? value.estimate : undefined;
+  const destination = value.destination;
+  const completedDestination = phase === 'done' && value.local === value.total &&
+    (value.backup === undefined || value.backup === value.total) && preciseId(destination?.channelId) &&
+    forumId(destination?.topicId) && destination.topicId > 1;
   return { phase, ...job, letter: value.letter, ...(value.useCurrentTopic === true && { useCurrentTopic: true }), total: value.total, local: value.local,
+    ...(completedDestination && { destination: { channelId: destination.channelId, topicId: destination.topicId } }),
     ...(['stopped', 'archived'].includes(phase) && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),

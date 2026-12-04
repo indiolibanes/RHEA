@@ -398,9 +398,11 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-summary div { min-width: 0; }
 .library-summary dd { overflow-wrap: anywhere; font-weight: 600; }
 .library-note { padding: .65rem .85rem; border-inline-start: 3px solid var(--color-accent); background: var(--color-surface); border-radius: .3rem; }
-.library-progress { display: grid; gap: .6rem; margin: .8rem 0; padding: 0; list-style: none; }
-.library-progress li { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; border-block-start: 1px solid var(--color-outline-variant); padding-block-start: .4rem; }
+.library-progress { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; margin: .8rem 0; padding: 0; list-style: none; }
+.library-progress li { display: grid; align-content: start; gap: .35rem; padding: .75rem .9rem; border: 1px solid var(--color-outline-variant); border-radius: .65rem; background: var(--color-surface); }
+.library-progress li > span { font-weight: 700; }
 .library-progress strong { font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.library-progress progress, .library-read-progress progress { inline-size: 100%; block-size: .6rem; accent-color: var(--color-accent); }
 .library-order li, .library-catalog li, #enrich-status, #enrich-destination-status, #enrich-publish-status { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   .library .editorial-action, .library-steps li { transition: background-color var(--motion-fast, 160ms) var(--motion-enter, ease-out), border-color var(--motion-fast, 160ms) var(--motion-enter, ease-out); }
@@ -430,7 +432,12 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-position-map:not([data-many]) li:nth-child(2), .library-position-map[data-many] li { border-inline-start-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); font-weight: 600; }
 .library-backup { margin-block: 1rem; padding: .8rem 1rem; border: 1px solid var(--color-outline-variant); border-radius: .75rem; background: var(--color-surface); }
 .library-backup label { display: flex; gap: .6rem; align-items: center; min-height: 44px; }
-#enrich-rebuild-work-list li { padding-block: .35rem; overflow-wrap: anywhere; }
+#enrich-rebuild-work-list > li { padding-block: .65rem; overflow-wrap: anywhere; }
+#enrich-rebuild-work-list > li + li { border-block-start: 1px solid var(--color-outline-variant); }
+#enrich-rebuild-work-list > li > strong { display: block; color: var(--color-text-heading); }
+#enrich-rebuild-work-list > li > p { margin: .35rem 0; }
+#enrich-rebuild-work-list > li > details { margin-block: .5rem; }
+#enrich-rebuild-work-list > li > details li + li { margin-block-start: .35rem; }
 #enrich-rebuild-work-list small { display: block; color: var(--color-text-muted); font-size: .875rem; }
 #enrich-write-hint[data-tone='blocked'] { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
 .library-write-alert { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
@@ -566,13 +573,26 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 
 .library #mtproto-disconnect { color: var(--ui-danger, #ff9b8f); border-color: var(--ui-danger-border, #ff7a6b88); }
 
-/* Step 4: the checks of the letter read as a list of facts, the works as a disclosure. */
-#enrich-rebuild > p:not(:empty):not(.library-note):not(.library-write-alert):not([data-tone]) { margin: 0; padding-inline-start: 1.1rem; position: relative; }
-#enrich-rebuild > p:not(:empty):not(.library-note):not(.library-write-alert):not([data-tone])::before {
-  content: ""; position: absolute; inset-inline-start: .1rem; inset-block-start: .7em; inline-size: .4rem; block-size: .4rem; border-radius: 50%; background: var(--color-accent);
+.library-read-progress { display: grid; gap: .35rem; padding: .65rem .85rem; border-inline-start: 3px solid var(--color-accent); border-radius: .35rem; background: var(--color-surface); }
+.library-read-progress p { margin: 0; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .library-read-progress progress { display: none; }
 }
-#enrich-rebuild > #enrich-rebuild-targets { padding-inline-start: 0; color: var(--color-text-heading); font-weight: 700; }
-#enrich-rebuild > #enrich-rebuild-targets::before { display: none; }
+.library-review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; align-items: start; }
+.library-review-block { display: grid; gap: .55rem; min-inline-size: 0; padding: .85rem 1rem; border: 1px solid var(--color-outline-variant); border-radius: .75rem; background: var(--color-surface); }
+.library-review-block :is(h4, h5, p, ul) { margin: 0; }
+.library-review-block :is(h4, h5) { color: var(--color-text-heading); }
+.library-review-block h4 { font-size: 1.05rem; }
+.library-review-block h5 { font-size: .95rem; }
+.library-review-block button { justify-self: start; }
+.library-review-block :is(p, ul):empty, #enrich-letter-status:empty, #enrich-source:empty { display: none; }
+.library-review-status, #enrich-metadata-progress { color: var(--color-text-muted); }
+.library-review-list { margin: .45rem 0; padding-inline-start: 1.25rem; }
+.library-review-list > li { padding-inline-start: .2rem; overflow-wrap: anywhere; }
+.library-review-list > li::marker { content: "●  "; color: var(--color-accent); font-size: .65em; }
+.library-plan-counts { display: flex; flex-wrap: wrap; gap: .35rem .6rem; padding: 0; list-style: none; }
+.library-plan-counts li { padding: .2rem .6rem; border: 1px solid var(--color-outline-variant); border-radius: .4rem; font-variant-numeric: tabular-nums; }
+#enrich-plan-notes section { padding-block: .65rem; border-block-start: 1px solid var(--color-outline-variant); }
 .library-rebuild-order { border: 1px solid var(--color-outline-variant); border-radius: .75rem; padding: 0 .9rem; }
 .library-rebuild-order > summary { font-weight: 700; color: var(--color-accent); }
 /* One primary action per card: once the topic can be organized, reading the topics again is secondary. */

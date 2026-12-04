@@ -832,7 +832,8 @@ test('queue progress stays readable during a Telegram write and distinguishes ol
   assert.equal(measured.estimate, 2);
   assert.equal(measured.io.write, 4);
   for (let i = 0; i < 110 && (await w.queue()).activity?.phase !== 'done'; i++) await delay(30);
-  assert.deepEqual((await w.queue()).activity, { phase: 'done', letter: 'K', total: 4, local: 4, backup: 4 });
+  assert.deepEqual((await w.queue()).activity, { phase: 'done', letter: 'K', total: 4, local: 4, backup: 4,
+    destination: { channelId: '11111', topicId: 9 } });
   const [header, ...events] = (await readFile(w.journal, 'utf8')).split('\n');
   const { selection, ...legacy } = JSON.parse(header);
   await writeFile(w.journal, [JSON.stringify(legacy), ...events].join('\n'));
@@ -1298,8 +1299,8 @@ test('creates numeric topics once per group before any copy request', async t =>
   for (const id of [8, 9, 18]) delete w.names[id];
 
   for (const [target, id, title, channelId] of [
-    ['replacement', 9, 'Letter # [NEW]', '11111'],
-    ['backup', 18, 'Letter #', '22222'],
+    ['replacement', 9, 'Numbers 0-9 [NEW]', '11111'],
+    ['backup', 18, 'Numbers 0-9', '22222'],
   ]) {
     const result = { state: 'rebuild_topic_ready', topic: { id, title }, channelId };
     assert.deepEqual(await w.call('destinations', { letter: '#', target }), result);

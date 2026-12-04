@@ -224,13 +224,14 @@ async function readPosts(retry = true, restart = false, quiet = false) {
 // state so the caller can wait for the Telegram deadline and continue from the same cursor.
 export async function readSourcePage(topicId, channel, { recoverCursor = false } = {}) {
   if (requestsTopicId !== topicId || channel !== channelId) return { state: 'changed' };
-  if (current()?.next === null) return { state: 'ok', complete: true };
+  const progress = () => ({ state: 'ok', complete: current()?.next === null, publications: current()?.posts.size ?? 0 });
+  if (current()?.next === null) return progress();
   if (active) return { state: 'busy' };
   // The letter review schedules its own resumption for this read.
-  if (await readPosts(false, false, true)) return { state: 'ok', complete: current()?.next === null };
+  if (await readPosts(false, false, true)) return progress();
   if (recoverCursor && lastFailure?.state === 'forum_cursor_invalid' &&
       requestsTopicId === topicId && channel === channelId && await readPosts(false, true, true)) {
-    return { state: 'ok', complete: current()?.next === null, restarted: true };
+    return { ...progress(), restarted: true };
   }
   return lastFailure ?? { state: 'unavailable' };
 }

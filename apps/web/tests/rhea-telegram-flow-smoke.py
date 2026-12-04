@@ -440,7 +440,8 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['rebuild_blocked'] = True
         organization_calls = sum(call.startswith('organize') for call in calls)
         page.locator('#enrich-check-destinations').click()
-        expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T + Requests → Letter T [NEW]')
+        expect(page.locator('#enrich-review-origins li')).to_have_text(['Letter T', 'Requests'])
+        expect(page.locator('#enrich-review-target li')).to_have_text(['Letter T [NEW]'])
         expect(page.locator('#enrich-rebuild-review')).to_be_hidden()
         assert sum(call.startswith('organize') for call in calls) == organization_calls
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('5 publicações')
@@ -454,7 +455,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         page.get_by_role('button', name='Autorizar escrita').click()
         expect(page.locator('#enrich-publish-wait')).to_be_visible()
         expect(page.locator('#enrich-publish-run')).to_be_hidden()
-        expect(page.locator('#enrich-publish-status')).to_contain_text('Backup 5/5', timeout=10000)
+        expect(page.locator('#enrich-publish-status')).to_have_text('Cópia concluída e conferida.', timeout=10000)
         assert calls.count('rebuildnext') == 2
         expect(page.locator('#enrich-progress-local-text')).to_have_text('5 de 5 verificadas · concluído')
         expect(page.locator('#enrich-progress-backup-text')).to_have_text('5 de 5 verificadas · concluído')
@@ -490,7 +491,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-rebuild-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
-        expect(page.locator('#enrich-backup-status')).to_contain_text('tópico Letter K ausente.')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('Tópico Letter K ausente.')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
@@ -577,7 +578,7 @@ def scenario_destination_wait(playwright):
     expect(page.locator('#enrich-destinations')).to_contain_text('Tópico atual (origem)')
     # Only the backup group's topic list is read now; the titular pair still comes from the complete index.
     # The letter reads run one at a time, so wait for the backup answer before counting.
-    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
+    expect(page.locator('#enrich-review-backup-topic li')).to_have_text(re.compile('^(Letter T|Letra "T")$'))
     assert calls.count('forumtopics') == before + 1, calls
     assert not any(call.endswith(('approve', 'next')) for call in calls), calls
     state['replacement'] = False
@@ -596,7 +597,7 @@ def scenario_backup(playwright):
     page.locator('#enrich-check-destinations').click()
     expect(page.locator('#enrich-backup')).to_be_visible()
     # A missing backup topic is created, but publication still waits for approval.
-    expect(page.locator('#enrich-backup-status')).to_contain_text('Backup localizado')
+    expect(page.locator('#enrich-review-backup-topic li')).to_have_text(re.compile('^(Letter T|Letra "T")$'))
     assert calls.count('rebuilddestinations') == 1, calls
     state['backup'] = 'closed'
     page.locator('#enrich-check-destinations').click()
@@ -604,7 +605,7 @@ def scenario_backup(playwright):
     expect(page.locator('#enrich-publish')).to_be_hidden()
     state['backup'] = 'ok'
     page.locator('#enrich-check-destinations').click()
-    expect(page.locator('#enrich-publish-status')).to_contain_text('Fixture backup / Letter T')
+    expect(page.locator('#enrich-review-backup-topic li')).to_have_text(re.compile('^(Letter T|Letra "T")$'))
     expect(page.get_by_role('button', name='Autorizar escrita')).to_be_visible()
     state['backup'] = 'unconfigured'
     page.locator('#enrich-check-destinations').click()
