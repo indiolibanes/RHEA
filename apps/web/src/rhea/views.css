@@ -9,48 +9,54 @@
 
 html[data-rhea-page='telegram']:not([data-tone='marfim']) {
   color-scheme: dark;
-  --color-bg: #164e80;
-  --color-surface: #174a79;
-  --color-surface-container: #144585;
-  --color-surface-container-high: #1a5196;
-  --color-surface-container-highest: #215fa8;
+  --color-bg: #0e5c87;
+  --color-surface: #0c547c;
+  --color-surface-container: #0b4d73;
+  --color-surface-container-high: #106290;
+  --color-surface-container-highest: #146e9f;
   --color-text-primary: #fff;
   --color-text-heading: #fff;
-  --color-text-muted: #cfe1fa;
+  --color-text-muted: #d3eefc;
   --color-accent: #fff;
-  --color-accent-hover: #dcebff;
-  --color-on-accent: #0a2c5c;
-  --color-outline: #8db5e6;
-  --color-outline-variant: #3f6fae;
-  --color-accent-container: #1d5aa6;
+  --color-accent-hover: #dff3fd;
+  --color-on-accent: #07486b;
+  --color-outline: #84cdf3;
+  --color-outline-variant: #2a86b8;
+  --color-accent-container: #12709f;
   --color-on-accent-container: #fff;
-  --rhea-band: #3a7bd5;
-  --rhea-glow: rgb(92 160 255 / 45%);
-  --view-sky-a: rgb(53 176 239 / 43%);
-  --view-sky-b: rgb(120 190 255 / 20%);
+  --rhea-band: #229ed9;
+  --rhea-glow: rgb(42 171 238 / 45%);
+  --view-sky-a: rgb(42 171 238 / 46%);
+  --view-sky-b: rgb(34 158 217 / 22%);
+  --telegram-fill: #fff;
+  --telegram-fill-hover: #dff3fd;
+  --telegram-on-fill: #07486b;
 }
 
 html[data-rhea-page='telegram'][data-tone='marfim'] {
   color-scheme: light;
-  --color-bg: #e4eefc;
+  --color-bg: #e6f5fd;
   --color-surface: #fff;
-  --color-surface-container: #eaf2fe;
-  --color-surface-container-high: #d9e7fb;
-  --color-surface-container-highest: #c8dcf7;
-  --color-text-primary: #0c2a52;
-  --color-text-heading: #0a2447;
-  --color-text-muted: #3b5a86;
-  --color-accent: #0b4aa0;
-  --color-accent-hover: #083a80;
+  --color-surface-container: #ecf8fe;
+  --color-surface-container-high: #d9f0fc;
+  --color-surface-container-highest: #c5e7fa;
+  --color-text-primary: #0b2b40;
+  --color-text-heading: #082436;
+  --color-text-muted: #35617c;
+  --color-accent: #0a6794;
+  --color-accent-hover: #085378;
   --color-on-accent: #fff;
-  --color-outline: #5f86b9;
-  --color-outline-variant: #b3c9e8;
-  --color-accent-container: #d3e5ff;
-  --color-on-accent-container: #0a2447;
-  --rhea-band: #7eaed0;
-  --rhea-glow: rgb(90 160 242 / 35%);
-  --view-sky-a: rgb(120 175 255 / 40%);
+  --color-outline: #4d8cb0;
+  --color-outline-variant: #afd8f0;
+  --color-accent-container: #cdecfc;
+  --color-on-accent-container: #082436;
+  --rhea-band: #2aabee;
+  --rhea-glow: rgb(42 171 238 / 35%);
+  --view-sky-a: rgb(42 171 238 / 34%);
   --view-sky-b: rgb(255 255 255 / 70%);
+  --telegram-fill: #0b74a6;
+  --telegram-fill-hover: #095f88;
+  --telegram-on-fill: #fff;
 }
 
 html[data-rhea-page='mega']:not([data-tone='marfim']) {

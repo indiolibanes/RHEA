@@ -4,12 +4,12 @@ body.library .library-alphabet button[aria-pressed='true'],
 body.library .library-flow li[data-state='current'] .library-flow-num,
 body.library .library-step-num {
   background: var(--telegram-fill);
-  color: #fff;
+  color: var(--telegram-on-fill, #fff);
 }
 body.library .library :is(.rhea-primary, .relay-primary).editorial-action:is(:hover, :focus-visible):not(:disabled),
 body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-visible):not(:disabled) {
   background: var(--telegram-fill-hover);
-  color: #fff;
+  color: var(--telegram-on-fill, #fff);
 }
 
 .library-main { max-width: 74rem; margin-inline: auto; padding-bottom: 4rem; }
@@ -31,11 +31,11 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 @property --done { syntax: '<number>'; inherits: true; initial-value: 0; }
 /* Palette of the progress plate: sun gold for numbers that matter, ice blue for structure, and one phase colour. */
 .library .library-activity[data-dashboard] {
-  --activity-muted: #b1c4d3;
-  --activity-line: #5c799666;
+  --activity-muted: #b6d6e8;
+  --activity-line: #4fa3cc66;
   --sun: #ffcf80;
   --ember: #ff8f52;
-  --ice: #a4dbff;
+  --ice: #8fd8fb;
   --phase: var(--ice);
   position: relative;
   overflow: hidden;
@@ -46,7 +46,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   background:
     radial-gradient(60rem 28rem at 105% -20%, color-mix(in srgb, var(--phase) 16%, transparent), transparent 60%),
     radial-gradient(40rem 22rem at -10% 120%, #ff8f5214, transparent 60%),
-    #122639;
+    #0a3a55;
 }
 .library .library-activity[data-phase="waiting"] { --phase: #ffd37a; }
 .library .library-activity[data-phase="stopped"] { --phase: #ffb7a6; }
@@ -117,7 +117,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   padding: .4rem;
   border: 1px solid #6685a183;
   border-radius: .65rem;
-  background: #0a1826;
+  background: #072a3f;
   box-shadow: inset 0 1px #c8e3ff24, 0 .7rem 1.5rem #030a1266;
 }
 .library .library-earth-sky {
@@ -139,7 +139,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 }
 .library .library-earth-sky canvas[tabindex] { cursor: grab; }
 .library .library-earth-sky canvas[tabindex]:active { cursor: grabbing; }
-.library .library-earth-sky canvas[tabindex]:focus-visible { outline: 2px solid #d0eaff; outline-offset: -3px; }
+.library .library-earth-sky canvas[tabindex]:focus-visible { outline: 2px solid #d3f0fd; outline-offset: -3px; }
 .library .library-earth-sky::after {
   position: absolute;
   inset: .4rem;
@@ -175,8 +175,8 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   font: 600 .75rem/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
-.library .library-earth-figure button[aria-pressed="true"] { background: #d0eaff; color: #122639; }
-.library .library-earth-figure button:focus-visible { outline: 2px solid #d0eaff; outline-offset: 2px; }
+.library .library-earth-figure button[aria-pressed="true"] { background: #d3f0fd; color: #0a3a55; }
+.library .library-earth-figure button:focus-visible { outline: 2px solid #d3f0fd; outline-offset: 2px; }
 .library .library-earth-controls {
   display: flex;
   align-items: center;
@@ -232,7 +232,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   block-size: .45rem;
   margin-block-start: .35rem;
   border-radius: 999px;
-  background: #0a1826;
+  background: #072a3f;
   box-shadow: inset 0 0 0 1px #7da1be40;
 }
 .library .library-earth-meter i {
@@ -324,7 +324,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-activity-actions button { margin-block-start: .7rem; }
 .library :is(.library-activity, .library-progress) .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .library .library-activity[data-dashboard] .library-activity-cancel { color: inherit; border: 1px solid var(--activity-line); background: transparent; }
-.library .library-activity[data-dashboard] .library-activity-resume { color: #122639; background: #d0eaff; border: 1px solid #d0eaff; }
+.library .library-activity[data-dashboard] .library-activity-resume { color: #0a3a55; background: #d3f0fd; border: 1px solid #d3f0fd; }
 .library .library-activity-actions button:focus-visible { outline-color: currentColor; }
 @media (max-width: 36rem) {
   .library .library-earth { grid-template-columns: minmax(0, 1fr); }
@@ -667,3 +667,185 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   .library .library-flow ol button::after { forced-color-adjust: none; background: Highlight; }
   .library-step-num { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
 }
+
+/* ── Operations in progress ────────────────────────────────────────────────────────────────────────────────────
+   Material 3 shapes, tonal surfaces and state layers, with Spectrum's status lights, on Telegram's blue.
+   Every motion names a live state and stops for readers who prefer still pages. */
+.library {
+  --tg-blue: #2aabee;
+  --tg-blue-deep: #229ed9;
+  --op-done: #8ff0bd;
+  --op-wait: #ffd779;
+  --op-error: #ffb4a4;
+  --op-ready: #fff;
+  --op-line: color-mix(in srgb, var(--color-outline) 38%, transparent);
+  --op-tonal: color-mix(in srgb, var(--tg-blue) 16%, var(--color-surface));
+  --op-ease: cubic-bezier(.2, 0, 0, 1);
+}
+:root[data-theme='light'] .library { --op-done: #14754a; --op-wait: #855700; --op-error: #a62b17; --op-ready: #0a6794; }
+.library [data-state="busy"] { --state: var(--tg-blue); }
+.library [data-state="idle"] { --state: var(--color-outline); }
+.library [data-state="done"] { --state: var(--op-done); }
+.library [data-state="waiting"] { --state: var(--op-wait); }
+.library [data-state="error"] { --state: var(--op-error); }
+.library [data-state="ready"] { --state: var(--op-ready); }
+
+.library .op { gap: 1rem; padding: clamp(.9rem, 2.6vw, 1.5rem); border: 1px solid var(--op-line); border-radius: 1.75rem; box-shadow: 0 1rem 2.5rem -1.5rem #02131f99; }
+.library .op section { margin: 0; }
+.library .op [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+.library .op-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .9rem; }
+.library .op-head .library-card-title { font-size: clamp(1.15rem, 3.4vw, 1.45rem); }
+.library .op-mark { display: grid; place-items: center; inline-size: 3.25rem; aspect-ratio: 1; border-radius: 50%; background: linear-gradient(180deg, var(--tg-blue), var(--tg-blue-deep)); color: #fff; box-shadow: 0 .5rem 1.2rem -.4rem var(--tg-blue); }
+.library .op-mark svg { inline-size: 56%; fill: currentColor; translate: -.06em .03em; }
+.library .op-state { display: inline-flex; align-items: center; gap: .55rem; margin: .2rem 0 0; color: var(--color-text-muted); font-size: .95rem; }
+.library .op-state::before { content: ''; flex: none; inline-size: .6rem; block-size: .6rem; border-radius: 50%; background: var(--state, var(--tg-blue)); }
+
+/* Four live stages: equal columns, two by two on a phone. */
+.library .op-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.library .op-stages li { display: grid; min-inline-size: 0; }
+.library .op-stages button { position: relative; overflow: hidden; isolation: isolate; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; column-gap: .65rem; min-block-size: 4.25rem; padding: .65rem .8rem; border: 1px solid transparent; border-radius: 1.15rem; background: var(--op-tonal); color: var(--color-text-primary); text-align: start; cursor: pointer; }
+.library .op-stages button:hover { background: color-mix(in srgb, var(--color-text-primary) 8%, var(--op-tonal)); }
+.library .op-stages li:is([data-state="busy"], [data-state="ready"], [data-state="error"], [data-state="waiting"]) button { border-color: var(--state); }
+.library .op-stages strong { font: 700 .98rem/1.3 var(--font-ui, system-ui, sans-serif); }
+.library .op-stages small { grid-column: 2; color: var(--color-text-muted); font-size: .8125rem; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.library .op-dot { grid-row: span 2; position: relative; display: grid; place-items: center; inline-size: 1.75rem; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--state); color: var(--state); font: 700 .95rem/1 system-ui, sans-serif; }
+.library .op-stages li[data-state="idle"] .op-dot { border-style: dashed; }
+.library .op-stages li[data-state="busy"] .op-dot { border-color: color-mix(in srgb, var(--state) 28%, transparent); border-block-start-color: var(--state); border-inline-end-color: var(--state); }
+.library .op-stages li[data-state="done"] .op-dot { background: var(--state); }
+.library .op-stages li[data-state="done"] .op-dot::after { content: ''; inline-size: .35rem; block-size: .7rem; border: solid var(--color-surface); border-width: 0 2px 2px 0; translate: 0 -.08rem; rotate: 45deg; }
+.library .op-stages li[data-state="waiting"] .op-dot::after { content: ''; inline-size: .55rem; block-size: .65rem; border-inline: 2px solid currentColor; }
+.library .op-stages li[data-state="error"] .op-dot::after { content: '!'; }
+.library .op-stages li[data-state="ready"] .op-dot::after { content: ''; inline-size: .65rem; aspect-ratio: 1; border-radius: 50%; background: currentColor; }
+
+/* Route: origin, destination and backup as three cards of one height. */
+.library .op .library-review-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: stretch; gap: .75rem; }
+.library .op .library-review-grid:has(> #enrich-backup:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.library .op .library-review-block { align-content: start; gap: .65rem; padding: 1rem 1.1rem; border: 1px solid var(--op-line); border-radius: 1.25rem; background: var(--color-surface-container); }
+.library .op .library-review-grid > .library-review-block { position: relative; overflow: hidden; }
+.library .op .library-review-grid > .library-review-block::before { content: ''; position: absolute; inset: 0 0 auto; block-size: 4px; background: var(--state, var(--op-line)); }
+.library .op .library-review-block h4 { font: 700 .8125rem/1.4 var(--font-ui, system-ui, sans-serif); letter-spacing: .11em; text-transform: uppercase; color: var(--color-text-muted); }
+.library .op .library-review-grid .library-review-list { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.library .op .library-review-grid .library-review-list > li::marker { content: ''; }
+.library .op .library-review-grid .library-review-list > li { padding: .3rem .8rem; border-radius: .6rem; background: var(--op-tonal); font-weight: 700; font-size: 1rem; }
+.library .op .library-read-progress { gap: .4rem; padding: 0; border: 0; background: none; }
+.library .op .library-read-progress p, .library .op .library-review-status { color: var(--color-text-muted); font-size: .9375rem; line-height: 1.5; }
+.library .op .library-review-block button:not(.op-filters button) { justify-self: start; }
+
+/* Linear progress: a rounded track in Telegram blue, sweeping while the total is unknown. */
+.library :is(.library-read-progress, .op, .library-progress) progress { appearance: none; inline-size: 100%; block-size: .5rem; border: 0; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--tg-blue) 26%, transparent); color: var(--tg-blue); }
+.library :is(.library-read-progress, .op, .library-progress) progress::-webkit-progress-bar { background: transparent; }
+.library :is(.library-read-progress, .op, .library-progress) progress::-webkit-progress-value { border-radius: 999px; background: linear-gradient(90deg, var(--tg-blue), #7fd3fb); }
+.library :is(.library-read-progress, .op, .library-progress) progress::-moz-progress-bar { border-radius: 999px; background: var(--tg-blue); }
+.library :is(.library-read-progress, .op, .library-progress) progress:indeterminate { background: linear-gradient(90deg, transparent, #7fd3fb, var(--tg-blue), transparent) no-repeat 0 0 / 45% 100%, color-mix(in srgb, var(--tg-blue) 26%, transparent); }
+.library :is(.library-read-progress, .op, .library-progress) progress:indeterminate::-moz-progress-bar { background: transparent; }
+.library progress[hidden] { display: none; }
+
+/* Copy figures: large numbers in tiles that always fill their rows. */
+.library .op-figures { display: flex; flex-wrap: wrap; gap: .5rem; }
+.library .op-figures > ul { display: contents; }
+.library .op-figures li { flex: 1 1 8.5rem; display: grid; justify-items: center; align-content: center; gap: .15rem; min-block-size: 6rem; padding: .75rem .6rem; border: 0; border-radius: 1.15rem; background: var(--op-tonal); text-align: center; }
+.library .op-figures b { font: 700 clamp(1.75rem, 6vw, 2.35rem)/1 var(--font-heading, Georgia, serif); color: var(--color-text-heading); font-variant-numeric: lining-nums tabular-nums; }
+.library .op-figures span { color: var(--color-text-muted); font-size: .8125rem; line-height: 1.35; text-wrap: balance; }
+
+/* Items to check: grouped, counted, and each publication number opens in Telegram. */
+.library .op .library-rebuild-order { margin: 0; border: 1px solid var(--op-line); border-radius: 1.15rem; background: var(--color-surface-container); }
+.library .op .library-rebuild-order > summary { gap: .6rem; color: var(--color-text-heading); list-style: none; }
+.library .op .library-rebuild-order > summary::-webkit-details-marker { display: none; }
+.library .op .library-rebuild-order > summary::after { content: ''; margin-inline-start: auto; inline-size: .55rem; block-size: .55rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
+.library .op .library-rebuild-order[open] > summary::after { rotate: 225deg; }
+.library .op .library-rebuild-order[open] { padding-block-end: .9rem; }
+.library .op #enrich-plan-notes section { display: grid; gap: .5rem; padding-block: .75rem .25rem; border-block-start: 1px solid var(--op-line); }
+.library .op #enrich-plan-notes h5 { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.library .op #enrich-plan-notes h5::after { content: attr(data-count) / ''; flex: none; min-inline-size: 1.75rem; padding: .05rem .45rem; border-radius: 999px; background: var(--op-tonal); text-align: center; font-size: .8125rem; }
+.library .op #enrich-plan-notes ul { display: grid; gap: .35rem; margin: 0; padding: 0 0 0 1.35rem; max-block-size: 18rem; overflow: auto; }
+.library .op #enrich-plan-notes li { padding: .55rem .7rem; border-radius: .75rem; background: var(--color-surface); font-size: .9375rem; line-height: 2; }
+.library .op .op-post { display: inline-block; padding: 0 .5rem; border-radius: .5rem; background: var(--op-tonal); color: var(--color-text-heading); font-variant-numeric: tabular-nums; line-height: 1.75; text-decoration: none; }
+.library .op .op-post:is(:hover, :focus-visible) { background: var(--tg-blue-deep); color: #fff; }
+
+/* Works: filter chips, search and one tonal card for each work. */
+.library .op-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block: .35rem .6rem; }
+.library .op-filters { display: flex; flex-wrap: wrap; gap: .35rem; }
+.library .op-filters button { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: .45rem; min-block-size: 2.75rem; padding: .35rem .85rem; border: 1px solid var(--color-outline); border-radius: .65rem; background: transparent; color: var(--color-text-primary); cursor: pointer; }
+.library .op-filters button[aria-pressed="true"] { border-color: transparent; background: var(--telegram-fill, var(--color-accent)); color: var(--telegram-on-fill, var(--color-on-accent)); font-weight: 700; }
+.library .op-toolbar input { flex: 1 1 12rem; min-inline-size: 0; min-block-size: 2.75rem; padding-inline: 1rem; border-radius: 999px; }
+.library .op #enrich-rebuild-work-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; max-block-size: 34rem; overflow: auto; }
+.library .op #enrich-rebuild-work-list > li { padding: .8rem .9rem; border: 0; border-inline-start: 4px solid var(--op-wait); border-radius: .9rem; background: var(--color-surface); font-size: .9375rem; }
+.library .op #enrich-rebuild-work-list > li[data-ficha="ok"] { border-inline-start-color: var(--op-done); }
+.library .op #enrich-rebuild-work-list > li[data-ficha="pending"] { border-inline-start-color: var(--tg-blue); }
+
+/* Writing: the decision area. The authorization lights up only when it can be used. */
+.library .op .op-write { border-color: var(--color-outline); background: var(--op-tonal); }
+.library .op .op-write .library-write-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .6rem; padding: .4rem 0 0; border: 0; }
+.library .op .op-write .library-write-actions .editorial-action { min-block-size: 3.25rem; border-radius: 999px; justify-self: stretch; text-align: center; font-size: 1rem; }
+.library .op .library-note { border: 0; border-radius: .9rem; background: var(--color-surface); }
+.library .op .library-wait-box { margin: 0; border-color: var(--op-wait); border-radius: 1rem; }
+
+/* Letter cards: an avatar like a Telegram chat, lifting under the pointer. */
+.library .library-letter-plans { gap: .65rem; }
+.library .library-letter-plans li { position: relative; grid-template-columns: auto minmax(0, 1fr); align-content: start; column-gap: .85rem; padding: 1rem; border: 1px solid transparent; border-radius: 1.25rem; background: var(--color-surface-container); }
+.library .library-letter-plans li::before { content: attr(data-letter) / ''; grid-row: span 4; display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 50%; background: linear-gradient(180deg, var(--tg-blue), var(--tg-blue-deep)); color: #fff; font: 700 1.35rem/1 var(--font-ui, system-ui, sans-serif); }
+.library .library-letter-plans li > * { grid-column: 2; min-inline-size: 0; }
+.library .library-letter-plans li > button { grid-column: 1 / -1; justify-self: stretch; margin-block-start: .65rem; border-radius: 999px; }
+.library .library-letter-plans li:is(:hover, :focus-within) { border-color: var(--tg-blue); background: var(--op-tonal); }
+.library .library-letter-plans li:has([aria-current="true"]) { border-color: var(--color-accent); }
+
+.library .editorial-action, .library .op-stages button { position: relative; overflow: hidden; }
+.library .op-ripple { position: absolute; inline-size: 1rem; aspect-ratio: 1; margin: -.5rem; border-radius: 50%; background: currentColor; opacity: 0; pointer-events: none; }
+
+@media (max-width: 52rem) {
+  .library .op .library-review-grid:has(> #enrich-backup:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 42rem) {
+  .library .op-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .library .op { border-radius: 1.35rem; }
+  .library .op-figures li { flex-basis: 7.5rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .library .op-stages button, .library .library-letter-plans li, .library .op-filters button, .library .op .library-review-block { transition: background-color 200ms var(--op-ease), border-color 200ms var(--op-ease), translate 200ms var(--op-ease), box-shadow 200ms var(--op-ease); }
+  .library .library-letter-plans li:hover, .library .op-stages button:hover { translate: 0 -2px; }
+  .library .op-stages button:active { translate: 0; }
+  .library .op-stages li[data-state="busy"] .op-dot { animation: op-spin 900ms linear infinite; }
+  .library .op-stages li[data-state="ready"] .op-dot, .library .op[data-state="busy"] .op-state::before, .library .op[data-state="ready"] .op-state::before { animation: op-pulse 1.8s var(--op-ease) infinite; }
+  .library .op-stages li[data-state="waiting"] .op-dot { animation: op-breathe 2.4s ease-in-out infinite; }
+  .library .op-stages li[data-state="done"] .op-dot { animation: op-pop 420ms var(--op-ease) both; }
+  .library .op[data-state="busy"] .op-mark svg { animation: op-flight 2.2s ease-in-out infinite; }
+  .library .op .library-review-grid > .library-review-block[data-state="busy"]::before { background: linear-gradient(90deg, transparent, #b8e7fd, transparent) no-repeat 0 0 / 45% 100%, var(--tg-blue); animation: op-sweep 1.6s linear infinite; }
+  .library :is(.library-read-progress, .op, .library-progress) progress:indeterminate { animation: op-sweep 1.5s var(--op-ease) infinite; }
+  .library .op-figures li { animation: op-rise 450ms var(--op-ease) both; }
+  .library .op-figures li:nth-child(2) { animation-delay: 60ms; }
+  .library .op-figures ul + ul li:nth-child(1) { animation-delay: 120ms; }
+  .library .op-figures ul + ul li:nth-child(2) { animation-delay: 180ms; }
+  .library .op-figures ul + ul li:nth-child(3) { animation-delay: 240ms; }
+  .library .library-letter-plans li, .library .op #enrich-plan-notes li, .library .op .library-review-grid .library-review-list > li { animation: op-rise 350ms var(--op-ease) both; }
+  .library .op[data-state="ready"] #enrich-write-authorize:not(:disabled) { animation: op-call 2s var(--op-ease) infinite; }
+  .library .op-ripple { animation: op-ripple 600ms var(--op-ease); }
+  .library .library-activity:is([data-phase="running"], [data-phase="verifying"]) .library-activity-targets li::before { content: ''; position: absolute; inset: auto auto .4rem 0; block-size: .22rem; inline-size: calc(var(--done) * 1%); border-radius: 999px; background: linear-gradient(90deg, transparent, #fff, transparent) no-repeat 0 0 / 35% 100%; z-index: 1; animation: op-sweep 1.8s linear infinite; }
+  .library .library-activity:is([data-phase="running"], [data-phase="verifying"]) .library-activity-status::before { animation: op-pulse 1.8s var(--op-ease) infinite; }
+}
+@keyframes op-spin { to { rotate: 360deg; } }
+@keyframes op-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--state, var(--tg-blue)) 70%, transparent); } 80%, 100% { box-shadow: 0 0 0 .55rem transparent; } }
+@keyframes op-breathe { 50% { opacity: .45; } }
+@keyframes op-pop { 0% { scale: .6; } 60% { scale: 1.12; } }
+@keyframes op-flight { 50% { transform: translate(.12rem, -.16rem) rotate(-6deg); } }
+@keyframes op-sweep { from { background-position: -80% 0, 0 0; } to { background-position: 180% 0, 0 0; } }
+@keyframes op-rise { from { opacity: 0; transform: translateY(.45rem); } }
+@keyframes op-call { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 65%, transparent); } 75%, 100% { box-shadow: 0 0 0 .65rem transparent; } }
+@keyframes op-ripple { from { opacity: .3; scale: 0; } to { opacity: 0; scale: 22; } }
+@media (forced-colors: active) {
+  .library .op-dot, .library .op-state::before, .library .op .library-review-grid > .library-review-block::before { forced-color-adjust: none; border-color: Highlight; }
+  .library .op-filters button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+
+/* The same voice for every card of the flow: tonal surfaces and Telegram blue instead of side bars. */
+.library .library-card { border-color: var(--op-line); border-radius: 1.5rem; }
+.library .library-card-main { box-shadow: 0 1rem 2.5rem -1.5rem #02131f99; }
+.library .library-note, .library .library-card > .library-read-progress { border: 0; border-radius: .9rem; background: var(--op-tonal); }
+.library .library-card > .library-read-progress { padding: .8rem 1rem; }
+.library #enrich-rebuild-work-list > li::marker { content: ''; }
+:root[data-theme='light'] .library { --op-tonal: #d5eefc; }
+:root[data-theme='light'] .library .op .library-review-block, :root[data-theme='light'] .library .op .library-rebuild-order { background: #fff; }
+:root[data-theme='light'] .library .op .op-write { background: var(--op-tonal); }
+.library .library-card > .library-note { max-inline-size: none; }
+.library .library-activity[data-dashboard] { border-radius: 1.75rem; }
+.library .library-activity[data-dashboard] .library-activity-actions .editorial-action { border-radius: 999px; }

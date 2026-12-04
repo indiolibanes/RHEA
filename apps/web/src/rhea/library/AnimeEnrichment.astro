@@ -145,10 +145,22 @@
       </div>
     </header>
     <div class="library-step-body">
-      <section id="enrich-rebuild" class="library-card library-card-main" hidden>
-        <h3 id="enrich-rebuild-title" class="library-card-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
+      <section id="enrich-rebuild" class="library-card library-card-main op" data-state="busy" hidden>
+        <header class="op-head">
+          <span class="op-mark" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20.7 4.1 2.9 11c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.1.9.8.9.5 0 .8-.2 1.1-.5l2.2-2.2 4.6 3.4c.8.5 1.5.2 1.7-.8l3-14.3c.3-1.2-.5-1.8-1.8-1.7ZM8.4 13.6l9.7-6.1c.5-.3.9-.1.5.2l-8.3 7.5-.3 3.4Z" /></svg></span>
+          <div>
+            <h3 id="enrich-rebuild-title" class="library-card-title" tabindex="-1">Reconstruir a letra em outro tópico</h3>
+            <p id="enrich-op-state" class="op-state">Preparando a operação</p>
+          </div>
+        </header>
+        <ol class="op-stages" id="enrich-op-stages" aria-label="Andamento da operação">
+          <li id="enrich-stage-read" data-state="busy"><button type="button" data-op-go="origins"><span class="op-dot" aria-hidden="true"></span><strong>Leitura</strong><small></small></button></li>
+          <li id="enrich-stage-destinations" data-state="busy"><button type="button" data-op-go="route-target"><span class="op-dot" aria-hidden="true"></span><strong>Destinos</strong><small></small></button></li>
+          <li id="enrich-stage-sheets" data-state="idle"><button type="button" data-op-go="metadata-panel" data-op-else="origins"><span class="op-dot" aria-hidden="true"></span><strong>Fichas</strong><small></small></button></li>
+          <li id="enrich-stage-write" data-state="idle"><button type="button" data-op-go="writing"><span class="op-dot" aria-hidden="true"></span><strong>Escrita</strong><small></small></button></li>
+        </ol>
         <div class="library-review-grid" id="enrich-rebuild-targets">
-          <section class="library-review-block" aria-labelledby="enrich-origins-title">
+          <section class="library-review-block" id="enrich-origins" aria-labelledby="enrich-origins-title">
             <h4 id="enrich-origins-title">Origem</h4>
             <ul id="enrich-review-origins" class="library-review-list" role="list"></ul>
             <div class="library-read-progress" id="enrich-review-intake-progress" hidden>
@@ -167,7 +179,7 @@
             </div>
             <button id="enrich-rebuild-review" class="editorial-action" type="button" hidden>Tentar leitura novamente</button>
           </section>
-          <section class="library-review-block" aria-labelledby="enrich-target-title">
+          <section class="library-review-block" id="enrich-route-target" aria-labelledby="enrich-target-title">
             <h4 id="enrich-target-title">Destino no grupo principal</h4>
             <ul id="enrich-review-target" class="library-review-list" role="list"></ul>
             <p id="enrich-review-target-status" class="library-review-status" role="status"></p>
@@ -185,8 +197,10 @@
         </div>
         <section class="library-review-block" id="enrich-rebuild-summary" aria-labelledby="enrich-plan-title" hidden>
           <h4 id="enrich-plan-title">Resumo da cópia</h4>
-          <ul id="enrich-plan-counts" class="library-plan-counts" role="list"></ul>
-          <ul id="enrich-plan-enrichment" class="library-plan-counts" role="list"></ul>
+          <div class="op-figures">
+            <ul id="enrich-plan-counts" class="library-plan-counts" role="list"></ul>
+            <ul id="enrich-plan-enrichment" class="library-plan-counts" role="list"></ul>
+          </div>
           <p id="enrich-plan-sources" class="library-review-status"></p>
           <details id="enrich-plan-review" class="library-rebuild-order" hidden>
             <summary>Itens para conferir</summary>
@@ -195,14 +209,24 @@
         </section>
         <section class="library-review-block" id="enrich-metadata-panel" aria-labelledby="enrich-metadata-title" hidden>
           <h4 id="enrich-metadata-title">Fichas das obras</h4>
+          <progress id="enrich-metadata-meter" class="op-meter" aria-label="Andamento das fichas" max="1" value="0" hidden></progress>
           <p id="enrich-rebuild-metadata" class="library-review-status" role="status"></p>
           <p id="enrich-metadata-progress" role="status"></p>
         </section>
         <details id="enrich-rebuild-works" class="library-rebuild-order" hidden>
           <summary>Obras, nomes e fichas</summary>
+          <div class="op-toolbar">
+            <div class="op-filters" id="enrich-work-filters" role="group" aria-label="Filtrar obras">
+              <button type="button" data-filter="all" aria-pressed="true">Todas <b></b></button>
+              <button type="button" data-filter="ok" aria-pressed="false">Com ficha <b></b></button>
+              <button type="button" data-filter="open" aria-pressed="false">A conferir <b></b></button>
+            </div>
+            <input id="enrich-work-query" type="search" maxlength="120" placeholder="Buscar obra" aria-label="Buscar obra na lista">
+          </div>
+          <p id="enrich-work-empty" class="library-review-status" hidden>Nenhuma obra neste filtro.</p>
           <ul class="library-review-list" id="enrich-rebuild-work-list" role="list"></ul>
         </details>
-        <div class="library-review-block">
+        <div class="library-review-block op-write" id="enrich-writing">
           <h4>Escrita</h4>
           <p id="enrich-rebuild-status" class="library-review-status" role="status"></p>
           <p id="enrich-write-hint" class="library-note" hidden></p>
