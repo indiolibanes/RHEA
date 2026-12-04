@@ -89,7 +89,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
   <nav class="library-flow" id="library-flow" aria-label="Etapas da reconstrução" hidden>
     <ol>
       <li><button type="button" data-flow-go="1"><span class="library-flow-num" aria-hidden="true">1</span><span class="library-flow-label"><strong>Histórico</strong><small>Conectar e ler</small></span></button></li>
-      <li><button type="button" data-flow-go="2"><span class="library-flow-num" aria-hidden="true">2</span><span class="library-flow-label"><strong>Tópicos</strong><small>Requests e Markdown</small></span></button></li>
+      <li><button type="button" data-flow-go="2"><span class="library-flow-num" aria-hidden="true">2</span><span class="library-flow-label"><strong>Tópicos</strong><small>Inventário e Markdown</small></span></button></li>
       <li><button type="button" data-flow-go="3"><span class="library-flow-num" aria-hidden="true">3</span><span class="library-flow-label"><strong>Letra</strong><small>Letras e obras</small></span></button></li>
       <li><button type="button" data-flow-go="4"><span class="library-flow-num" aria-hidden="true">4</span><span class="library-flow-label"><strong>Escrita</strong><small>Revisar e autorizar</small></span></button></li>
     </ol>
@@ -163,23 +163,19 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <span class="library-step-num" aria-hidden="true">2</span>
       <div>
         <p class="library-step-kicker">Etapa 2 de 4</p>
-        <h2 class="library-step-title" id="flow-title-2" tabindex="-1">Escolher o tópico de origem</h2>
-        <p class="library-step-lead">Leia os tópicos do grupo, escolha Requests e confira se o Markdown com os nomes corretos está carregado.</p>
+        <h2 class="library-step-title" id="flow-title-2" tabindex="-1">Preparar o inventário</h2>
+        <p class="library-step-lead">A RHEA localiza a fila de entrada. Na próxima etapa, escolha a letra para combinar as duas origens.</p>
       </div>
     </header>
     <div class="library-step-body">
       <section class="library-card library-card-main" aria-labelledby="forum-card-title">
-        <h3 id="forum-card-title" class="library-card-title">Tópico de origem</h3>
+        <h3 id="forum-card-title" class="library-card-title">Inventário do Telegram</h3>
         <div class="library-actions">
           <button class="editorial-action rhea-primary" id="forum-load" type="button">Ler tópicos</button>
-          <button class="editorial-action" id="forum-more-topics" type="button" hidden>Carregar mais tópicos</button>
         </div>
-        <p id="forum-status" role="status">Escolha o tópico para ler os metadados.</p>
-        <div class="library-form">
-          <label><span id="forum-topic-label">Tópico</span><select id="forum-topic" aria-labelledby="forum-topic-label" disabled><option value="">Escolha um tópico</option></select></label>
-        </div>
+        <p id="forum-status" role="status">Aguardando a leitura do inventário.</p>
         <div class="library-actions forum-next-actions">
-          <button class="editorial-action rhea-primary" id="forum-organize" type="button" hidden>Organizar arquivos deste tópico <span aria-hidden="true">→</span></button>
+          <button class="editorial-action rhea-primary" id="forum-organize" type="button" hidden>Escolher letra <span aria-hidden="true">→</span></button>
           <button class="editorial-action" id="forum-more-posts" type="button" hidden>Ler página anterior do tópico</button>
         </div>
       </section>

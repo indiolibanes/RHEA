@@ -381,8 +381,6 @@ def open_requests(page):
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
-    page.locator('#forum-load').click()
-    page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-organize')).to_be_visible()
     page.locator('#forum-organize').click()
     expect(page.locator('#enrich-letter-options')).to_contain_text('Letra K')
@@ -867,29 +865,36 @@ def scenario_create_only(playwright):
     for blocked in (False, True):
         fresh_state(local_blocked=blocked, local_topics=[{'id': 14, 'title': 'Letter C'}, {'id': 15, 'title': 'Letra C'}],
                     backup_topics=[{'id': 82, 'title': 'Letter C', 'hasPublications': True}])
+        TOPICS.update({14: [], 15: []})
         browser, page, errors = launch(playwright)
-        open_requests(page)
-        page.get_by_role('button', name='Organizar letra C').click()
-        expect(page.locator('#enrich-backup-status')).to_contain_text('Letter C · contém publicações')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum arquivo desta letra')
-        expect(page.locator('#enrich-rebuild-status')).to_contain_text(
-            'precisa ter permissão' if blocked else 'Letter C [NEW]')
-        assert len(telegram(operation='rebuilddestinations')) == 1, calls
-        assert not telegram(operation='rebuildpreview') and not copies(), calls
-        assert not errors, errors
-        browser.close()
+        try:
+            open_requests(page)
+            page.get_by_role('button', name='Organizar letra C').click()
+            expect(page.locator('#enrich-backup-status')).to_contain_text('Letter C · contém publicações')
+            expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum arquivo desta letra')
+            expect(page.locator('#enrich-rebuild-status')).to_contain_text(
+                'precisa ter permissão' if blocked else 'Letter C [NEW]')
+            assert len(telegram(operation='rebuilddestinations')) == 1, calls
+            assert not telegram(operation='rebuildpreview') and not copies(), calls
+            assert not errors, errors
+        finally:
+            browser.close()
+            del TOPICS[14]
+            del TOPICS[15]
 
 
 def scenario_empty_current(playwright):
     fresh_state(empty_current=True, local_topics=[{'id': 32, 'title': 'Letra K'}])
     old = TOPICS[30]
     TOPICS[30] = []
+    TOPICS[32] = []
     try:
         browser, page, errors = launch(playwright)
         open_requests(page)
         page.get_by_role('button', name='Organizar letra K').click()
-        expect(page.locator('#enrich-choose-current-topic')).to_be_visible()
-        page.locator('#enrich-choose-current-topic').select_option('30')
+        expect(page.locator('#enrich-current-inventory')).to_have_text('Letter K · 0 publicações lidas.')
+        expect(page.locator('#enrich-choose-current-topic')).to_have_count(0)
+        assert telegram(32) == [('forumpage', 32, None)]
         expect(page.locator('#enrich-rebuild-targets')).to_have_text('Requests → Letter K')
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text(
             'O tópico atual está vazio. Serão copiadas somente as publicações de Requests.')
@@ -900,6 +905,33 @@ def scenario_empty_current(playwright):
         browser.close()
     finally:
         TOPICS[30] = old
+        del TOPICS[32]
+
+
+def scenario_automatic_current_topic(playwright):
+    for conflict in (False, True):
+        fresh_state(local_topics=[{'id': 32, 'title': 'Letter K'}])
+        TOPICS[32] = [doc(4999, 'Kestrel Second Origin - 01.mkv')] if conflict else []
+        browser, page, errors = launch(playwright)
+        try:
+            open_requests(page)
+            expect(page.locator('#forum-topic')).to_have_count(0)
+            assert telegram(1)[0] == ('forumpage', 1, None)
+            page.get_by_role('button', name='Organizar letra K').click()
+            if conflict:
+                expect(page.locator('#enrich-current-inventory')).to_contain_text('Há publicações em mais de um tópico')
+                expect(page.locator('#enrich-rebuild-status')).to_contain_text('aguarda a resolução dos tópicos')
+                assert not telegram(operation='rebuildpreview'), calls
+            else:
+                expect(page.locator('#enrich-rebuild-targets')).to_have_text('Letter K + Requests → Letter K [NEW]')
+                import_done(page)
+                assert all(post['id'] in state['verified_order'] for post in TOPICS[30])
+            expect(page.locator('#enrich-choose-current-topic')).to_have_count(0)
+            assert telegram(32) == [('forumpage', 32, None)]
+            assert not copies() and not errors, (calls, errors)
+        finally:
+            browser.close()
+            del TOPICS[32]
 
 
 def scenario_backup_closed(playwright):
@@ -940,8 +972,6 @@ def scenario_markdown_and_metadata(playwright):
         # Opening the tab loads the Markdown from Drive and the topic list on its own.
         page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
         expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso: 37 nomes')
-        expect(page.locator('#forum-topic')).to_be_enabled()
-        page.locator('#forum-topic').select_option('1')
         expect(page.locator('#forum-organize')).to_be_visible()
         page.locator('#forum-organize').click()
         expect(page.locator('#enrich-letter-options')).to_contain_text('Letra K')
@@ -1038,7 +1068,6 @@ def scenario_reference_missing(playwright):
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Nenhum Markdown de referência')
     page.locator('#forum-load').click()
-    page.locator('#forum-topic').select_option('1')
     page.locator('#forum-organize').click()
     page.get_by_role('button', name='Organizar letra K').click()
     expect(page.locator('#enrich-rebuild-status')).to_contain_text('só é copiada com os nomes do Markdown')
@@ -1146,7 +1175,7 @@ def scenario_unordered(playwright):
     browser, page, errors = launch(playwright)
     try:
         open_requests(page)
-        page.get_by_role('checkbox', name='Origem com publicações misturadas').check()
+        expect(page.get_by_role('checkbox', name='Origem com publicações misturadas')).to_have_count(0)
         expect(page.locator('#enrich-source')).to_contain_text('#1104')
         page.get_by_role('button', name='Organizar letra K').click()
         import_done(page)
@@ -1201,6 +1230,7 @@ if __name__ == '__main__':
             scenario_numeric_topics_before_requests_complete(playwright)
             scenario_create_only(playwright)
             scenario_empty_current(playwright)
+            scenario_automatic_current_topic(playwright)
             scenario_backup_closed(playwright)
             scenario_markdown_and_metadata(playwright)
             scenario_reference_missing(playwright)

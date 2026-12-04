@@ -61,8 +61,6 @@ def scenario(playwright, viewport, mobile, label):
     # Step 2: Markdown, topics, Requests.
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
-    page.locator('#forum-load').click()
-    page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-organize')).to_be_visible()
     smoke.snap(page, label + '-flow-2-topics')
     page.locator('#forum-organize').click()

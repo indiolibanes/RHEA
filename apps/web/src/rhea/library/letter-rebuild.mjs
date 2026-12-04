@@ -19,11 +19,10 @@ function sameWork(group, title) {
 const startId = group => group.header?.id ?? Math.min(...group.posts.map(post => post.id));
 
 export function letterRebuildTopics(letter, topics, intakeTopicId) {
-  const current = alphabeticDestination(letter, topics, intakeTopicId);
-  if (current.state === 'ambiguous' || (current.state === 'closed' && !current.topic)) {
-    current.candidates = topics.filter(topic =>
-      ['found', 'closed'].includes(alphabeticDestination(letter, [topic], intakeTopicId).state) && topic.id !== intakeTopicId);
-  }
+  const candidates = topics.filter(topic => topic.id !== intakeTopicId &&
+    ['found', 'closed'].includes(alphabeticDestination(letter, [topic]).state));
+  const current = candidates.length > 1 ? { state: 'ambiguous', candidates } :
+    alphabeticDestination(letter, topics, intakeTopicId);
   return { current, replacement: alphabeticDestination(letter, topics, intakeTopicId, 'replacement') };
 }
 
