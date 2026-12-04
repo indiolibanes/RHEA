@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
+import { letterTopicTitle } from '../src/rhea/library/forum-contract.mjs';
 import { Api, TelegramClient } from 'teleproto';
 import { Logger, LogLevel } from 'teleproto/extensions/Logger';
 import { computeCheck } from 'teleproto/Password';
@@ -224,7 +225,7 @@ export function telegramClient(config, makeClient = (session, options) =>
               return verifyOpen(id, title);
             }
             if (existing.state !== 'missing') return blocked('ambiguous');
-            const title = 'Letter ' + letter + (backup ? '' : ' [NEW]');
+            const title = letterTopicTitle(letter, !backup);
             const randomId = randomBytes(8).readBigInt64LE();
             const result = await invoke(new Api.messages.CreateForumTopic({ peer, title, randomId }), { maxRetryCount: 0 });
             const id = result?.updates?.find(update => update.className === 'UpdateMessageID' &&

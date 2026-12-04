@@ -435,6 +435,9 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 #enrich-rebuild-work-list > li { padding-block: .65rem; overflow-wrap: anywhere; }
 #enrich-rebuild-work-list > li + li { border-block-start: 1px solid var(--color-outline-variant); }
 #enrich-rebuild-work-list > li > strong { display: block; color: var(--color-text-heading); }
+#enrich-rebuild-work-list > li > p { margin: .35rem 0; }
+#enrich-rebuild-work-list > li > details { margin-block: .5rem; }
+#enrich-rebuild-work-list > li > details li + li { margin-block-start: .35rem; }
 #enrich-rebuild-work-list small { display: block; color: var(--color-text-muted); font-size: .875rem; }
 #enrich-write-hint[data-tone='blocked'] { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }
 .library-write-alert { padding: .75rem 1rem; border: 1px solid #c2410c; border-radius: .6rem; color: var(--color-text-heading); background: color-mix(in srgb, #f97316 12%, transparent); }

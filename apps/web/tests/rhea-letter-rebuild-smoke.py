@@ -227,7 +227,7 @@ def respond(route):
             target = data['target']
             assert target in ('replacement', 'backup') and target not in state['numeric_destinations']
             state['numeric_destinations'].append(target)
-            channel, topic_id, title = ('22222', 45, 'Letter # [NEW]') if target == 'replacement' else ('11111', 85, 'Letter #')
+            channel, topic_id, title = ('22222', 45, 'Numbers 0-9 [NEW]') if target == 'replacement' else ('11111', 85, 'Numbers 0-9')
             route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': channel, 'topic': {'id': topic_id, 'title': title}})
             return
         if data['target'] == 'replacement':
@@ -539,10 +539,19 @@ def scenario_visible_queue(playwright):
     page.clock.run_for(4200)
     expect(panel.get_by_role('status')).to_contain_text('O leitor guarda o progresso')
     expect(panel.get_by_role('timer')).to_contain_text('Retomada em')
-    state['live_activity'] = {'phase': 'legacy'}
+    link = panel.get_by_role('link', name='Conferir no Telegram')
+    expect(link).to_be_hidden()
+    state['live_activity'].update(phase='done', local=243, backup=243,
+                                  destination={'channelId': '22222', 'topicId': 31})
     page.clock.run_for(8200)
+    expect(link).to_have_attribute('href', 'https://t.me/c/22222/31')
+    expect(link).to_be_visible()
+    expect(page.locator('#enrich-write-telegram')).to_be_hidden()
+    state['live_activity'] = {'phase': 'legacy'}
+    page.clock.run_for(4200)
     expect(panel.get_by_role('status')).to_contain_text('registro antigo sem identificação')
     expect(panel.locator('#enrich-activity-counts')).to_be_hidden()
+    expect(link).to_be_hidden()
     assert not errors, errors
     browser.close()
 
@@ -844,22 +853,22 @@ def scenario_numeric_topics_before_requests_complete(playwright):
             fresh_state(requests_history_unavailable=True, numeric_destinations=[])
             browser, page, errors = launch(playwright)
             open_requests(page)
-            page.get_by_role('button', name='Organizar letra #', exact=True).click()
-            expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter # [NEW]')
+            page.get_by_role('button', name='Organizar Numbers 0-9', exact=True).click()
+            expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Numbers 0-9 [NEW]')
             advance_until(page, lambda: page.locator('#enrich-inventory-alert').is_visible())
             expect(page.locator('#enrich-rebuild-requests')).to_contain_text('Não foi possível preparar a prévia')
             backup = page.locator('#enrich-backup-status')
             if numeric_id == 9999:
-                expect(page.locator('#enrich-review-backup-topic li')).to_have_text('Letter #')
+                expect(page.locator('#enrich-review-backup-topic li')).to_have_text('Numbers 0-9')
             else:
-                expect(backup).to_contain_text('Tópico Letter # ausente.')
+                expect(backup).to_contain_text('Tópico Numbers 0-9 ausente.')
             assert state['numeric_destinations'] == (['replacement', 'backup'] if numeric_id == 9999 else ['replacement'])
             assert not telegram(operation='rebuildpreview') and not copies(), calls
             if numeric_id != 9999:
                 state['requests_history_unavailable'] = False
                 page.locator('#enrich-retry-requests').click()
                 if numeric_id:
-                    expect(page.locator('#enrich-review-backup-topic li')).to_have_text('Letter #')
+                    expect(page.locator('#enrich-review-backup-topic li')).to_have_text('Numbers 0-9')
                     assert state['numeric_destinations'] == ['replacement', 'backup']
                 else:
                     expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum arquivo desta letra')

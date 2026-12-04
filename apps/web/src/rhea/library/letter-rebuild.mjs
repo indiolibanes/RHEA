@@ -1,4 +1,4 @@
-import { alphabeticDestination, forumTitleLetter, groupTopicDocuments, sortAnimeEpisodes } from './anime-enrichment.mjs';
+import { alphabeticDestination, forumFilmSeries, forumTitleLetter, groupTopicDocuments, sortAnimeEpisodes } from './anime-enrichment.mjs';
 import { compareTitleOrder, titleKey } from './catalog.mjs';
 
 const key = title => titleKey(title, { foldDiacritics: false });
@@ -9,6 +9,8 @@ const titles = group => [group.title, group.referenceTitle, ...(!group.edition ?
 const datedTitle = /\s*\(((?:19|20)\d{2})\)$/u;
 function sameWork(group, title) {
   const aliases = titles(group).filter(Boolean);
+  const filmSeries = forumFilmSeries(title);
+  if (filmSeries && aliases.some(name => forumFilmSeries(name) === filmSeries)) return true;
   const joined = joinedTitle(title);
   if (aliases.some(name => joinedTitle(name) === joined)) return true;
   const year = group.film && datedTitle.exec(title)?.[1];
@@ -33,7 +35,7 @@ export function intakeLetterBatches(groups) {
     if (!letter) continue;
     if (!letters.has(letter)) letters.set(letter, { letter, series: new Set(), files: 0 });
     const entry = letters.get(letter);
-    entry.series.add(key(group.referenceSeries ?? group.title));
+    entry.series.add(key(workTitle(group)));
     entry.files += group.posts.length;
   }
   return [...letters.values()].sort((a, b) => a.letter.localeCompare(b.letter))
@@ -42,8 +44,9 @@ export function intakeLetterBatches(groups) {
 
 const season = group => group.season ?? 1;
 // Alphabetical by title, then by season: a later season of a work already in the letter goes right after it.
-const workTitle = group => group.referenceSeries ?? group.title;
+const workTitle = group => forumFilmSeries(group.title) ?? group.referenceSeries ?? group.title;
 const compareWork = (a, b) => compareTitleOrder(workTitle(a), workTitle(b)) ||
+  Number(Boolean(forumFilmSeries(a.title))) - Number(Boolean(forumFilmSeries(b.title))) ||
   Number(Boolean(a.edition)) - Number(Boolean(b.edition)) || season(a) - season(b) || compareTitleOrder(a.title, b.title);
 const releaseHeading = /^(?:Fansub\s*:\s*)?(.{1,95}?)\s*\[\s*\d+(?:[.,]\d+)?\s*(?:[KMGT]i?B|bytes)\s*\]$/iu;
 const releaseLabelKey = value => compact(titleKey(value).replace(/fan[ ._-]*subs?/gu, ' ').replace(/\b(?:e|and)\b/gu, ' '));

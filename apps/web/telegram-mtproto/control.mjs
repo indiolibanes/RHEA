@@ -521,6 +521,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (archive) activity.phase = 'archived';
       if (job && !['done', 'idle'].includes(activity.phase)) activity.job = job;
       if (job && cancellation === job) activity.phase = 'cancelling';
+      if (activity.phase === 'done') {
+        activity.destination = { channelId: config.forum.channelId, topicId: log.selection.replacementTopicId };
+      }
       if (running && measurements) {
         activity.io = { read: measurements.read, write: measurements.write };
         const left = activity.total * (activity.backup === undefined ? 1 : 2) - activity.local - (activity.backup ?? 0);

@@ -6,6 +6,30 @@ import { forumCatalogSnapshot } from '../src/rhea/library/live-catalog.mjs';
 import { buildCatalog } from '../src/rhea/library/catalog.mjs';
 import { publicationPlan } from '../src/rhea/library/rebuild-publications.mjs';
 import { organizationInput } from '../src/rhea/library/organization-contract.mjs';
+import { groupTopicDocuments } from '../src/rhea/library/anime-enrichment.mjs';
+
+test('places 5-toubun no Hanayome Movie after the regular seasons in G', () => {
+  const document = (id, filename) => ({ id, kind: 'document', filename });
+  const currentPosts = [
+    document(12, '[Fixture] Go-toubun no Hanayome S01E01.mkv'),
+    document(13, '[Fixture] Go-toubun no Hanayome S02E01.mkv'),
+    document(14, '[Fixture] Grand Blue S01E01.mkv'),
+  ];
+  const intakePosts = [
+    document(60, '[Fixture] 5-toubun no Hanayome Movie [1080p].mkv'),
+    document(61, '[Fixture] 5 Centimeters per Second Movie [1080p].mkv'),
+  ];
+  const intakeWorks = groupTopicDocuments(intakePosts).groups;
+  assert.deepEqual(intakeLetterBatches(intakeWorks), [
+    { letter: '#', series: 1, files: 1 }, { letter: 'G', series: 1, files: 1 },
+  ]);
+  const g = planLetterRebuild({ letter: 'G', currentPosts, intakePosts, intakeWorks, complete: true });
+  assert.deepEqual(g.order, [12, 13, 60, 14]);
+  assert.equal(g.groups[2].title, '5-toubun no Hanayome Movie');
+  assert.equal(g.groups[2].film, true);
+  const numeric = planLetterRebuild({ letter: '#', currentPosts: [], intakePosts, intakeWorks, complete: true });
+  assert.deepEqual(numeric.order, [61]);
+});
 
 test('plans one Tsuki ga Kirei cover with the total from both fansubs and the exact Markdown archive caption', () => {
   const cover = 'https://cdn.myanimelist.net/images/anime/2/900.jpg';

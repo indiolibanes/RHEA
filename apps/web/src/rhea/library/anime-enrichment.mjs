@@ -230,7 +230,7 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
     if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, title, season: metadata.season, edition,
       referenceSeries: series, ...((michi || exact?.title) && { referenceTitle: michi ? michiRandom : exact.title }),
       ...(michi && { coverTitles: ['Michi Random', 'Kokoro Connect OVA', 'Kokoro Connect Especiais', 'Kokoro Connect Specials'] }),
-      ...(exact?.film && { film: true }), posts: [] });
+      ...((exact?.film || forumFilmSeries(title)) && { film: true }), posts: [] });
     const group = groups.get(groupKey);
     // Why a file has no Markdown name, so the plan can say it instead of leaving the file as Telegram shows it.
     const referenceReason = reference && !exact && match ? (match.truncated ? 'truncated' : match.reason) : undefined;
@@ -260,7 +260,16 @@ export function groupTopicDocuments(posts, reference, { unordered = false, linke
     (a.season ?? 1) - (b.season ?? 1)), sections, unassigned, unassignedPosts, ...(unordered && { conflicts }) };
 }
 
+// The 2022 film follows the regular Go-toubun no Hanayome series in the Telegram catalog.
+export function forumFilmSeries(title) {
+  const name = titleKey(title).replace(/[^\p{L}\p{N}]/gu, '');
+  if (/^(?:5toubunnohanayomemovie|gotoubunnohanayomemovie|thequintessentialquintupletsmovie)(?:2022)?$/.test(name)) {
+    return 'Go-toubun no Hanayome';
+  }
+}
+
 export function forumTitleLetter(title) {
+  if (forumFilmSeries(title)) return 'G';
   const [initial = ''] = titleSortKey(title);
   if (/^[a-z]$/.test(initial)) return initial.toUpperCase();
   if (/^\p{Nd}$/u.test(initial)) return '#';
@@ -275,7 +284,8 @@ export function alphabeticDestination(letter, topics, sourceTopicId, role = 'let
     if ((suffix ? 'replacement' : 'letter') !== role) return false;
     const name = (suffix ? label.slice(0, suffix.index) : label)
       .replace(/^(?:letter|letra)(?:\s*[-–—:]\s*| )/, '').replace(/^("|')(.*)\1$/, '$2');
-    return name.toUpperCase() === letter || (letter === '#' && /^(?:numbers?|numeros?|0\s*[-–—]\s*9)$/.test(name));
+    return name.toUpperCase() === letter ||
+      (letter === '#' && /^(?:numbers?|numeros?|(?:(?:numbers?|numeros?) )?0\s*[-–—]\s*9)$/.test(name));
   });
   // A closed topic is located but cannot receive files: it needs its own message, not "missing".
   const open = matches.filter(topic => !topic.closed);

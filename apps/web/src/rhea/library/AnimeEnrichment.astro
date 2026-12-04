@@ -157,7 +157,10 @@
               <p id="enrich-review-requests-timer" role="timer" hidden></p>
             </div>
             <p id="enrich-current-inventory" class="library-review-status" role="status"></p>
-            <p id="enrich-current-progress" class="library-review-status" role="status"></p>
+            <div id="enrich-current-reading" class="library-read-progress" hidden>
+              <progress aria-label="Leitura do tópico da letra"></progress>
+              <p id="enrich-current-progress" role="status"></p>
+            </div>
             <div id="enrich-inventory-alert" hidden>
               <p id="enrich-rebuild-requests" role="status"></p>
               <button class="editorial-action" id="enrich-retry-requests" type="button">Tentar novamente</button>
@@ -207,6 +210,7 @@
           <div class="library-actions library-write-actions" id="enrich-write-actions" hidden>
             <button class="editorial-action relay-primary" id="enrich-write-authorize" type="button" disabled>Autorizar escrita</button>
             <button class="editorial-action" id="enrich-write-redo" type="button" disabled>Refazer escrita</button>
+            <a class="editorial-action relay-primary" id="enrich-write-telegram" target="_blank" rel="noopener noreferrer" hidden>Conferir no Telegram</a>
           </div>
         </div>
       </section>

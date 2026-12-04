@@ -1,3 +1,5 @@
+import { privateMessageLink } from './catalog.mjs';
+import { letterTopicTitle } from './forum-contract.mjs';
 import { watchSolarProgress } from './solar-progress.mjs';
 import { formatWait } from './telegram-wait.mjs';
 
@@ -60,6 +62,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const io = get('activity-io');
   const cancel = get('activity-cancel');
   const resume = get('activity-resume');
+  const telegram = get('activity-telegram');
   const feedback = get('activity-feedback');
   const dialog = get('activity-confirm');
   const confirm = get('activity-submit');
@@ -106,6 +109,9 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     };
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
     if (status.textContent !== text) status.textContent = text;
+    telegram.hidden = value.phase !== 'done' || !value.destination;
+    if (!telegram.hidden) telegram.href = privateMessageLink(value.destination.channelId, value.destination.topicId);
+    else telegram.removeAttribute('href');
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
     panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'archived', 'done'].includes(value.phase));
@@ -155,7 +161,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       const done = share(count, value.total);
       percent.textContent = done + '%';
       bar.closest('li').style.setProperty('--done', done);
-      const target = 'Letter ' + value.letter + (index || value.useCurrentTopic ? '' : ' [NEW]');
+      const target = letterTopicTitle(value.letter, !index && !value.useCurrentTopic);
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
       bar.value = count;

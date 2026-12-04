@@ -1,6 +1,7 @@
 import { insertedCovers, organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
+import { letterTopicTitle } from './forum-contract.mjs';
 
 const previewRetryLimit = 2;
 
@@ -80,6 +81,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
       container.hidden = true;
+      const { phase, destination, local, backup, total } = activity.current;
+      if (phase === 'done' && writeState !== 'done' && destination?.topicId === selection.replacementTopicId &&
+          local === total && backup === total) {
+        removeSavedCopy();
+        notify('done', { topicId: destination.topicId });
+      }
     } else if (approved && queued && ['idle', 'archived'].includes(activity.current?.phase) && !active) {
       clearTimeout(pollTimer);
       clearInterval(retryTimer);
@@ -399,6 +406,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         const complete = result.state === 'mirror_done' && hasBackup() && details.total > 0 &&
           local === details.total && backup === details.total;
         notify(result.state === 'mirror_done' ? 'done' : 'writing', complete ? {
+          topicId: selection.replacementTopicId,
           cleanup: { letter: selection.letter, fromRequests: selection.ids.length > 0 },
         } : {});
       }
@@ -409,7 +417,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       const occupied = (Array.isArray(result.occupied) && result.occupied.length ? result.occupied : [result.issue.side])
         .toSorted((a, b) => (a === 'local' ? 0 : 1) - (b === 'local' ? 0 : 1));
       const names = occupied.map(side => side === 'local' || !hasBackup() ?
-        'Letter ' + selection.letter + (selection.useCurrentTopic ? '' : ' [NEW]') : 'Letter ' + selection.letter + ' do grupo de backup');
+        letterTopicTitle(selection.letter, !selection.useCurrentTopic) : letterTopicTitle(selection.letter) + ' do grupo de backup');
       const archiveAvailable = result.issue.detail === 'archived_rebuild';
       status.textContent = (names.length > 1 ? 'Os tópicos ' + names.join(' e ') + ' já têm arquivos' :
         'O tópico ' + names[0] + ' já tem arquivos') + (archiveAvailable ?
