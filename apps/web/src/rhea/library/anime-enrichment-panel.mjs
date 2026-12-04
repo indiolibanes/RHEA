@@ -20,6 +20,7 @@ import { publicationPlan } from './rebuild-publications.mjs';
 import { importRelations, relatedWorks } from './metadata-relations.mjs';
 import { importMetadata } from './metadata-import.mjs';
 import { crossCheck } from './infoanime-check.mjs';
+import { filterWorks, linkPublications, renderFigures, renderOperation, watchOperation } from './operation-view.mjs';
 import { apiPath } from '../host.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
@@ -45,6 +46,7 @@ let intakeReader;
 let intakeFailure;
 let intakePublications;
 let intakeWait = 0;
+watchOperation(root, get);
 
 function telegramWait() {
   return pause.remaining();
@@ -504,6 +506,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
     const cards = [...byLetter.values()].sort((a, b) => a.letter.localeCompare(b.letter)).map(({ letter, series, files }) => {
       const { current, replacement } = letterRebuildTopics(letter, index.topics, intake.topicId);
       const row = node('li');
+      row.dataset.letter = letter;
       const currentLabel = current.topic?.title ? 'Tópico atual: ' + current.topic.title + (current.state === 'closed' ? ' · fechado' : '') :
         current.state === 'missing' ? 'Sem tópico atual' : 'A RHEA vai conferir os tópicos com este nome';
       const targetLabel = replacement.state === 'found' ? 'Destino: ' + replacement.topic.title :
@@ -582,7 +585,7 @@ function prepareReconstruction(plan) {
   const sheets = publications.filter(item => item.kind !== 'name').length;
   const pictures = publications.filter(item => item.url).length;
   const names = publications.length - sheets;
-  setReviewList('plan-enrichment', [
+  renderFigures(get('plan-enrichment'), [
     sheets && counted(sheets, 'ficha', 'fichas'),
     pictures && counted(pictures, 'capa nova do MyAnimeList', 'capas novas do MyAnimeList'),
     names && counted(names, 'legenda com nome do Markdown', 'legendas com nomes do Markdown'),
@@ -1094,6 +1097,34 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
   if (blocker) publication.clear();
   else if (letterMetadata?.done) prepareReconstruction(plan);
   else publication.clear();
+  refreshOperation();
+}
+
+// The four stages above the review read the same facts the panels below it show.
+function refreshOperation() {
+  const selection = rebuildSelection;
+  if (!selection) return;
+  const run = letterMetadata;
+  renderOperation(get, {
+    read: { complete: Boolean(source?.complete && rebuildInventory?.complete), failed: Boolean(intakeFailure),
+      waiting: intakeWait > 0, count: source?.complete ? source.posts.length : intakePublications ?? source?.posts.length ?? 0 },
+    destinations: { target: Boolean(selection.target), backup: selection.backup?.state ?? 'checking',
+      localError: selection.localError, backupPrepared: selection.backupPrepared && !selection.preparing,
+      createOnly: Boolean(source?.complete) && !groups.some(item => item.posts.length && forumTitleLetter(item.title) === selection.letter) },
+    sheets: run && { done: Boolean(run.done), index: run.step?.index ?? 0, total: run.step?.total ?? 0,
+      failed: Boolean(run.done && (!run.result || run.result.fatal)), found: run.result?.imported.size ?? 0, works: run.works },
+    write: { state: writeState.state, blocked: writeState.state === 'ready' && sheetGate().state === 'blocked' },
+  });
+}
+
+// The meter follows the lookup that is running and rests on the share of works that received an entry.
+function sheetStep(run, index, total) {
+  run.step = { index, total };
+  const meter = get('metadata-meter');
+  meter.hidden = !total;
+  meter.max = total || 1;
+  meter.value = index;
+  refreshOperation();
 }
 
 function counted(count, singular, plural) {
@@ -1114,14 +1145,22 @@ function reviewNameList(entries) {
   return list;
 }
 
+function publicationLink(id) {
+  try {
+    return privateMessageLink(rebuildSelection?.channelId, id);
+  } catch {
+    return undefined;
+  }
+}
+
 function renderReviewSummary(plan, sourceCount) {
   get('rebuild-summary').hidden = !plan;
   if (!plan) return;
-  setReviewList('plan-counts', [
+  renderFigures(get('plan-counts'), [
     counted(plan.groups.length, 'bloco de obra', 'blocos de obras'),
     counted(plan.order.length, 'publicação', 'publicações'),
   ]);
-  setReviewList('plan-enrichment', []);
+  renderFigures(get('plan-enrichment'), []);
   const { current, currentState } = rebuildSelection;
   say('plan-sources', sourceCount ? '' : (current ?
     currentState === 'closed' ? 'O tópico anterior está vazio e fechado.' : 'O tópico atual está vazio.' : '') +
@@ -1141,7 +1180,11 @@ function renderReviewSummary(plan, sourceCount) {
   get('plan-review').hidden = !notes.length;
   get('plan-notes').replaceChildren(...notes.map(([title, entries]) => {
     const section = node('section');
-    section.append(node('h5', title), reviewNameList(entries));
+    const list = reviewNameList(entries);
+    for (const item of list.children) linkPublications(item, item.textContent, publicationLink);
+    const heading = node('h5', title);
+    heading.dataset.count = String(entries.length);
+    section.append(heading, list);
     return section;
   }));
 }
@@ -1609,6 +1652,7 @@ function renderLetterWorks(plan, run) {
     }
     const line = node('p');
     const check = run.infoanime?.get(group.key);
+    row.dataset.ficha = candidate && check?.state !== 'conflict' ? 'ok' : run.result ? 'open' : 'pending';
     if (candidate) {
       line.append(fichaLine(candidate) + (['subtitle', 'sequence'].includes(candidate.match) ? ' · por aproximação' : '') + ' · ');
       const link = catalogMetadataLink(candidate);
@@ -1643,6 +1687,7 @@ function renderLetterWorks(plan, run) {
     return row;
   }));
   get('rebuild-works').hidden = !plan.groups.length;
+  filterWorks(get);
 }
 
 async function importLetterMetadata(plan) {
@@ -1651,7 +1696,8 @@ async function importLetterMetadata(plan) {
   if (letterMetadata?.key === key) return renderLetterWorks(plan, letterMetadata);
   letterMetadata?.controller.abort();
   const controller = new AbortController();
-  const run = letterMetadata = { key, controller, partial: new Map() };
+  const run = letterMetadata = { key, controller, partial: new Map(), works: plan.groups.length };
+  get('metadata-meter').hidden = true;
   renderWriteActions();
   // The authorization waits for this promise, so the covers get the entries found for their works.
   run.settled = (async () => {
@@ -1671,6 +1717,7 @@ async function importLetterMetadata(plan) {
     cached: query => cachedCandidates(provider, query),
     remember: (query, candidate) => rememberCandidate(provider, query, candidate),
     onProgress: ({ index, total, imported }) => {
+      sheetStep(run, index + 1, total);
       say('metadata-progress', 'MyAnimeList · consultando ' + (index + 1) + ' de ' + total + ' obras. ' +
         counted(imported, 'ficha encontrada', 'fichas encontradas') + '.');
     },
@@ -1703,7 +1750,10 @@ async function importLetterMetadata(plan) {
     work: id => api('work', { id: String(id) }),
     lookupById: malId => lookupAnime(root.dataset.animeMetadataEndpoint, { malId }, controller.signal, 'mal'),
     reference: source.reference,
-    onProgress: ({ index, total }) => say('metadata-progress', 'InfoAnime · conferindo ' + (index + 1) + ' de ' + total + ' obras…'),
+    onProgress: ({ index, total }) => {
+      sheetStep(run, index + 1, total);
+      say('metadata-progress', 'InfoAnime · conferindo ' + (index + 1) + ' de ' + total + ' obras…');
+    },
   }).catch(() => undefined);
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   if (checked) {
@@ -1718,7 +1768,10 @@ async function importLetterMetadata(plan) {
   const relationResult = await importRelations(result.imported, {
     signal: controller.signal, sleep,
     lookup: id => lookupAnime(root.dataset.animeMetadataEndpoint, { malId: id }, controller.signal, 'mal'),
-    onProgress: ({ index, total }) => say('metadata-progress', 'Relações do MyAnimeList · consultando ' + (index + 1) + ' de ' + total + ' obras…'),
+    onProgress: ({ index, total }) => {
+      sheetStep(run, index + 1, total);
+      say('metadata-progress', 'Relações do MyAnimeList · consultando ' + (index + 1) + ' de ' + total + ' obras…');
+    },
   });
   if (controller.signal.aborted || letterMetadata !== run || rebuildSelection !== selection) return;
   run.relations = relationResult.relations;
@@ -1730,6 +1783,12 @@ async function importLetterMetadata(plan) {
   renderLetterWorks(plan, run);
   })().finally(() => {
     run.done = true;
+    if (letterMetadata === run) {
+      const meter = get('metadata-meter');
+      meter.hidden = !run.works;
+      meter.max = run.works || 1;
+      meter.value = run.result?.imported.size ?? 0;
+    }
     if (letterMetadata === run && rebuildSelection === selection && rebuildInventory) renderRebuildPlan(rebuildInventory);
     renderWriteActions();
   });
@@ -1788,6 +1847,7 @@ function renderWriteActions() {
       (detail.archiveAvailable ? ' A fila está livre. Você pode verificar e retomar a cópia arquivada no painel Reconstrução no Telegram.' :
         ' Use Diagnosticar e procurar operação para consultar novamente o registro do leitor.');
   }
+  refreshOperation();
 }
 get('write-authorize').addEventListener('click', () => publication.authorize());
 get('write-redo').addEventListener('click', () => {
@@ -1846,6 +1906,7 @@ function renderIntakeState() {
     get(timer).hidden = !intakeWait;
     say(timer, intakeWait ? 'Retomada automática em ' + formatWait(intakeWait) : '');
   }
+  refreshOperation();
 }
 
 async function completeIntake() {

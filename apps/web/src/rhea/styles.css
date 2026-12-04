@@ -159,7 +159,7 @@ footer { border-top: var(--rule); padding: .65rem clamp(1.1rem, 4vw, 4rem); colo
 }
 
 /* The colored navigation links keep white text in every tone. */
-:is(.side-nav, .section-nav) a[href='/rhea/library'] { --nav-hue: #1a62c4; --nav-hue-deep: #14529f; }
+:is(.side-nav, .section-nav) a[href='/rhea/library'] { --nav-hue: #1578a8; --nav-hue-deep: #10628a; }
 :is(.side-nav, .section-nav) a[href='/rhea/iris'] { --nav-hue: #64449a; --nav-hue-deep: #512f80; }
 :is(.side-nav, .section-nav) a[href='/rhea/mega'] { --nav-hue: #b3213f; --nav-hue-deep: #9c1a36; }
 :is(.side-nav, .section-nav) a[href$='#assistente'] { --nav-hue: #8a4b17; --nav-hue-deep: #71370d; }

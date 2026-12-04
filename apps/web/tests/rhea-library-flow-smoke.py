@@ -77,6 +77,14 @@ def scenario(playwright, viewport, mobile, label):
     expect(page.locator('#enrich-rebuild-title')).to_be_focused()
     smoke.import_done(page)
     expect(page.get_by_role('button', name='Autorizar escrita')).to_be_enabled()
+    # The live stages agree with the panels, and the last one takes the reader to the writing.
+    expect(page.locator('#enrich-stage-write')).to_have_attribute('data-state', 'ready')
+    expect(page.locator('#enrich-op-state')).to_have_text('Pronta para autorizar')
+    page.locator('[data-op-go="writing"]').click()
+    expect(page.locator('#enrich-writing')).to_be_focused()
+    page.locator('#enrich-rebuild-works > summary').click()
+    page.locator('#enrich-work-query').fill('kanade')
+    expect(page.locator('#enrich-rebuild-work-list > li:visible')).to_have_count(1)
     smoke.snap(page, label + '-flow-4-write')
     # Going back keeps the rebuild; going forward again returns to it.
     nav.locator('[data-flow-go="3"]').click()
