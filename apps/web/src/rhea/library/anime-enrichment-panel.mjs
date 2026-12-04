@@ -633,7 +633,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
       feedback.textContent = 'Escolha o tópico atual para conferir os arquivos desta letra.';
       return;
     }
-    feedback.textContent = 'Esta letra ainda não tem tópico atual. Nenhum tópico de origem foi encontrado.';
+    feedback.textContent = 'Esta letra ainda não tem tópico atual. ' + source.title + ' é a origem dos arquivos.';
     rebuildInventory = { posts: [], complete: true };
     renderRebuildPlan(rebuildInventory);
     return;
@@ -759,7 +759,8 @@ function setBackup(context, result) {
   const content = result.topic?.hasPublications === true ? ' · contém publicações' :
     result.topic?.hasPublications === false ? ' · vazio' : ' · conteúdo não confirmado';
   get('backup-status').textContent = result.topic ? 'Backup localizado · ' + result.topic.title + content +
-    (result.state === 'closed' ? ' · fechado' : '') : 'Backup · ' + destinationMessage(result.state, context.letter);
+    (result.state === 'closed' ? ' · fechado' : '') : result.state === 'missing' ?
+    'Backup · tópico Letter ' + context.letter + ' ausente.' : 'Backup · ' + destinationMessage(result.state, context.letter);
   if (result.state === 'rate_limited') {
     pauseRebuildTask('backup-status', 'backup', 'backup', 'a conferência do backup', () => {
       if (rebuildSelection === context) void loadBackup(context);
@@ -789,6 +790,7 @@ async function prepareLetterDestinations(context, hasRequests) {
       if (signal.aborted || !hasRequests || (!context.target && !context.replacementTopic) ||
           context.backupPrepared || !['missing', 'closed'].includes(context.backup?.state)) return;
       context.backupPrepared = true;
+      get('backup-status').textContent = 'Preparando Letter ' + context.letter + ' no grupo de backup…';
       const backup = await ensureDestination(context.letter, 'backup', signal).catch(() => ({ state: 'unavailable' }));
       if (!signal.aborted) setBackup(context, backup);
     });
@@ -818,6 +820,8 @@ async function maintenance(operation, body, signal) {
 }
 
 async function ensureDestination(letter, target, signal) {
+  const wait = telegramWait();
+  if (wait) return { state: 'rate_limited', retryAfter: wait };
   const result = await maintenance('rebuilddestinations', { letter, target }, signal);
   if (result.state === 'rate_limited') return recordTelegramWait(result);
   if (result.state === 'rebuild_topic_ready') return { ...result, state: 'found' };
@@ -973,19 +977,19 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
   const hasRequests = intakeWorks.some(group => group.posts.length && forumTitleLetter(group.title) === selection.letter);
   const createOnly = source.complete && !hasRequests;
   const ready = source.complete && (createOnly || complete);
-  const direct = !createOnly && ready && !posts.length && selection.currentState === 'found';
-  if (ready) {
-    selection.useCurrentTopic = direct;
-    selection.target = direct ? selection.current : selection.replacementTopic;
-  }
+  // Topic preparation can run while Requests is still loading. The copy plan requires the complete inventory.
+  const useReplacement = createOnly || posts.length > 0 || ['missing', 'closed'].includes(selection.currentState);
+  const direct = hasRequests && complete && !posts.length && selection.currentState === 'found';
+  selection.useCurrentTopic = direct;
+  selection.target = useReplacement ? selection.replacementTopic : direct ? selection.current : undefined;
   if (selection.target) {
     get('rebuild-targets').textContent = (createOnly ? '' : [source.title, posts.length ? selection.current?.title : undefined]
       .filter(Boolean).join(' + ') + ' → ') + selection.target.title;
   }
   const backupState = selection.backup?.state ?? 'checking';
-  const needsLocal = !selection.target && !selection.localError;
-  const needsBackup = selection.target && !createOnly && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
-  if (ready && !selection.preparing && (needsLocal || needsBackup)) void prepareLetterDestinations(selection, !createOnly);
+  const needsLocal = useReplacement && !selection.target && !selection.localError;
+  const needsBackup = selection.target && hasRequests && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
+  if (!selection.preparing && (needsLocal || needsBackup)) void prepareLetterDestinations(selection, hasRequests);
   const exceedsLimit = posts.length > rebuildLimit;
   const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
   const plan = !ready || createOnly || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
@@ -994,8 +998,9 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
   const localStatus = selection.localError ? destinationMessage(selection.localError, selection.letter) : 'Preparando o tópico [NEW]…';
   const blocker = createOnly ? noRequests + (selection.target ? 'Tópico ' + selection.target.title + ' pronto. Nenhuma publicação foi copiada.' : localStatus) :
     exceedsLimit ? limitMessage :
+    useReplacement && !selection.target ? localStatus :
     !ready ? (!selection.current && selection.candidates?.length ?
-      'Selecione o tópico atual para concluir a conferência.' : 'Lendo o histórico da letra e de ' + source.title + '…') :
+      'Selecione o tópico atual para concluir a conferência.' : 'A cópia aguarda a leitura completa dos tópicos de origem.') :
     !selection.target ? localStatus :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
     !plan.ids.length ? 'Há arquivos desta letra em ' + source.title + ' que precisam de revisão antes da cópia.' :

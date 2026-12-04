@@ -223,6 +223,13 @@ def respond(route):
                 *state.get('local_topics', [])]}})
     elif operation == 'rebuilddestinations':
         assert request.method == 'POST'
+        if data['letter'] == '#':
+            target = data['target']
+            assert target in ('replacement', 'backup') and target not in state['numeric_destinations']
+            state['numeric_destinations'].append(target)
+            channel, topic_id, title = ('22222', 45, 'Letter # [NEW]') if target == 'replacement' else ('11111', 85, 'Letter #')
+            route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': channel, 'topic': {'id': topic_id, 'title': title}})
+            return
         if data['target'] == 'replacement':
             assert data['letter'] == 'C'
             if state.get('local_blocked'):
@@ -240,6 +247,9 @@ def respond(route):
             route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': '11111',
                                 'topic': {'id': 80, 'title': 'Letra "K"'}})
     elif operation == 'forumpage':
+        if data['topicId'] == 1 and data['cursor'] and state.get('requests_history_unavailable'):
+            route.fulfill(status=503, json={'state': 'unavailable'})
+            return
         route.fulfill(json=page_of(data['topicId'], data.get('cursor')))
     elif operation == 'rebuildqueue' and state.get('saved_plan'):
         route.fulfill(json={'state': 'rebuild_queue', 'selection': state['saved_plan']})
@@ -756,6 +766,39 @@ def scenario_intake_busy(playwright):
     browser.close()
 
 
+def scenario_numeric_topics_before_requests_complete(playwright):
+    original = TOPICS[1]
+    try:
+        for numeric_id in (9999, 900, None):
+            numeric = [doc(numeric_id, '[Fixture] 5 Centimeters Per Second - 01.mkv')] if numeric_id else []
+            TOPICS[1] = original + numeric
+            fresh_state(requests_history_unavailable=True, numeric_destinations=[])
+            browser, page, errors = launch(playwright)
+            open_requests(page)
+            page.get_by_role('button', name='Organizar letra #', exact=True).click()
+            expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter # [NEW]')
+            expect(page.locator('#enrich-rebuild-requests')).to_contain_text('Não foi possível ler as páginas anteriores')
+            expect(page.locator('#enrich-rebuild-status')).to_contain_text('A cópia aguarda a leitura completa')
+            backup = page.locator('#enrich-backup-status')
+            expect(backup).to_contain_text(
+                'Backup localizado · Letter #' if numeric_id == 9999 else 'tópico Letter # ausente.')
+            assert state['numeric_destinations'] == (['replacement', 'backup'] if numeric_id == 9999 else ['replacement'])
+            assert not telegram(operation='rebuildpreview') and not copies(), calls
+            if numeric_id != 9999:
+                state['requests_history_unavailable'] = False
+                page.locator('#enrich-load-more').click()
+                if numeric_id:
+                    expect(backup).to_contain_text('Backup localizado · Letter #')
+                    assert state['numeric_destinations'] == ['replacement', 'backup']
+                else:
+                    expect(page.locator('#enrich-rebuild-status')).to_contain_text('Nenhum arquivo desta letra')
+                    assert state['numeric_destinations'] == ['replacement']
+            assert not copies() and not errors, (calls, errors)
+            browser.close()
+    finally:
+        TOPICS[1] = original
+
+
 def scenario_create_only(playwright):
     for blocked in (False, True):
         fresh_state(local_blocked=blocked, local_topics=[{'id': 14, 'title': 'Letter C'}, {'id': 15, 'title': 'Letra C'}],
@@ -1088,6 +1131,7 @@ if __name__ == '__main__':
             scenario_context(playwright)
             scenario_intake_wait(playwright)
             scenario_intake_busy(playwright)
+            scenario_numeric_topics_before_requests_complete(playwright)
             scenario_create_only(playwright)
             scenario_empty_current(playwright)
             scenario_backup_closed(playwright)

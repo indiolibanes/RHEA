@@ -492,7 +492,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         page.get_by_role('button', name='Organizar letra K').click()
         expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
         expect(page.locator('#enrich-rebuild-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
-        expect(page.locator('#enrich-backup-status')).to_contain_text('Não há tópico Letter K neste grupo.')
+        expect(page.locator('#enrich-backup-status')).to_contain_text('tópico Letter K ausente.')
         expect(page.locator('#enrich-publish')).to_be_hidden()
         state['k_round'] = False
 
