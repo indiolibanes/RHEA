@@ -283,6 +283,20 @@ test('requests without a backup keep the previous single-destination behavior', 
   assert.match(preview.mirror.destination, /Letter K \[NEW\]$/);
 });
 
+test('reorders a populated letter with no Requests selection or backup and preserves captions', async t => {
+  const w = await world(t, { current: 3, selected: 0, requests: 8, backupConfigured: false,
+    titles: { 8: 'Letter X', 9: 'Letter X [NEW]' } });
+  const { backupTopicId, ...base } = w.plan;
+  const order = [1002, 1000, 1001];
+  const plan = { ...base, letter: 'X', order };
+  const result = await runToEnd(w, plan, { restartAt: 1 });
+  assert.equal(result.state, 'mirror_done', JSON.stringify(result));
+  assert.deepEqual(w.sends, { 9: order, 18: [] });
+  assert.deepEqual(w.store[9].map(post => post.message), order.map(id => 'Caption ' + id));
+  assert.equal(w.store[8].length, 3);
+  assert.equal(w.store[1].length, 8);
+});
+
 test('a backup that fails after the titular copy finished keeps the titular receipts and resumes only the backup', async t => {
   const w = await world(t, { current: 12, selected: 4, requests: 20 });
   const preview = await w.call('preview', w.plan);

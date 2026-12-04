@@ -18,7 +18,7 @@ export function operationStages({ read, destinations, sheets, write }) {
       ['error', 'A conferir'] :
       target && (backup === 'found' || createOnly) ? ['done', 'Conferidos'] : ['busy', 'Conferindo'];
 
-  const cards = !sheets ? ['idle', 'Após a leitura'] :
+  const cards = !sheets ? ['idle', 'Após a leitura'] : sheets.preserved ? ['done', 'Preservadas'] :
     !sheets.done ? ['busy', sheets.total ? sheets.index + ' de ' + sheets.total : 'Consultando'] :
       sheets.failed || !sheets.found ? ['error', 'A conferir'] : ['done', sheets.found + ' de ' + sheets.works + ' obras'];
 
@@ -107,7 +107,7 @@ export function matchesWork(row, filter, query) {
 
 export function filterWorks(get) {
   const bar = get('work-filters');
-  const filter = bar.querySelector('[aria-pressed="true"]').dataset.filter;
+  const filter = bar.hidden ? 'all' : bar.querySelector('[aria-pressed="true"]').dataset.filter;
   const query = get('work-query').value;
   const rows = [...get('rebuild-work-list').children];
   const data = rows.map(row => ({ ficha: row.dataset.ficha, text: row.querySelector('strong')?.textContent ?? '' }));
