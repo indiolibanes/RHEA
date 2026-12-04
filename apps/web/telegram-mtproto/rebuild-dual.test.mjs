@@ -1292,3 +1292,18 @@ test('copies only Requests into an empty current letter and verifies both groups
   assert.deepEqual(w.sends, { 8: plan.order, 9: [], 18: plan.order });
   assert.equal(w.store[1].length, 4);
 });
+
+test('creates numeric topics once per group before any copy request', async t => {
+  const w = await world(t, { current: 0, selected: 0, requests: 0 });
+  for (const id of [8, 9, 18]) delete w.names[id];
+
+  for (const [target, id, title, channelId] of [
+    ['replacement', 9, 'Letter # [NEW]', '11111'],
+    ['backup', 18, 'Letter #', '22222'],
+  ]) {
+    const result = { state: 'rebuild_topic_ready', topic: { id, title }, channelId };
+    assert.deepEqual(await w.call('destinations', { letter: '#', target }), result);
+    assert.deepEqual(await w.call('destinations', { letter: '#', target }), result);
+  }
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
