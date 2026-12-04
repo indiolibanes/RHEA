@@ -138,7 +138,8 @@ test('reads General even when named Requests and advances past service-only page
     message: 'Other topic must not appear' };
   const direct = { ...examplePost, id: 83, replyTo: undefined, message: 'General document' };
   const reply = { ...direct, id: 82, replyTo: { className: 'MessageReplyHeader', replyToMsgId: 80 }, message: 'General reply' };
-  const rootReply = { ...reply, id: 81, replyTo: { ...reply.replyTo, replyToTopId: 1 } };
+  const rootReply = { ...reply, id: 81, replyTo: { ...reply.replyTo, forumTopic: true, replyToTopId: 1 } };
+  const toGeneral = { ...rootReply, id: 80, replyTo: { forumTopic: true, replyToMsgId: 1 } };
   const transport = {
     topics: async () => ({ topics: [{ className: 'ForumTopic', id: 1, title: 'Requests' }], count: 1 }),
     hasTopic: () => assert.fail('General is implicit in a verified forum.'),
@@ -146,7 +147,7 @@ test('reads General even when named Requests and advances past service-only page
       assert.equal(topic, 1);
       assert.equal(limit, 60);
       const pages = new Map([[0, [{ ...direct, className: 'MessageService', id: 99 }, { className: 'MessageEmpty', id: 98 }]],
-        [98, [direct, reply, rootReply]], [81, []]]);
+        [98, [direct, reply, rootReply, toGeneral]], [80, []]]);
       assert.ok(pages.has(offset));
       return { messages: pages.get(offset) };
     },
@@ -161,7 +162,7 @@ test('reads General even when named Requests and advances past service-only page
   const second = await read('forumpage', { topicId: 1, cursor: first.forum.next });
   assert.equal(second.forum.posts.find(post => post.id === 82).replyToId, 80);
   assert.deepEqual(second.forum.posts.map(({ id, caption }) => [id, caption]), [
-    [83, 'General document'], [82, 'General reply'], [81, 'General reply'],
+    [83, 'General document'], [82, 'General reply'], [81, 'General reply'], [80, 'General reply'],
   ]);
   assert.equal(second.forum.posts[0].albumId, '777');
   assert.equal(second.forum.posts[0].sizeBytes, 4864);
@@ -230,4 +231,16 @@ test('backup scope lists only topics with a distinct signed cursor and never acc
   assert.equal(inputFor('forumtopics', { cursor: null, scope: 'arbitrary' }), null);
   const disabled = await telegramClient(config, client)(null, c => c.forumInventory('forumtopics', { cursor: null, scope: 'backup' }));
   assert.equal(disabled.state, 'forum_disabled');
+});
+
+test('continues past deleted message placeholders in a numbered topic', async () => {
+  const pages = new Map([[0, [{ ...examplePost, id: 100 }, { className: 'MessageEmpty', id: 99 }]],
+    [99, [{ ...examplePost, id: 98 }, { className: 'MessageEmpty', id: topicId }]]]);
+  const read = forumReader(config, { hasTopic: async () => true,
+    posts: async (topic, offset) => ({ messages: pages.get(offset) }) });
+  const first = await read('forumpage', { topicId, cursor: null });
+  assert.deepEqual(first.forum.posts.map(post => post.id), [100]);
+  const last = await read('forumpage', { topicId, cursor: first.forum.next });
+  assert.deepEqual(last.forum.posts.map(post => post.id), [98]);
+  assert.equal(last.forum.next, null);
 });

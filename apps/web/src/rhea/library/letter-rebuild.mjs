@@ -34,7 +34,7 @@ export function intakeLetterBatches(groups) {
     if (!letter) continue;
     if (!letters.has(letter)) letters.set(letter, { letter, series: new Set(), files: 0 });
     const entry = letters.get(letter);
-    entry.series.add(key(group.title));
+    entry.series.add(key(group.referenceSeries ?? group.title));
     entry.files += group.posts.length;
   }
   return [...letters.values()].sort((a, b) => a.letter.localeCompare(b.letter))

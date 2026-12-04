@@ -22,7 +22,12 @@ const errors = {
   rate_limited: 'O Telegram pediu uma pausa. Tente mais tarde.',
   busy: 'Outra leitura está em andamento. Tente novamente.',
   not_allowed: 'Esta sessão não tem acesso ao inventário.',
+  access_required: 'Sua sessão expirou. Entre no Private novamente.',
 };
+export function forumReadMessage(state) {
+  return errors[state] ?? 'Não foi possível ler o inventário.';
+}
+
 const element = (tag, value) => {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
@@ -146,7 +151,7 @@ async function read(operation, input, retry) {
       if (result.state === 'rate_limited') {
         lastFailure = sharedTelegramPause.record(result);
         pauseRead(operation, retry);
-      } else status.textContent = errors[result.state] ?? 'Não foi possível ler o inventário.';
+      } else status.textContent = forumReadMessage(result.state);
       return null;
     }
     return result.forum;
@@ -191,10 +196,11 @@ async function readTopics(next) {
   refreshButtons();
 }
 
-async function readPosts(retry = true) {
+async function readPosts(retry = true, restart = false) {
   const topicId = Number(topicSelect.value);
   if (!topics.has(topicId)) return false;
-  const selected = current() ?? { next: null, posts: new Map() };
+  const existing = current();
+  const selected = (!restart && existing) || { next: null, posts: new Map(), metadata: existing?.metadata };
   const data = await read('forumpage', { topicId, cursor: selected.next },
     retry ? () => { if (Number(topicSelect.value) === topicId) void readPosts(); } : undefined);
   if (!data) return false;
@@ -216,12 +222,17 @@ async function readPosts(retry = true) {
 
 // Reads the next earlier page of the topic open in the inventory, for the letter review. The result names the
 // state so the caller can wait for the Telegram deadline and continue from the same cursor.
-export async function readSourcePage(topicId, channel) {
+export async function readSourcePage(topicId, channel, { recoverCursor = false } = {}) {
   if (Number(topicSelect.value) !== topicId || channel !== channelId) return { state: 'changed' };
   if (current()?.next === null) return { state: 'ok' };
   if (active) return { state: 'busy' };
   // The letter review schedules its own resumption for this read.
-  return await readPosts(false) ? { state: 'ok' } : lastFailure ?? { state: 'unavailable' };
+  if (await readPosts(false)) return { state: 'ok' };
+  if (recoverCursor && lastFailure?.state === 'forum_cursor_invalid' &&
+      Number(topicSelect.value) === topicId && channel === channelId && await readPosts(false, true)) {
+    return { state: 'ok', restarted: true };
+  }
+  return lastFailure ?? { state: 'unavailable' };
 }
 
 function describeTopic(selected) {
