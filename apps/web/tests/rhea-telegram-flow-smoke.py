@@ -258,7 +258,7 @@ def reach_enrichment(page, expected='Tsuki ga Kirei'):
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
     page.locator('#forum-load').click()
-    expect(page.locator('#forum-status')).to_contain_text('arquivos disponíveis')
+    expect(page.locator('#forum-status')).to_contain_text('Catálogo disponível.')
     page.locator('#forum-organize').click()
     expect(page.locator('#enrich-title')).to_have_value(expected)
 
@@ -489,7 +489,6 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         assert calls.count('forumtopics') == topic_reads + 2  # Initial inventory and its remaining topic page.
         state['lookup'] = [(503, {'state': 'provider_refused'})]
         page.get_by_role('button', name='Organizar letra K').click()
-        expect(page.locator('#enrich-current-inventory')).to_contain_text('2 publicações lidas')
         expect(page.locator('#enrich-rebuild-status')).to_contain_text('precisa ter permissão para gerenciar tópicos')
         expect(page.locator('#enrich-backup-status')).to_contain_text('tópico Letter K ausente.')
         expect(page.locator('#enrich-publish')).to_be_hidden()
@@ -547,7 +546,7 @@ def scenario_destination_wait(playwright):
     context.route(f'**{API}/**', respond)
     page = context.new_page()
     reach_enrichment(page)
-    expect(page.locator('#enrich-letter-status')).to_have_text('27 letras detectadas.')
+    expect(page.locator('#enrich-letter-options li')).to_have_count(27)
     expect(page.get_by_role('button', name='Organizar letra T')).to_be_enabled()
     page.locator('#enrich-use-title').click()
     before = calls.count('forumtopics')

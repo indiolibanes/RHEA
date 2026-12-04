@@ -241,7 +241,7 @@ test('rebuilds a paginated letter with all unclassified posts and preserves the 
         const rows = { 8: old, 1: incoming, 9: destination, 18: nextLetter, 19: nextDestination }[query.msgId];
         const sorted = [...rows].reverse().filter(post => !query.offsetId || post.id < query.offsetId);
         const offsetIdOffset = rows.length - sorted.length + (query.msgId === 8 ? oldPageGap : 0);
-        return { className: 'messages.ChannelMessages', count: rows.length, offsetIdOffset, messages: sorted.slice(0, query.limit) };
+        return { className: 'messages.ChannelMessages', count: rows.length, offsetIdOffset, messages: sorted.slice(0, Math.min(query.limit, 60)) };
       }
       assert.ok(query instanceof Api.messages.SendMedia);
       assert.equal(query.peer.channelId.toString(), '11111');

@@ -6,9 +6,20 @@ const generalTopicId = 1;
 export function belongsToGeneral(message) {
   const reply = message.replyTo;
   if (!reply) return true;
+  // A real reply header without the forum flag can also refer to an older discussion thread.
+  if (reply.className === 'MessageReplyHeader' && !reply.forumTopic) return true;
   if (reply.replyToTopId != null) return !reply.replyToPeerId && reply.replyToTopId === generalTopicId;
   // The General topic can be explicit, including in a forum reply to its root.
   return !reply.forumTopic || (!reply.replyToPeerId && reply.replyToMsgId === generalTopicId);
+}
+
+export function topicPageRows(result, offset, limit) {
+  const rows = result?.messages;
+  if (!Array.isArray(rows) || rows.length > limit || rows.some((row, index) =>
+    !forumId(row?.id) || (index ? row.id >= rows[index - 1].id : offset && row.id > offset))) return null;
+  // Telegram can echo the boundary post. It was already processed in the previous page.
+  const overlap = Boolean(offset && rows[0]?.id === offset);
+  return { rows: overlap ? rows.slice(1) : rows, overlap };
 }
 
 // Only the topic creation message may remain. A partial or inconsistent reply cannot prove emptiness.
@@ -94,14 +105,19 @@ export function forumReader(config, transport) {
     const { topicId } = input;
     if (cursor && cursor.topicId !== topicId) return { state: 'forum_cursor_invalid' };
     const general = topicId === generalTopicId;
-    if (!general && !await transport.hasTopic(topicId)) return { state: 'forum_unavailable' };
+    if (!general && !cursor && !await transport.hasTopic(topicId)) return { state: 'forum_unavailable' };
     const offset = cursor?.offset ?? 0;
     const result = await transport.posts(topicId, offset, forumPageSize);
-    const raw = result?.messages;
-    if (!Array.isArray(raw) || raw.length > forumPageSize ||
-        raw.some((message, index) => !forumId(message?.id) || message.id < topicId ||
-          (!general && message.id === topicId && !['MessageService', 'MessageEmpty'].includes(message.className)) ||
-          (index ? message.id >= raw[index - 1].id : cursor && message.id >= cursor.offset))) return { state: 'forum_changed' };
+    let page = topicPageRows(result, offset, forumPageSize);
+    if (page?.overlap && !page.rows.length) {
+      page = topicPageRows(await transport.posts(topicId, offset, forumPageSize, offset), offset, forumPageSize);
+      if (page?.overlap) return { state: 'forum_changed' };
+    }
+    if (!page || page.rows.some(message => message.id < topicId ||
+      (!general && message.id === topicId && !['MessageService', 'MessageEmpty'].includes(message.className)))) {
+      return { state: 'forum_changed' };
+    }
+    const raw = page.rows;
     const posts = [];
     for (const message of raw) {
       if (message.className === 'MessageService' || message.className === 'MessageEmpty') continue;

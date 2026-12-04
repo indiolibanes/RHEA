@@ -17,8 +17,7 @@ if (root && nav) {
   function reachable() {
     if (shown('enrich-rebuild')) return 4;
     if (shown('enrich-cleanup-after-copy')) return 3;
-    const source = byId('enrich-source')?.textContent.trim();
-    if (source && (shown('enrich-letter-plans') || shown('enrich-form') || shown('enrich-result') || shown('enrich-publish'))) return 3;
+    if (shown('enrich-letter-plans') || shown('enrich-form') || shown('enrich-result') || shown('enrich-publish')) return 3;
     return 2;
   }
 

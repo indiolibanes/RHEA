@@ -17,7 +17,7 @@ const post = (id, name, parent) => ({ className: 'Message', id, message: '', pee
     fileReference: Buffer.from([1]), mimeType: 'video/x-matroska', size: 1000n,
     attributes: [{ className: 'DocumentAttributeFilename', fileName: name }] } } });
 
-async function caseK(t, { current, selected, requests, pageGap = 0, intakeGap = 0, pickedAt, mutate }) {
+async function caseK(t, { current, selected, requests, pageGap = 0, intakeGap = 0, pickedAt, mutate, echoBoundary = false }) {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-k-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const config = { ...scope, file: join(directory, 'session.enc') };
@@ -40,7 +40,8 @@ async function caseK(t, { current, selected, requests, pageGap = 0, intakeGap = 
       assert.ok(query instanceof Api.messages.GetReplies);
       reads.push([query.msgId, query.offsetId, query.limit]);
       const all = rows[query.msgId];
-      const sorted = [...all].reverse().filter(item => !query.offsetId || item.id < query.offsetId);
+      const sorted = [...all].reverse().filter(item => !query.offsetId || item.id < query.offsetId ||
+        (echoBoundary && query.msgId === 1 && !query.maxId && item.id === query.offsetId));
       return { className: 'messages.ChannelMessages', count: all.length,
         offsetIdOffset: all.length - sorted.length + (query.msgId === 8 ? pageGap : query.msgId === 1 && query.offsetId ? intakeGap : 0), messages: sorted.slice(0, query.limit) };
     } });
@@ -76,8 +77,8 @@ test('case K: 206 current + 37 selected (23 + 14) form one 243-post preview from
   assert.deepEqual(picked.length, 37);
   // Requests: newest-first pages until the oldest selected file plus the album margin, never the whole topic twice.
   const intakeReads = reads.filter(([topic]) => topic === 1);
-  assert.deepEqual(intakeReads.map(([, offset]) => offset).slice(0, 2), [0, 2000 + 150 - 60]);
-  assert.ok(intakeReads.length <= Math.ceil(150 / 60) + 1);
+  assert.deepEqual(intakeReads.map(([, offset]) => offset).slice(0, 2), [0, 2000 + 150 - 100]);
+  assert.ok(intakeReads.length === 2);
 });
 
 for (const [total, expected, code] of [[rebuildLimit - 1, 'mirror_preview'], [rebuildLimit, 'mirror_preview'], [rebuildLimit + 1, 'mirror_ineligible', 'history_limit']]) {
@@ -108,12 +109,12 @@ test('an oldest-selected file reached exactly at the scan budget is still planne
 });
 
 test('an album that starts below the oldest selected file is detected across a page boundary', async t => {
-  const { preview } = await caseK(t, { current: 10, selected: 1, requests: 130, pickedAt: [2070],
-    mutate: ({ intake }) => { intake[69].groupedId = intake[70].groupedId = 91n; } });
+  const { preview } = await caseK(t, { current: 10, selected: 1, requests: 130, pickedAt: [2030],
+    mutate: ({ intake }) => { intake[29].groupedId = intake[30].groupedId = 91n; } });
   const result = await preview();
   assert.equal(result.state, 'mirror_ineligible');
   assert.deepEqual(result.issue, {
-    side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2070, relatedPostId: 2069, sourceTopicId: 1,
+    side: 'source', code: 'album_or_reply', detail: 'partial_album', postId: 2030, relatedPostId: 2029, sourceTopicId: 1,
   });
 });
 
@@ -131,6 +132,14 @@ test('page offsets that disagree with what was read are refused as unverified hi
   const result = await preview();
   assert.equal(result.state, 'mirror_ineligible');
   assert.equal(result.issue.code, 'history_unverified');
+});
+
+test('previews older Requests files across an echoed boundary without treating legacy replies as another topic', async t => {
+  const { preview, picked } = await caseK(t, { current: 1, selected: 2, requests: 150, echoBoundary: true,
+    mutate: ({ intake }) => { intake[75].replyTo = new Api.MessageReplyHeader({ replyToTopId: 52, replyToMsgId: intake[0].id }); } });
+  const result = await preview();
+  assert.equal(result.state, 'mirror_preview', JSON.stringify(result.issue));
+  assert.deepEqual(result.mirror.posts.slice(1).map(post => post.id), picked);
 });
 
 test('a full dual-destination journal fits the derived journal budget with headroom', () => {

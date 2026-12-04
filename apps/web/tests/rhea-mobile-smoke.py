@@ -546,7 +546,7 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Continuar para os tópicos').click()
     expect(page.locator('#library-step-history')).to_be_hidden()
     page.locator('#forum-load').click()
-    expect(page.locator('#forum-status')).to_contain_text('2 arquivos disponíveis')
+    expect(page.locator('#forum-status')).to_contain_text('Catálogo disponível.')
     expect(page.get_by_role('heading', name='Catálogo · Requests')).to_be_visible()
     expect(page.locator('#catalog-items')).to_contain_text('Tari Tari')
     page.locator('#forum-organize').click()

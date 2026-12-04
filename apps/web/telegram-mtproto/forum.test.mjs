@@ -244,3 +244,21 @@ test('continues past deleted message placeholders in a numbered topic', async ()
   assert.deepEqual(last.forum.posts.map(post => post.id), [98]);
   assert.equal(last.forum.next, null);
 });
+
+test('resumes Requests when the boundary is echoed and an older reply has a legacy thread root', async () => {
+  const newest = { ...examplePost, replyTo: undefined };
+  const older = { ...newest, id: 90, replyTo: new Api.MessageReplyHeader({ replyToTopId: 60, replyToMsgId: 70 }) };
+  const calls = [];
+  const read = forumReader(config, { async posts(topic, offset, limit, maxId) {
+    calls.push([topic, offset, limit, maxId]);
+    if (!offset || (offset === newest.id && !maxId)) return { messages: [newest] };
+    return { messages: offset === newest.id ? [older] : [] };
+  } });
+  const first = await read('forumpage', { topicId: 1, cursor: null });
+  const second = await read('forumpage', { topicId: 1, cursor: first.forum.next });
+  assert.deepEqual(second.forum.posts.map(post => [post.id, post.replyToId]), [[90, 70]]);
+  const third = await read('forumpage', { topicId: 1, cursor: second.forum.next });
+  assert.equal(third.forum.next, null);
+  assert.deepEqual(calls.map(([, offset, , maxId]) => [offset, maxId]),
+    [[0, undefined], [100, undefined], [100, 100], [90, undefined]]);
+});

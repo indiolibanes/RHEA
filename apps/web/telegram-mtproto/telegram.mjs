@@ -166,8 +166,8 @@ export function telegramClient(config, makeClient = (session, options) =>
                 const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [topicId] }));
                 return result.topics?.some(topic => topic.className === 'ForumTopic' && topic.id === topicId);
               },
-              posts: (msgId, offsetId, limit) => invoke(new Api.messages.GetReplies({
-                peer, msgId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0,
+              posts: (msgId, offsetId, limit, maxId = 0) => invoke(new Api.messages.GetReplies({
+                peer, msgId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId, minId: 0, hash: 0,
               })),
             });
             const result = await read(operation, input);
