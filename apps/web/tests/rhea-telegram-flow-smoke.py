@@ -258,7 +258,6 @@ def reach_enrichment(page, expected='Tsuki ga Kirei'):
     page.locator('#forum-reference').click()
     expect(page.locator('#forum-reference-status')).to_contain_text('Referência de nomes em uso')
     page.locator('#forum-load').click()
-    page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-status')).to_contain_text('arquivos disponíveis')
     page.locator('#forum-organize').click()
     expect(page.locator('#enrich-title')).to_have_value(expected)
@@ -441,7 +440,7 @@ def run(playwright, name, viewport, scheme, mobile, reduced='reduce'):
         state['rebuild_blocked'] = True
         organization_calls = sum(call.startswith('organize') for call in calls)
         page.locator('#enrich-check-destinations').click()
-        expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Requests + Letter T → Letter T [NEW]')
+        expect(page.locator('#enrich-rebuild-targets')).to_contain_text('Letter T + Requests → Letter T [NEW]')
         expect(page.locator('#enrich-rebuild-review')).to_be_hidden()
         assert sum(call.startswith('organize') for call in calls) == organization_calls
         expect(page.locator('#enrich-rebuild-summary')).to_contain_text('5 publicações')

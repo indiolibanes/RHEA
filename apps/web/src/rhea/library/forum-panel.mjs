@@ -6,7 +6,6 @@ import { apiPath } from '../host.mjs';
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#forum-' + id);
 const endpoint = root.dataset.telegramEndpoint;
-const topicSelect = get('topic');
 const status = get('status');
 const topics = new Map();
 const inventories = new Map();
@@ -44,9 +43,10 @@ let referenceSource;
 let referenceVersion = '';
 let referenceRequest;
 let channelId;
+let requestsTopicId;
 let visible = 80;
 
-function current() { return inventories.get(Number(topicSelect.value)); }
+function current() { return inventories.get(requestsTopicId); }
 
 // Whether the Markdown reference is in use, still loading, or why it is missing (as shown under the button).
 export function referenceStatus() {
@@ -56,7 +56,7 @@ export function referenceStatus() {
 export function forumEnrichmentSnapshot() {
   const selected = current();
   if (!selected) return undefined;
-  const topic = topics.get(Number(topicSelect.value));
+  const topic = topics.get(requestsTopicId);
   return { metadata: selected.metadata, title: topic?.title ?? 'Tópico carregado', topicId: topic?.id, channelId, posts: [...selected.posts.values()],
     topics: [...topics.values()], topicsCursor: cursor, complete: selected.next === null, reference };
 }
@@ -85,14 +85,11 @@ function notifyInventoryChanged() {
 
 function refreshButtons() {
   get('load').disabled = Boolean(active);
-  topicSelect.disabled = Boolean(active) || !topics.size;
-  get('more-topics').hidden = cursor === null;
-  get('more-topics').disabled = Boolean(active);
   const selected = current();
-  get('more-posts').hidden = !topicSelect.value || selected?.next === null;
+  get('more-posts').hidden = !requestsTopicId || selected?.next === null;
   get('more-posts').disabled = Boolean(active);
   get('more-posts').textContent = selected ? 'Ler página anterior do tópico' : 'Ler tópico';
-  get('organize').hidden = !selected || ![...selected.posts.values()].some(post => post.kind === 'document');
+  get('organize').hidden = !selected;
   get('organize').disabled = Boolean(active);
 }
 
@@ -164,45 +161,45 @@ async function read(operation, input, retry) {
   }
 }
 
-function topicChoices() {
-  const previous = topicSelect.value;
-  const options = [element('option', 'Escolha um tópico')];
-  options[0].value = '';
-  for (const topic of [...topics.values()].sort((a, b) => collator.compare(a.title, b.title))) {
-    const option = element('option', topic.title);
-    option.value = String(topic.id);
-    options.push(option);
-  }
-  topicSelect.replaceChildren(...options);
-  if (topics.has(Number(previous))) topicSelect.value = previous;
-}
-
-async function readTopics(next) {
-  const data = await read('forumtopics', { cursor: next }, () => readTopics(next));
+async function readTopics(next, pages = 0) {
+  const data = await read('forumtopics', { cursor: next }, () => readTopics(next, pages));
   if (!data) return;
   if (channelId && channelId !== data.channelId) reset();
   if (next === null) {
     topics.clear();
     inventories.clear();
+    requestsTopicId = undefined;
     notifyInventoryChanged();
-    topicSelect.value = '';
     render();
   }
   channelId = data.channelId;
   for (const topic of data.topics) topics.set(topic.id, topic);
   cursor = data.next;
-  topicChoices();
-  status.textContent = topics.size + ' tópicos carregados. Selecione um para ver os arquivos.';
-  refreshButtons();
+  if (cursor !== null) {
+    if (cursor === next || pages >= 11) {
+      status.textContent = 'A lista de tópicos está incompleta. Atualize o inventário para tentar de novo.';
+      return;
+    }
+    return readTopics(cursor, pages + 1);
+  }
+  const requests = [...topics.values()].filter(topic =>
+    !topic.hidden && topic.title.normalize('NFKC').trim().toLowerCase() === 'requests');
+  const entry = requests.find(topic => topic.id === 1) ?? (requests.length === 1 ? requests[0] : undefined);
+  if (!entry) {
+    status.textContent = requests.length ? 'Há mais de uma fila de entrada chamada Requests.' : 'A fila de entrada Requests não foi encontrada.';
+    return;
+  }
+  requestsTopicId = entry.id;
+  await readPosts();
 }
 
 async function readPosts(retry = true, restart = false) {
-  const topicId = Number(topicSelect.value);
+  const topicId = requestsTopicId;
   if (!topics.has(topicId)) return false;
   const existing = current();
   const selected = (!restart && existing) || { next: null, posts: new Map(), metadata: existing?.metadata };
   const data = await read('forumpage', { topicId, cursor: selected.next },
-    retry ? () => { if (Number(topicSelect.value) === topicId) void readPosts(); } : undefined);
+    retry ? () => { if (requestsTopicId === topicId) void readPosts(); } : undefined);
   if (!data) return false;
   if (data.channelId !== channelId || data.topicId !== topicId) {
     reset();
@@ -223,20 +220,20 @@ async function readPosts(retry = true, restart = false) {
 // Reads the next earlier page of the topic open in the inventory, for the letter review. The result names the
 // state so the caller can wait for the Telegram deadline and continue from the same cursor.
 export async function readSourcePage(topicId, channel, { recoverCursor = false } = {}) {
-  if (Number(topicSelect.value) !== topicId || channel !== channelId) return { state: 'changed' };
+  if (requestsTopicId !== topicId || channel !== channelId) return { state: 'changed' };
   if (current()?.next === null) return { state: 'ok' };
   if (active) return { state: 'busy' };
   // The letter review schedules its own resumption for this read.
   if (await readPosts(false)) return { state: 'ok' };
   if (recoverCursor && lastFailure?.state === 'forum_cursor_invalid' &&
-      Number(topicSelect.value) === topicId && channel === channelId && await readPosts(false, true)) {
+      requestsTopicId === topicId && channel === channelId && await readPosts(false, true)) {
     return { state: 'ok', restarted: true };
   }
   return lastFailure ?? { state: 'unavailable' };
 }
 
 function describeTopic(selected) {
-  const name = topics.get(Number(topicSelect.value)).title;
+  const name = topics.get(requestsTopicId).title;
   const fileCount = [...selected.posts.values()].filter(post => post.kind === 'document').length;
   const count = fileCount === 0 ? 'Nenhum arquivo encontrado nas publicações carregadas.' :
     (fileCount === 1 ? '1 arquivo disponível para organizar.' : fileCount + ' arquivos disponíveis para organizar.');
@@ -320,7 +317,7 @@ function render() {
   const groups = new Map();
   const nodes = [];
   for (const { post, referenceMatch } of filtered.slice(0, visible)) {
-    const line = postLine(post, referenceMatch, Number(topicSelect.value));
+    const line = postLine(post, referenceMatch, requestsTopicId);
     if (!post.albumId) { nodes.push(line); continue; }
     if (!groups.has(post.albumId)) {
       const group = element('details');
@@ -347,27 +344,17 @@ function reset() {
   notifyInventoryChanged();
   cursor = null;
   channelId = undefined;
+  requestsTopicId = undefined;
   visible = 80;
   get('query').value = '';
-  status.textContent = 'Toque em Ler tópicos para começar.';
-  topicChoices();
+  status.textContent = 'Aguardando a leitura do inventário.';
   refreshButtons();
   render();
 }
 
 get('load').addEventListener('click', () => readTopics(null));
-get('more-topics').addEventListener('click', () => readTopics(cursor));
 get('more-posts').addEventListener('click', () => void readPosts());
 get('more-results').addEventListener('click', () => { visible += 80; render(); });
-topicSelect.addEventListener('change', () => {
-  notifyInventoryChanged();
-  visible = 80;
-  render();
-  refreshButtons();
-  if (topicSelect.value && !current()) void readPosts();
-  else if (current()) describeTopic(current());
-  else status.textContent = 'Selecione um tópico para ver os arquivos.';
-});
 get('query').addEventListener('input', () => { visible = 80; render(); });
 async function refreshReference() {
   if (referenceRequest) return;
@@ -474,8 +461,8 @@ root.addEventListener('rhea:telegram-show', () => {
   shown = true;
   void refreshReference();
   void loadFansubs();
-  // Opening the tab reads the topic list once (a single read RPC); later visits reuse it.
-  if (!topics.size && !active) void readTopics(null);
+  // Opening the tab loads the topic index and the Requests inventory.
+  if (!requestsTopicId && !active) void readTopics(null);
 });
 root.addEventListener('rhea:reference-refresh', () => { if (shown && reference) void refreshReference(); });
 root.addEventListener('rhea:telegram-hide', () => { shown = false; closeReference(); });

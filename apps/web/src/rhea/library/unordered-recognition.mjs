@@ -67,3 +67,29 @@ export function recognizeUnorderedTopic(posts, reference) {
   }
   return linkedTitles.size ? groupTopicDocuments(posts, reference, { ...options, linkedTitles }) : direct;
 }
+
+
+// Independent titles, replies, and albums establish whether chronological cover inheritance is safe.
+export function recognizeTelegramTopic(posts, reference) {
+  const linked = recognizeUnorderedTopic(posts, reference);
+  const named = new Map(linked.groups.flatMap(group => group.posts.map(post => [post.id, { group, evidence: post.evidence }])));
+  const sections = new Map(linked.sections.filter(section => section.trusted).map(section => [section.id, section]));
+  const seen = new Set();
+  let previous;
+  let cover;
+  let unordered = linked.conflicts.length > 0;
+  for (const post of [...posts].sort((a, b) => a.id - b.id)) {
+    if (unordered) break;
+    if (sections.has(post.id)) cover = sections.get(post.id);
+    const work = named.get(post.id);
+    if (!work) continue;
+    const title = titleOf(work.group);
+    if ((title !== previous && seen.has(title)) || work.evidence || (cover && !identitiesAgree(work.group, cover))) {
+      unordered = true;
+      break;
+    }
+    seen.add(title);
+    previous = title;
+  }
+  return { ...(unordered ? linked : groupTopicDocuments(posts, reference)), unordered };
+}

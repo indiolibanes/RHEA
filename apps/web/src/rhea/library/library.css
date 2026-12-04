@@ -337,7 +337,6 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library-letter-plans button { justify-self: start; }
 #enrich-rebuild-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .25rem .75rem; }
 .library-series { display: grid; gap: .25rem; min-inline-size: 0; padding-block: .25rem; border-bottom: 1px solid var(--color-outline-variant); }
-.library #enrich-unordered-control:not([hidden]),
 .library #enrich-rebuild-options .library-series > label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .25rem .5rem; min-block-size: 44px; cursor: pointer; }
 #enrich-rebuild-options input[type="checkbox"] { inline-size: 1.15rem; block-size: 1.15rem; flex: none; }
 .library-series-meta { display: grid; gap: .35rem; padding-inline-start: 1.65rem; min-inline-size: 0; overflow-wrap: anywhere; }

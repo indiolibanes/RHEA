@@ -536,7 +536,8 @@ with sync_playwright() as playwright:
     widget.dispatch_event('rhea:telegram-show')
     expect(page.get_by_role('button', name='Ler histórico')).to_be_visible()
     expect(page.get_by_role('heading', name='Catálogo do Telegram')).to_be_visible()
-    expect(page.locator('#message-count')).to_have_text('0')
+    expect(page.locator('#message-count')).to_have_text('2')
+    expect(page.locator('#catalog-items')).not_to_contain_text('Stale result')
     page.get_by_role('button', name='Desconectar Telegram').click()
     expect(page.get_by_role('button', name='Enviar código')).to_be_visible()
     # The connection steps, in order; topic reads made by the page in between are checked later.
@@ -545,7 +546,6 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Continuar para os tópicos').click()
     expect(page.locator('#library-step-history')).to_be_hidden()
     page.locator('#forum-load').click()
-    page.locator('#forum-topic').select_option('1')
     expect(page.locator('#forum-status')).to_contain_text('2 arquivos disponíveis')
     expect(page.get_by_role('heading', name='Catálogo · Requests')).to_be_visible()
     expect(page.locator('#catalog-items')).to_contain_text('Tari Tari')

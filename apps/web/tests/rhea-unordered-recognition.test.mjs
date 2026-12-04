@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recognizeUnorderedTopic } from '../src/rhea/library/unordered-recognition.mjs';
+import { recognizeTelegramTopic, recognizeUnorderedTopic } from '../src/rhea/library/unordered-recognition.mjs';
 import { filenameReference } from '../src/rhea/library/forum-names.mjs';
 import { intakeLetterBatches, planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
 
@@ -102,4 +102,32 @@ test('recognizes flattened releases, specials and split archives without treatin
     intakeWorks: groups, unorderedIntake: true, complete: true });
   assert.deepEqual(rebuild.order, [17, 18]);
   assert.deepEqual(rebuild.heldAlbums, []);
+});
+
+
+test('automatically detects interleaved titles and leaves an unlinked numeric file for review', () => {
+  const posts = [
+    { id: 1, kind: 'cover', heading: 'Kumo' },
+    { id: 2, kind: 'document', filename: '[Team] Kumo - 01.mkv' },
+    { id: 3, kind: 'document', filename: '[Team] Nami - 01.mkv' },
+    { id: 4, kind: 'document', filename: '[Team] Kumo - 02.mkv' },
+    { id: 5, kind: 'document', filename: '03.mkv' },
+  ];
+  const result = recognizeTelegramTopic(posts);
+  assert.equal(result.unordered, true);
+  assert.deepEqual(result.unassignedPosts.map(post => post.id), [5]);
+  assert.deepEqual(result.groups.find(group => group.title === 'Kumo').posts.map(post => post.id), [2, 4]);
+});
+
+test('retains a consecutive cover and episode block when there is no mixing evidence', () => {
+  const result = recognizeTelegramTopic([
+    { id: 1, kind: 'cover', heading: 'Kumo' },
+    { id: 2, kind: 'document', filename: '[Team] Kumo - 01.mkv' },
+    { id: 3, kind: 'document', filename: '02.mkv' },
+    { id: 4, kind: 'cover', heading: 'Nami' },
+    { id: 5, kind: 'document', filename: '[Team] Nami - 01.mkv' },
+  ]);
+  assert.equal(result.unordered, false);
+  assert.deepEqual(result.groups.find(group => group.title === 'Kumo').posts.map(post => post.id), [2, 3]);
+  assert.equal(result.unassigned, 0);
 });

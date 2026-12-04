@@ -368,9 +368,9 @@ test('routes only numeric titles into # and recognizes the existing numeric topi
   });
 });
 
-test('offers matching topics for manual selection when the current letter is ambiguous', () => {
+test('includes matching closed and open topics for automatic inventory checks', () => {
   const a = { id: 11, title: 'Letter A' };
-  const b = { id: 12, title: 'Letra A' };
+  const b = { id: 12, title: 'Letra A', closed: true };
   const replacement = { id: 13, title: 'Letter A [NEW]' };
   assert.deepEqual(letterRebuildTopics('A', [a, b, replacement], 1), {
     current: { state: 'ambiguous', candidates: [a, b] }, replacement: { state: 'found', topic: replacement },
