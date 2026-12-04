@@ -6,6 +6,7 @@ import { forumId } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit } from '../src/rhea/library/mirror-contract.mjs';
 import { organizationInput, rebuildJournalLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 import { MirrorPreflightError, mirrorUnits, postDifference } from './mirror-messages.mjs';
+import { auditRebuild } from './rebuild-audit.mjs';
 
 const approvalTtl = 5 * 60_000;
 const rebuildBatchSize = 8;
@@ -91,7 +92,7 @@ export async function archiveCancelledRebuild(config, job) {
 
 export function rebuildMirror(config, input, selection) {
   const { sourceTopicId, currentTopicId, replacementTopicId, backupTopicId, letter, ids, beforeId, insertions, order,
-    coverIds, blockIds, excludeIds, publications, useCurrentTopic } = input;
+    coverIds, blockIds, excludeIds, publications, useCurrentTopic, repairOfTopicId } = input;
   return {
     source: { ...config.forum, topicId: currentTopicId },
     intake: { ...config.forum, topicId: sourceTopicId },
@@ -99,7 +100,8 @@ export function rebuildMirror(config, input, selection) {
       local: { ...config.forum, topicId: replacementTopicId },
       destination: { ...config.backupForum, topicId: backupTopicId },
     }),
-    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, useCurrentTopic, selection },
+    ...(repairOfTopicId && { previous: { ...config.forum, topicId: repairOfTopicId } }),
+    rebuild: { letter, ids, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, useCurrentTopic, repairOfTopicId, selection },
   };
 }
 
@@ -112,7 +114,8 @@ function planScope(config, { source, destination, local, rebuild, intake, organi
     ...(rebuild?.insertions ? [rebuild.insertions] : []), ...(rebuild?.order ? [rebuild.order] : []),
     ...(rebuild?.coverIds ? [rebuild.coverIds] : []),
     ...(rebuild?.blockIds || rebuild?.excludeIds ? [{ blocks: rebuild.blockIds, excluded: rebuild.excludeIds }] : []),
-    ...(rebuild?.publications ? [rebuild.publications] : []), ...(rebuild?.useCurrentTopic ? [true] : [])]);
+    ...(rebuild?.publications ? [rebuild.publications] : []), ...(rebuild?.useCurrentTopic ? [true] : []),
+    ...(rebuild?.repairOfTopicId ? [{ repairOfTopicId: rebuild.repairOfTopicId }] : [])]);
 }
 
 async function readJournalFile(path, { scope, dual, ordered, limit, maxBytes, recoverTail = false }) {
@@ -165,6 +168,24 @@ export async function completedLetter(config, letter) {
     if (!/^letter-rebuild-[a-f0-9]{64}\.jsonl$/.test(name)) continue;
     const log = await rebuildRecord(config, join(directory, name));
     if (complete(log) && (!latest || log.at > latest.at)) latest = log;
+  }
+  return latest;
+}
+
+export async function rebuildForTopic(config, topicId) {
+  const matches = log => log?.selection?.replacementTopicId === topicId;
+  const current = await rebuildRecord(config);
+  if (matches(current)) return { ...current, path: rebuildJournalPath(config.file) };
+  const directory = dirname(config.file);
+  let latest;
+  for (const name of await readdir(directory).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  })) {
+    if (!/^letter-rebuild-(?:cancelled-)?[a-f0-9]{64}\.jsonl$/.test(name)) continue;
+    const path = join(directory, name);
+    const log = await rebuildRecord(config, path);
+    if (matches(log) && (!latest || log.at > latest.at)) latest = { ...log, path };
   }
   return latest;
 }
@@ -258,7 +279,13 @@ function readLog(lines, scope, dual, ordered, limit) {
   let intentDeferred = false;
   let validated = 0;
   let blocked;
+  let promoted = false;
   for (const event of events) {
+    if (!promoted && !blocked && header.selection?.repairOfTopicId && !dual && event?.type === 'promoted' &&
+        event.step === step && step === validated && step === header.units.length) {
+      promoted = true;
+      continue;
+    }
     if (header.selection && event?.type === 'blocked' && event.step === step) {
       blocked = { state: 'mirror_changed', issue: event.issue };
       continue;
@@ -306,7 +333,7 @@ function readLog(lines, scope, dual, ordered, limit) {
       return null;
     }
   }
-  return { ...header, total: ids.length, step, copies, localCopies, intent, receipt, intentDeferred, retryAt, validated, blocked };
+  return { ...header, total: ids.length, step, copies, localCopies, intent, receipt, intentDeferred, retryAt, validated, blocked, promoted };
 }
 
 async function append(handle, event) {
@@ -733,8 +760,24 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
     let advancing = false;
     let approval;
     try {
+      if (operation === 'mirroraudit') {
+        const { transport, posts } = await inspect(client);
+        return { state: 'rebuild_audit', audit: auditRebuild(posts, await transport.readDestination(), input.record, rebuild.excludeIds) };
+      }
       let previous = await readJournal();
       let result = status(previous);
+      if (operation === 'repair-promote') {
+        if (!rebuild?.repairOfTopicId || result.state !== 'mirror_done') return { state: 'rebuild_promote_blocked' };
+        if (previous.promoted) return { state: 'rebuild_promoted' };
+        const plan = await inspect(client);
+        if ((await verifyResume(previous, client, plan)).state !== 'mirror_progress') return { state: 'rebuild_promote_blocked' };
+        if (auditRebuild(plan.posts, await plan.transport.readPrevious()).preserve.length) return { state: 'rebuild_promote_blocked' };
+        if (!await plan.transport.promoteRepair()) return { state: 'rebuild_promote_blocked' };
+        const file = await openJournalAppend(journal, previous);
+        try { await append(file, { type: 'promoted', step: previous.step }); }
+        finally { await file.close(); }
+        return { state: 'rebuild_promoted' };
+      }
       const retryAt = previous?.retryAt;
       const time = now();
       if (operation === 'cleanup-preview' || operation === 'cleanup-commit') {
@@ -831,6 +874,10 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       if (operation === 'mirrorapprove' && rebuild?.order) approval.authorized = true;
       const reused = emptied ?? (operation === 'mirrorapprove' && rebuild?.order ? reusablePlan(client, approvalReuseMs) : undefined);
       const plan = reused ?? await inspect(client);
+      if (rebuild?.repairOfTopicId && auditRebuild(plan.posts, await plan.transport.readPrevious()).preserve.length) {
+        return { state: operation === 'mirrorpreview' ? 'mirror_ineligible' : 'mirror_changed',
+          issue: { side: 'destination', code: 'selection_changed' } };
+      }
       if (!reused) cached = { client, plan, at: now() };
       // A letter is always written into empty topics: every destination that still holds posts is named.
       const occupied = emptied ? [] : await occupiedDestinations(plan, Boolean(rebuild));

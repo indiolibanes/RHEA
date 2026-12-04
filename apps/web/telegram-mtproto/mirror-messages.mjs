@@ -1,5 +1,5 @@
 import { Api } from 'teleproto';
-import { forumId, forumPageSize } from '../src/rhea/library/forum-contract.mjs';
+import { forumId, forumPageSize, previousTopicSuffix, repairTopicTitle } from '../src/rhea/library/forum-contract.mjs';
 import { mirrorLimit, mirrorTestTopic } from '../src/rhea/library/mirror-contract.mjs';
 import { insertedCovers, rebuildIntakeScan, rebuildLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 import { captionWithReleaseName, hasReleaseCaption } from '../src/rhea/library/catalog-caption-contract.mjs';
@@ -534,6 +534,9 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   const dual = Boolean(config.local);
   const organization = config.organization;
   const rebuild = config.rebuild;
+  const repair = rebuild?.repairOfTopicId;
+  const draftTitle = repair && repairTopicTitle(rebuild.letter, repair);
+  let previous;
   let sourceRevision = null;
   const byteLimit = dual || rebuild ? largeFixtureBytes : fixtureBytes;
   const names = { source: mirrorTestTopic, local: 'RHEA Organized Test',
@@ -577,19 +580,34 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
         .topics?.find(item => item.className === 'ForumTopic' && item.id === topicId);
     if (!entry) reject('topic_missing');
     // Only read-only sides of a reconstruction may be closed; every topic that receives posts must be open.
-    if (entry.hidden || (entry.closed && !(rebuild && (side === 'source' || side === 'intake')))) reject('topic_closed');
+    const readOnly = side === 'source' || side === 'intake' || side === 'previous' || config.audit;
+    if (entry.hidden || (entry.closed && !(rebuild && readOnly))) reject('topic_closed');
+    const suffix = repair && previousTopicSuffix(repair);
+    const actualTitle = entry.title;
+    const originalTitle = side === 'previous' && actualTitle.endsWith(suffix) ? actualTitle.slice(0, -suffix.length) : actualTitle;
     if (rebuild) {
       // With a backup, `local` is the [NEW] topic in the titular group and `destination` is the backup's Letter topic.
       const replacesCurrent = (side === 'local' || (side === 'destination' && !dual)) && !rebuild.useCurrentTopic;
-      const role = replacesCurrent ? 'replacement' : 'letter';
-      if (side !== 'intake' && alphabeticDestination(rebuild.letter, [{ ...entry, closed: false }], undefined, role).state !== 'found') {
+      const role = replacesCurrent || side === 'previous' ? 'replacement' : 'letter';
+      const repairDestination = repair && side === 'destination';
+      const valid = repairDestination ? actualTitle === draftTitle ||
+        (previous.archived && actualTitle === previous.originalTitle) :
+        alphabeticDestination(rebuild.letter, [{ ...entry, title: originalTitle, closed: false }], undefined, role).state === 'found';
+      if (side !== 'intake' && !valid) {
         reject('topic_name');
       }
     } else if (organization) {
       if (side !== 'source' && alphabeticDestination(organization.letter, [entry]).state !== 'found') reject('topic_name');
     } else if (entry.title !== names[side]) reject(dual && side !== 'source' ? 'dual_topic_name' : 'topic_name');
     return {
-      peer, topicId, title: chat.title + ' / ' + entry.title, canDelete: Boolean(chat.creator || chat.adminRights?.deleteMessages),
+      peer, topicId, title: chat.title + ' / ' + (repair && side === 'destination' ? draftTitle : actualTitle),
+      actualTitle, originalTitle, archived: originalTitle !== actualTitle,
+      canDelete: Boolean(chat.creator || chat.adminRights?.deleteMessages),
+      async rename(title) {
+        await invoke(new Api.messages.EditForumTopic({ peer, topicId, title }), { maxRetryCount: 0 });
+        const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [topicId] }));
+        return result?.topics?.some(item => item.className === 'ForumTopic' && item.id === topicId && item.title === title);
+      },
       async closeIfEmpty() {
         const history = await invoke(new Api.messages.GetReplies({ peer, msgId: topicId, offsetId: 0, limit: 2,
           offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0 }));
@@ -666,6 +684,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   }
 
   const from = rebuild && config.source.topicId === null ? null : await topic('source');
+  if (repair) previous = await topic('previous');
   const backup = await topic('destination');
   const local = dual ? await topic('local') : undefined;
   const intake = rebuild ? await topic('intake') : undefined;
@@ -724,6 +743,13 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     sourceTitle: [from?.title, intake?.title].filter(Boolean).join(' + '), destinationTitle: target.title,
     readSource, readDestination: target.read, copy: target.copy,
     get sourceRevision() { return sourceRevision; },
+    ...(repair && {
+      readPrevious: previous.read,
+      async promoteRepair() {
+        if (!previous.archived && !await previous.rename(previous.originalTitle + previousTopicSuffix(repair))) return false;
+        return backup.actualTitle === previous.originalTitle || await backup.rename(previous.originalTitle);
+      },
+    }),
     ...(rebuild?.order && dual && { closeOriginal: from?.closeIfEmpty, cleanupTargets(source) {
       const incoming = new Set(rebuild.ids);
       const targets = [

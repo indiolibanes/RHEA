@@ -1,5 +1,5 @@
 import { privateMessageLink } from './catalog.mjs';
-import { letterTopicTitle } from './forum-contract.mjs';
+import { letterTopicTitle, repairTopicTitle } from './forum-contract.mjs';
 import { watchSolarProgress } from './solar-progress.mjs';
 import { formatWait } from './telegram-wait.mjs';
 
@@ -62,6 +62,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const io = get('activity-io');
   const cancel = get('activity-cancel');
   const resume = get('activity-resume');
+  const promote = get('activity-promote');
   const telegram = get('activity-telegram');
   const feedback = get('activity-feedback');
   const dialog = get('activity-confirm');
@@ -82,6 +83,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   let confirmationJob;
   let cancellingRequest = false;
   let resumingRequest = false;
+  let promoting = false;
   const activePhases = ['running', 'waiting', 'verifying'];
 
   function render(value) {
@@ -104,19 +106,23 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       stopped: 'Cópia interrompida. ' + (interruptionReason(value.issue, value.backup !== undefined) ||
         'O progresso verificado foi preservado.'),
       archived: 'Cópia arquivada. A fila está livre. Você pode conferir e retomar esta cópia.',
-      done: 'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
+      done: value.repairOfTopicId ? 'Versão reparada conferida. Publique-a para substituir o tópico [NEW].' :
+        'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
       cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
     };
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
     if (status.textContent !== text) status.textContent = text;
     telegram.hidden = value.phase !== 'done' || !value.destination;
+    promote.hidden = telegram.hidden || !value.repairOfTopicId;
+    promote.disabled = promoting;
     if (!telegram.hidden) telegram.href = privateMessageLink(value.destination.channelId, value.destination.topicId);
     else telegram.removeAttribute('href');
     const active = activePhases.includes(value.phase);
     panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
     panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'archived', 'done'].includes(value.phase));
     stage.hidden = !active;
-    if (active) stage.textContent = value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
+    if (active) stage.textContent = value.repairOfTopicId ? 'Destino atual · Tópico de reparo' :
+      value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
     estimate.hidden = !active || !value.estimate;
     if (!estimate.hidden) {
       const label = document.createElement('span');
@@ -161,7 +167,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       const done = share(count, value.total);
       percent.textContent = done + '%';
       bar.closest('li').style.setProperty('--done', done);
-      const target = letterTopicTitle(value.letter, !index && !value.useCurrentTopic);
+      const target = !index && value.repairOfTopicId ? repairTopicTitle(value.letter, value.repairOfTopicId) :
+        letterTopicTitle(value.letter, !index && !value.useCurrentTopic);
       bar.setAttribute('aria-label', name + ' · ' + target);
       bar.max = value.total;
       bar.value = count;
@@ -232,6 +239,28 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   window.addEventListener('online', reconnect);
   window.addEventListener('pageshow', reconnect);
   document.addEventListener('visibilitychange', reconnect);
+
+  promote.addEventListener('click', async () => {
+    if (promoting || promote.hidden || !current?.destination?.topicId) return;
+    const topicId = current.destination.topicId;
+    promoting = promote.disabled = true;
+    feedback.hidden = false;
+    feedback.textContent = 'Conferindo a versão reparada antes de publicar…';
+    try {
+      const response = await fetch(endpoint + '?op=rebuildpromote', { method: 'POST', credentials: 'same-origin',
+        redirect: 'error', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topicId, confirm: true }) });
+      const result = await response.json();
+      feedback.textContent = result.state === 'rebuild_promoted' ? 'Versão reparada publicada. O tópico anterior foi preservado.' :
+        result.state === 'rate_limited' && result.retryAfter ? 'O Telegram pediu uma pausa. Tente novamente em ' + formatWait(result.retryAfter) + '.' :
+        'A publicação da versão reparada ficou pendente. Confira a fila e tente novamente.';
+    } catch {
+      feedback.textContent = 'A resposta se perdeu. A RHEA vai verificar o estado salvo.';
+    } finally {
+      promoting = promote.disabled = false;
+      if (enabled) void refresh();
+    }
+  });
 
   resume.addEventListener('click', async () => {
     const job = current?.job;

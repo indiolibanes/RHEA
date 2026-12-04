@@ -530,6 +530,18 @@ async function discoverLetters(refresh = false, reuseIndex) {
         node('span', currentLabel), node('span', targetLabel));
       if (current.topic) row.append(topicSeriesControls(index.channelId, current.topic, letter));
       row.append(button);
+      if (replacement.topic) {
+        const audit = node('button', 'Conferir ' + replacement.topic.title);
+        audit.type = 'button';
+        audit.className = 'editorial-action';
+        audit.addEventListener('click', () => {
+          publication.clear();
+          clearRebuild();
+          startRebuild({ channelId: index.channelId, ...current, replacement }, letter, undefined, true);
+          get('rebuild-title').focus();
+        });
+        row.append(audit);
+      }
       return row;
     });
     options.replaceChildren(...cards);
@@ -561,12 +573,17 @@ function clearRebuild() {
   rebuildSelection?.controller.abort();
   rebuildRead?.abort();
   backupRead?.abort();
-  for (const key of ['letter-read', 'backup', 'destination']) clearRebuildWait(key);
+  for (const key of ['letter-read', 'backup', 'destination', 'reverse-audit']) clearRebuildWait(key);
   rebuildRead = rebuildSelection = rebuildInventory = undefined;
   letterMetadata?.controller.abort();
   letterMetadata = undefined;
   get('rebuild').hidden = get('backup').hidden = get('rebuild-summary').hidden = true;
   get('metadata-panel').hidden = get('rebuild-works').hidden = true;
+  get('reverse').hidden = get('reverse-review').hidden = get('reverse-retry').hidden = get('reverse-prepare').hidden = true;
+  get('reverse-review').open = false;
+  get('reverse-counts').replaceChildren();
+  get('reverse-details').replaceChildren();
+  say('reverse-status', '');
   for (const id of ['rebuild-metadata', 'metadata-progress', 'current-progress']) say(id, '');
   get('plan-review').open = false;
   get('rebuild-work-list').replaceChildren();
@@ -576,12 +593,26 @@ function clearRebuild() {
   get('inventory-alert').hidden = true;
 }
 
-function prepareReconstruction(plan) {
-  const { current, target, letter, useCurrentTopic } = rebuildSelection;
-  const publications = publicationPlan(plan, [...source.posts, ...(rebuildInventory?.posts ?? [])],
-    letterMetadata.result?.imported ?? new Map(), source.reference);
+function reconstructionInput(plan, publications, targetTopicId, { backupTopicId, repairOfTopicId, useCurrentTopic } = {}) {
+  const { current, letter } = rebuildSelection;
   const coverIds = plan.groups.filter(group => group.header && group.posts.length)
     .flatMap(group => [group.header, group.nextHeader].filter(Boolean).map(header => header.id));
+  return { currentTopicId: useCurrentTopic ? null : current?.id ?? null, replacementTopicId: targetTopicId,
+    ...(useCurrentTopic && { useCurrentTopic }), sourceTopicId: source.topicId,
+    ...(backupTopicId !== undefined && { backupTopicId }), ...(repairOfTopicId && { repairOfTopicId }),
+    letter, beforeId: null, ids: plan.ids, order: plan.order,
+    ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
+    ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }), ...(publications.length && { publications }) };
+}
+
+function plannedPublications(plan) {
+  return publicationPlan(plan, [...source.posts, ...(rebuildInventory?.posts ?? [])],
+    letterMetadata.result?.imported ?? new Map(), source.reference);
+}
+
+function prepareReconstruction(plan) {
+  const { target, useCurrentTopic, auditTopic, backup } = rebuildSelection;
+  const publications = plannedPublications(plan);
   const sheets = publications.filter(item => item.kind !== 'name').length;
   const pictures = publications.filter(item => item.url).length;
   const names = publications.length - sheets;
@@ -590,11 +621,8 @@ function prepareReconstruction(plan) {
     pictures && counted(pictures, 'capa nova do MyAnimeList', 'capas novas do MyAnimeList'),
     names && counted(names, 'legenda com nome do Markdown', 'legendas com nomes do Markdown'),
   ].filter(Boolean));
-  publication.prepare({ currentTopicId: useCurrentTopic ? null : current?.id ?? null, replacementTopicId: target.id,
-    ...(useCurrentTopic && { useCurrentTopic }), sourceTopicId: source.topicId,
-    backupTopicId: rebuildSelection.backup.topic.id, letter, beforeId: null, ids: plan.ids, order: plan.order,
-    ...(coverIds.length && { coverIds }), ...(plan.blockIds.length && { blockIds: plan.blockIds }),
-    ...(plan.excludeIds.length && { excludeIds: plan.excludeIds }), ...(publications.length && { publications }) }, plan.order);
+  publication.prepare(reconstructionInput(plan, publications, target.id, auditTopic ?
+    { repairOfTopicId: auditTopic.id } : { useCurrentTopic, backupTopicId: backup.topic.id }), plan.order);
   setStep('review');
 }
 
@@ -1021,7 +1049,7 @@ get('cleanup-submit').addEventListener('click', async () => {
 
 const letterLabel = letter => letter === '#' ? letterTopicTitle(letter) : 'Letra ' + letter;
 
-function startRebuild(local, letter, confirmed) {
+function startRebuild(local, letter, confirmed, audit = false) {
   clearWait('letter-status', 'letters');
   root.dispatchEvent(new Event('rhea:reference-refresh'));
   const controller = new AbortController();
@@ -1030,13 +1058,18 @@ function startRebuild(local, letter, confirmed) {
   const replacement = local.replacement;
   rebuildSelection = { channelId: local.channelId, current, currentState: local.state, candidates,
     replacementState: replacement.state, replacementTopic: replacement.state === 'found' ? replacement.topic : undefined, letter, confirmed, controller, signal: controller.signal };
+  if (audit) rebuildSelection.auditTopic = replacement.topic;
   get('rebuild-title').textContent = letter === '#' ? 'Organizar ' + letterTopicTitle(letter) : 'Organizar letra ' + letter;
   get('rebuild').hidden = false;
   get('work-tools').hidden = !confirmed;
   void loadCurrentLetter();
   renderIntakeState();
   if (!intakeFailure) void completeIntake();
-  void loadBackup(rebuildSelection);
+  if (audit) {
+    get('rebuild-title').textContent = 'Conferir ' + replacement.topic.title;
+    get('reverse').hidden = false;
+    setStep('review');
+  } else void loadBackup(rebuildSelection);
   renderRebuildPlan(rebuildInventory);
 }
 
@@ -1057,25 +1090,33 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
   const intakeWorks = groups.map(group => group.key === selection.confirmed?.group.key ?
     { ...group, title: selection.confirmed.preview.title } : group);
   const hasRequests = intakeWorks.some(group => group.posts.length && forumTitleLetter(group.title) === selection.letter);
-  const createOnly = source.complete && !hasRequests;
+  const { auditTopic } = selection;
+  const createOnly = !auditTopic && source.complete && !hasRequests;
   const ready = source.complete && (createOnly || complete);
   // Topic preparation can run while Requests is still loading. The copy plan requires the complete inventory.
   const useReplacement = createOnly || posts.length > 0 || ['missing', 'closed'].includes(selection.currentState);
   const direct = hasRequests && complete && !posts.length && selection.currentState === 'found';
-  selection.useCurrentTopic = direct;
-  selection.target = useReplacement ? selection.replacementTopic : direct ? selection.current : undefined;
+  selection.useCurrentTopic = !auditTopic && direct;
+  selection.target = auditTopic ? selection.repairTopic ?? auditTopic :
+    useReplacement ? selection.replacementTopic : direct ? selection.current : undefined;
   setReviewList('review-origins', [(!complete || posts.length) && selection.current?.title, source.title].filter(Boolean));
   setReviewList('review-target', selection.target ? [selection.target.title] : []);
   say('review-target-status', selection.target ? 'Tópico confirmado' :
     selection.localError ? 'Tópico pendente de conferência' : 'Identificando o destino…');
   const backupState = selection.backup?.state ?? 'checking';
-  const needsLocal = useReplacement && !selection.target && !selection.localError;
-  const needsBackup = selection.target && hasRequests && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
+  const needsLocal = !auditTopic && useReplacement && !selection.target && !selection.localError;
+  const needsBackup = !auditTopic && selection.target && hasRequests && !selection.backupPrepared && ['missing', 'closed'].includes(backupState);
   if (!selection.preparing && (needsLocal || needsBackup)) void prepareLetterDestinations(selection, hasRequests);
   const exceedsLimit = posts.length > rebuildLimit;
   const limitMessage = 'O leitor aceita até ' + rebuildLimit.toLocaleString('pt-BR') + ' publicações por reconstrução.';
   const plan = !ready || createOnly || exceedsLimit ? undefined : planLetterRebuild({ letter: selection.letter, currentPosts: posts, intakeWorks,
     intakePosts: source.posts, reference: source.reference, complete: true, unorderedIntake });
+  if (auditTopic) {
+    renderReviewSummary(plan, posts.length);
+    renderReverseAudit(selection, plan, exceedsLimit ? limitMessage : '');
+    refreshOperation();
+    return;
+  }
   const noRequests = 'Nenhum arquivo desta letra foi identificado em ' + source.title + '. ';
   const localStatus = selection.localError ? destinationMessage(selection.localError, selection.letter) : 'Preparando o tópico [NEW]…';
   const blocker = createOnly ? noRequests + (selection.target ? 'Tópico ' + selection.target.title + ' pronto. Nenhuma publicação foi copiada.' : localStatus) :
@@ -1110,7 +1151,8 @@ function refreshOperation() {
       waiting: intakeWait > 0, count: source?.complete ? source.posts.length : intakePublications ?? source?.posts.length ?? 0 },
     destinations: { target: Boolean(selection.target), backup: selection.backup?.state ?? 'checking',
       localError: selection.localError, backupPrepared: selection.backupPrepared && !selection.preparing,
-      createOnly: Boolean(source?.complete) && !groups.some(item => item.posts.length && forumTitleLetter(item.title) === selection.letter) },
+      createOnly: Boolean(selection.auditTopic) ||
+        (Boolean(source?.complete) && !groups.some(item => item.posts.length && forumTitleLetter(item.title) === selection.letter)) },
     sheets: run && { done: Boolean(run.done), index: run.step?.index ?? 0, total: run.step?.total ?? 0,
       failed: Boolean(run.done && (!run.result || run.result.fatal)), found: run.result?.imported.size ?? 0, works: run.works },
     write: { state: writeState.state, blocked: writeState.state === 'ready' && sheetGate().state === 'blocked' },
@@ -1130,6 +1172,140 @@ function sheetStep(run, index, total) {
 function counted(count, singular, plural) {
   return count.toLocaleString('pt-BR') + ' ' + (count === 1 ? singular : plural);
 }
+
+function renderReverseAudit(selection, plan, limitMessage) {
+  if (selection.repairTopic && plan && letterMetadata?.done) {
+    say('rebuild-status', 'Autorize a escrita para montar a versão reparada na ordem conferida.');
+    prepareReconstruction(plan);
+    return;
+  }
+  say('rebuild-status', '');
+  const status = limitMessage || (!plan ? 'Aguardando a leitura completa do tópico original e de Requests.' :
+    !plan.order.length ? 'As origens acessíveis não contêm publicações suficientes para comparar.' :
+    !source.reference ? 'Carregue o Markdown de referência para confirmar as obras e a ordem.' : '');
+  if (status) {
+    say('reverse-status', status);
+    return;
+  }
+  if (!letterMetadata?.done) {
+    say('reverse-status', 'Consultando o MyAnimeList para conferir as fichas e capas.');
+    void importLetterMetadata(plan);
+    return;
+  }
+  if (!selection.auditStarted) void checkReverseAudit(selection, plan);
+}
+
+async function checkReverseAudit(selection, plan) {
+  selection.auditStarted = true;
+  const auditInput = reconstructionInput(plan, plannedPublications(plan), selection.auditTopic.id);
+  say('reverse-status', 'Comparando a ordem, os arquivos e as legendas no Telegram…');
+  get('reverse-retry').hidden = true;
+  try {
+    const result = await inLane(() => maintenance('rebuildaudit', auditInput, selection.signal));
+    if (selection.signal.aborted) return;
+    if (result.state === 'rate_limited') {
+      recordTelegramWait(result);
+      if (pauseRebuildTask('reverse-status', 'reverse-audit', selection.auditTopic.title, 'a conferência inversa', () => {
+        if (rebuildSelection === selection) void checkReverseAudit(selection, plan);
+      })) return;
+    }
+    if (result.state !== 'rebuild_audit') {
+      say('reverse-status', result.state === 'busy' ? 'O leitor está ocupado. Tente a conferência de novo.' :
+        'A RHEA não conseguiu validar as origens e o destino. A conferência ficou pendente.');
+      return;
+    }
+    const audit = result.audit;
+    const imported = letterMetadata.result?.imported ?? new Map();
+    const unresolved = plan.groups.filter(group => group.posts.length && !imported.has(group.key))
+      .map(group => workLabel(group));
+    const coversUnavailable = new Set(auditInput.publications?.filter(item => item.kind === 'insert' && !item.url)
+      .map(item => item.id));
+    const missingArtwork = plan.groups.filter(group => {
+      const anchor = group.header?.id ?? group.lead?.[0] ?? group.posts[0]?.id;
+      return coversUnavailable.has(anchor);
+    }).map(group => workLabel(group));
+    const issues = [
+      ['Arquivos ou publicações que faltam', audit.missing],
+      ['Fichas técnicas que faltam', audit.sheets],
+      ['Capas que faltam', audit.covers],
+      ['Publicações fora de ordem', audit.order],
+      ['Conteúdo, formatação ou vínculos diferentes', audit.changed],
+      ['Publicações sem correspondência nas origens', audit.unexpected],
+      ['Publicações do registro anterior ausentes nas origens', audit.sources],
+      ['Fichas existentes sem equivalente no novo plano', audit.preserve],
+    ];
+    const needsRepair = issues.slice(0, 6).some(([, ids]) => ids.length);
+    const protectsExisting = Boolean(audit.sources.length || audit.preserve.length);
+    const groups = issues.filter(([, ids]) => ids.length).map(([label, ids]) =>
+      [label, ids.map(id => '#' + id)]);
+    if (unresolved.length) groups.push(['Obras sem ficha recuperada do catálogo', unresolved]);
+    if (missingArtwork.length) groups.push(['Obras sem capa disponível no MyAnimeList', missingArtwork]);
+    get('reverse-details').replaceChildren(...groups.map(([label, entries]) => {
+      const section = node('section');
+      const list = reviewNameList(entries);
+      for (const item of list.children) {
+        if (/^#\d+$/.test(item.textContent)) linkPublications(item, item.textContent, publicationLink);
+      }
+      section.append(node('h5', label), list);
+      return section;
+    }));
+    setReviewList('reverse-counts', [
+      counted(audit.expected, 'publicação prevista', 'publicações previstas'),
+      counted(audit.actual, 'publicação no destino', 'publicações no destino'),
+      counted(audit.matched, 'correspondência', 'correspondências'),
+    ]);
+    get('reverse-review').hidden = !groups.length;
+    const canRepair = needsRepair && !protectsExisting && sheetGate().state === 'ready';
+    get('reverse-prepare').hidden = !canRepair;
+    say('reverse-status', protectsExisting ? 'Revise as origens e as fichas existentes antes de montar a versão reparada.' :
+      canRepair ? 'Foram encontradas diferenças. O novo tópico será conferido antes de você publicar a versão reparada.' :
+      needsRepair ? 'Foram encontradas diferenças. O reparo aguarda uma importação válida do MyAnimeList.' :
+      unresolved.length || missingArtwork.length ? 'As cópias conferem com o plano. Há fichas ou capas pendentes.' :
+      'As publicações, fichas e capas do plano conferem com o destino.');
+  } catch {
+    if (!selection.signal.aborted) say('reverse-status', 'A conexão caiu durante a conferência. Tente novamente.');
+  } finally {
+    if (!selection.signal.aborted && !rebuildPaused.has('reverse-audit')) get('reverse-retry').hidden = false;
+  }
+}
+
+get('reverse-retry').addEventListener('click', () => {
+  const selection = rebuildSelection;
+  if (!selection?.auditTopic || selection.repairTopic) return;
+  selection.auditStarted = false;
+  get('reverse-prepare').hidden = get('reverse-retry').hidden = true;
+  letterMetadata?.controller.abort();
+  letterMetadata = undefined;
+  renderRebuildPlan(rebuildInventory);
+});
+
+get('reverse-prepare').addEventListener('click', async () => {
+  const selection = rebuildSelection;
+  const button = get('reverse-prepare');
+  if (!selection?.auditTopic || button.hidden || button.disabled) return;
+  button.disabled = true;
+  get('reverse-retry').hidden = true;
+  say('reverse-status', 'Preparando o tópico da versão reparada…');
+  try {
+    const result = await inLane(() => maintenance('rebuilddestinations',
+      { letter: selection.letter, target: 'repair', repairOfTopicId: selection.auditTopic.id }, selection.signal));
+    if (selection.signal.aborted) return;
+    if (result.state === 'rate_limited') recordTelegramWait(result);
+    if (result.state === 'rebuild_topic_ready' && result.channelId === selection.channelId) {
+      selection.repairTopic = result.topic;
+      button.hidden = true;
+      say('reverse-status', 'Tópico preparado. A versão atual continua disponível enquanto o reparo é montado.');
+      renderRebuildPlan(rebuildInventory);
+    } else {
+      say('reverse-status', result.state === 'rate_limited' ? telegramWaitMessage() :
+        'O leitor não pôde preparar o tópico de reparo. Confira a fila e tente novamente.');
+    }
+  } catch {
+    if (!selection.signal.aborted) say('reverse-status', 'A conexão caiu ao preparar o tópico de reparo. Tente novamente.');
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function setReviewList(id, items) {
   const list = get(id);
@@ -1714,7 +1890,7 @@ async function importLetterMetadata(plan) {
   const result = await importMetadata(plan.groups, {
     signal: controller.signal, sleep,
     lookup: query => lookupAnime(root.dataset.animeMetadataEndpoint, query, controller.signal, provider).catch(() => ({ state: 'network' })),
-    cached: query => cachedCandidates(provider, query),
+    cached: query => selection.auditTopic ? undefined : cachedCandidates(provider, query),
     remember: (query, candidate) => rememberCandidate(provider, query, candidate),
     onProgress: ({ index, total, imported }) => {
       sheetStep(run, index + 1, total);

@@ -284,7 +284,7 @@ export function alphabeticDestination(letter, topics, sourceTopicId, role = 'let
     if ((suffix ? 'replacement' : 'letter') !== role) return false;
     const name = (suffix ? label.slice(0, suffix.index) : label)
       .replace(/^(?:letter|letra)(?:\s*[-–—:]\s*| )/, '').replace(/^("|')(.*)\1$/, '$2');
-    return name.toUpperCase() === letter ||
+    return name.toUpperCase() === letter || (letter === 'B' && name === 'β') ||
       (letter === '#' && /^(?:numbers?|numeros?|(?:(?:numbers?|numeros?) )?0\s*[-–—]\s*9)$/.test(name));
   });
   // A closed topic is located but cannot receive files: it needs its own message, not "missing".

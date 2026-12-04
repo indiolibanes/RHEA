@@ -12,6 +12,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
   rebuilddestinations: 'POST', rebuildcleanuppreview: 'POST', rebuildcleanup: 'POST',
+  rebuildaudit: 'POST', rebuildpromote: 'POST',
   rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
@@ -27,6 +28,7 @@ const statusCodes = {
   rebuild_cleanup_preview: 200, rebuild_cleanup_done: 200, rebuild_cleanup_partial: 409, rebuild_cleanup_blocked: 409,
   rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
   rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
+  rebuild_audit: 200, rebuild_promoted: 200, rebuild_promote_blocked: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
 
@@ -35,7 +37,7 @@ export function operationAllowed(operation, method) {
 }
 
 export const isRebuildMaintenance = operation =>
-  ['rebuilddestinations', 'rebuildcleanuppreview', 'rebuildcleanup'].includes(operation);
+  ['rebuilddestinations', 'rebuildcleanuppreview', 'rebuildcleanup', 'rebuildpromote'].includes(operation);
 
 export function acceptsInput(operation) {
   return isRebuildMaintenance(operation) || isForumOperation(operation) || isOrganizationOperation(operation) ||
@@ -48,9 +50,16 @@ const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(val
 
 export function inputFor(operation, value) {
   if (operation === 'rebuilddestinations') {
+    if (value?.target === 'repair') return forumLetter(value.letter) && forumId(value.repairOfTopicId) &&
+      value.repairOfTopicId > 1 && Object.keys(value).length === 3 ?
+      { letter: value.letter, target: value.target, repairOfTopicId: value.repairOfTopicId } : null;
     return value && forumLetter(value.letter) &&
       ['replacement', 'backup'].includes(value.target) && Object.keys(value).length === 2 ?
       { letter: value.letter, target: value.target } : null;
+  }
+  if (operation === 'rebuildpromote') {
+    return value?.confirm === true && forumId(value.topicId) && value.topicId > 1 && Object.keys(value).length === 2 ?
+      { topicId: value.topicId, confirm: true } : null;
   }
   if (operation === 'rebuildcleanuppreview') {
     return value && forumLetter(value.letter) &&
@@ -138,6 +147,7 @@ function queueActivity(value) {
     forumId(destination?.topicId) && destination.topicId > 1;
   return { phase, ...job, letter: value.letter, ...(value.useCurrentTopic === true && { useCurrentTopic: true }), total: value.total, local: value.local,
     ...(completedDestination && { destination: { channelId: destination.channelId, topicId: destination.topicId } }),
+    ...(forumId(value.repairOfTopicId) && value.repairOfTopicId > 1 && { repairOfTopicId: value.repairOfTopicId }),
     ...(['stopped', 'archived'].includes(phase) && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),
@@ -148,6 +158,20 @@ export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
+  if (state === 'rebuild_audit') {
+    const value = extra.audit;
+    if (operation !== 'rebuildaudit' || !value || !['expected', 'actual', 'matched'].every(key =>
+        Number.isInteger(value[key]) && value[key] >= 0 && value[key] <= rebuildPublicationLimit) ||
+        value.matched > Math.min(value.expected, value.actual) || !['missing', 'unexpected', 'order', 'changed', 'sources'].every(key =>
+          Array.isArray(value[key]) && value[key].length <= rebuildPublicationLimit && value[key].every(forumId)) ||
+        !['sheets', 'covers', 'preserve'].every(key => Array.isArray(value[key]) && value[key].length <= rebuildPublicationLimit &&
+          value[key].every(forumId))) return mtprotoResult('unavailable');
+    body.audit = Object.fromEntries(['expected', 'actual', 'matched', 'missing', 'unexpected', 'order', 'changed',
+      'sources', 'sheets', 'covers', 'preserve'].map(key => [key, value[key]]));
+  }
+  if (['rebuild_promoted', 'rebuild_promote_blocked'].includes(state) && operation !== 'rebuildpromote') {
+    return mtprotoResult('unavailable');
+  }
   if (state.startsWith('rebuild_topic_') && operation !== 'rebuilddestinations') return mtprotoResult('unavailable');
   if (state.startsWith('rebuild_cleanup_') && !['rebuildcleanuppreview', 'rebuildcleanup'].includes(operation)) {
     return mtprotoResult('unavailable');
