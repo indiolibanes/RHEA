@@ -918,6 +918,34 @@ def scenario_create_only(playwright):
             del TOPICS[15]
 
 
+def scenario_reorder_without_requests(playwright):
+    fresh_state(execute=True, mal_binding=False, local_topics=[
+        {'id': 34, 'title': 'Letter X'}, {'id': 35, 'title': 'Letter X [NEW]'}])
+    TOPICS[34] = [doc(3101, '[Fixture] Xeno Archive - 02 [1080p].mkv'),
+                  doc(3102, '[Fixture] Xeno Archive - 01 [1080p].mkv')]
+    browser, page, errors = launch(playwright)
+    try:
+        open_requests(page)
+        page.get_by_role('button', name='Organizar letra X', exact=True).click()
+        authorize = page.get_by_role('button', name='Autorizar escrita')
+        expect(authorize).to_be_enabled()
+        expect(page.locator('#enrich-review-origins li')).to_have_text(['Letter X'])
+        expect(page.locator('#enrich-review-target li')).to_have_text(['Letter X [NEW]'])
+        expect(page.locator('#enrich-backup')).to_be_hidden()
+        expect(page.locator('#enrich-stage-sheets')).to_contain_text('Preservadas')
+        expect(page.locator('#enrich-plan-sources')).to_contain_text('Nenhum arquivo desta letra foi identificado em Requests')
+        assert state['verified_order'] == [3102, 3101]
+        assert not state['publications'] and not copies() and not lookups
+        authorize.click()
+        advance_until(page, lambda: page.locator('#enrich-write-telegram').is_visible())
+        expect(page.locator('#enrich-write-telegram')).to_have_attribute('href', 'https://t.me/c/22222/35')
+        assert [call[0] for call in copies()] == ['rebuildapprove']
+        assert not ('forumtopics', 'backup', None) in calls and not errors, (calls, errors)
+    finally:
+        browser.close()
+        del TOPICS[34]
+
+
 def scenario_empty_current(playwright):
     fresh_state(empty_current=True, local_topics=[{'id': 32, 'title': 'Letra K'}])
     old = TOPICS[30]
@@ -1324,6 +1352,7 @@ if __name__ == '__main__':
             scenario_intake_busy(playwright)
             scenario_numeric_topics_before_requests_complete(playwright)
             scenario_create_only(playwright)
+            scenario_reorder_without_requests(playwright)
             scenario_empty_current(playwright)
             scenario_automatic_current_topic(playwright)
             scenario_backup_closed(playwright)
