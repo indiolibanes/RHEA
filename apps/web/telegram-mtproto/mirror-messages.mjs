@@ -4,7 +4,7 @@ import { mirrorLimit, mirrorTestTopic } from '../src/rhea/library/mirror-contrac
 import { insertedCovers, rebuildIntakeScan, rebuildLimit, rebuildPublicationLimit } from '../src/rhea/library/organization-contract.mjs';
 import { captionWithReleaseName, hasReleaseCaption } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
-import { belongsToGeneral, topicEmptiness } from './forum.mjs';
+import { belongsToGeneral, topicEmptiness, topicPageRows } from './forum.mjs';
 
 export class MirrorPreflightError extends Error {
   constructor(side, code, postId, detail, context = {}) {
@@ -481,19 +481,26 @@ function organizedSource(result, channelId, topicId, orderedIds, reject, {
   return { posts: ordered, revision: covered.map(item => [item.id, item.editDate ?? null]) };
 }
 
-// Reads a topic newest-first in pages of forumPageSize and verifies each page: strictly descending ids,
+// Reads a topic newest-first and verifies each page: strictly descending ids,
 // consistent offsets, a stable total and no inexact results. `stop` decides when enough was read.
 async function verifiedPages(page, topicId, { budget, countLimit, stop }, reject) {
+  const limit = 100;
+  const maxPages = Math.ceil(budget / forumPageSize) + 1;
   const rows = [];
   let count;
-  for (let offset = 0, pages = 0; pages < Math.ceil(budget / forumPageSize) + 1; pages++) {
-    const result = await page(offset, forumPageSize);
-    const messages = result?.messages;
-    if (!Array.isArray(messages) || messages.length > forumPageSize || result.inexact ||
+  for (let offset = 0, pages = 0; pages < maxPages && rows.length <= budget; pages++) {
+    let result = await page(offset, limit);
+    let slice = topicPageRows(result, offset, limit);
+    if (slice?.overlap && !slice.rows.length) {
+      result = await page(offset, limit, offset);
+      slice = topicPageRows(result, offset, limit);
+      if (slice?.overlap) return reject('history_unverified');
+    }
+    const messages = slice?.rows;
+    if (!messages || result.inexact ||
         (messages.length && result.offsetIdOffset != null &&
           (!Number.isInteger(result.offsetIdOffset) || result.offsetIdOffset < 0 ||
-            Math.abs(result.offsetIdOffset - rows.length) > 1)) ||
-        messages.some((item, i) => !forumId(item?.id) || (i ? item.id >= messages[i - 1].id : offset && item.id >= offset))) {
+            Math.abs(result.offsetIdOffset - rows.length) > 1))) {
       return reject('history_unverified');
     }
     if (Number.isInteger(result.count)) {
@@ -503,8 +510,8 @@ async function verifiedPages(page, topicId, { budget, countLimit, stop }, reject
     } else if (result.className !== 'messages.Messages') return reject('history_unverified');
     rows.push(...messages);
     if (countLimit !== undefined && rows.length > countLimit) return reject('history_limit');
-    // A short page is the last one: Telegram returns fewer than the requested limit only at the end of the history.
-    const end = messages.length < forumPageSize || messages.at(-1).id <= topicId;
+    const end = !messages.length || messages.at(-1).id <= topicId ||
+      (result.messages.length < limit && (count === undefined || count === rows.length));
     if (end || stop(rows, messages)) {
       if (end && count !== undefined && Math.abs(count - rows.length) > 1) return reject('history_unverified');
       return { rows, count, complete: end };
@@ -595,8 +602,8 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
       },
       async read({ requireEmpty = false } = {}) {
         const ordered = (organization && side === 'source') || (rebuild && side === 'intake');
-        const page = (offsetId, limit) => resolve(new Api.messages.GetReplies({
-          peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: 0,
+        const page = (offsetId, limit, maxId = 0) => resolve(new Api.messages.GetReplies({
+          peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId, minId: 0, hash: 0,
         }), 'history_unverified');
         if (rebuild && !ordered && !requireEmpty) {
           const limit = side === 'source' ? rebuildLimit : rebuildPublicationLimit;

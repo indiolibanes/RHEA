@@ -48,10 +48,7 @@
         <h3 id="enrich-letter-title" class="library-card-title" tabindex="-1">Letras prontas para organizar</h3>
         <p class="library-note">Escolha uma letra. A RHEA organiza o histórico e os arquivos de Requests, confere o [NEW] e o backup e pede uma única autorização.</p>
         <p id="enrich-letter-status" role="status"></p>
-        <div class="library-actions">
-          <button class="editorial-action" id="enrich-load-more" type="button" aria-describedby="enrich-page-status" hidden>Ler páginas anteriores do tópico</button>
-        </div>
-        <p id="enrich-page-status" role="status"></p>
+        <button class="editorial-action" id="enrich-retry-inventory" type="button" aria-describedby="enrich-letter-status" hidden>Tentar novamente</button>
         <ul id="enrich-letter-options" class="library-letter-plans"></ul>
         <div class="library-actions">
           <button id="enrich-refresh-letters" class="editorial-action" type="button">Atualizar tópicos</button>
@@ -151,7 +148,10 @@
           <p id="enrich-rebuild-wait-timer" class="library-wait" role="timer"></p>
         </div>
         <p id="enrich-current-inventory" role="status"></p>
-        <p id="enrich-rebuild-requests" role="status"></p>
+        <div id="enrich-inventory-alert" hidden>
+          <p id="enrich-rebuild-requests" role="status"></p>
+          <button class="editorial-action" id="enrich-retry-requests" type="button">Tentar novamente</button>
+        </div>
         <p id="enrich-backup" hidden><span id="enrich-backup-status" role="status"></span>
           <button id="enrich-retry-destinations" class="editorial-action" type="button" hidden>Conferir destinos de novo</button>
         </p>

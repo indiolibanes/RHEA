@@ -580,11 +580,11 @@ test('rechecks a stopped queue and resumes only after the saved source and both 
     }
     assert.fail('The queue did not reach the expected state');
   };
-  await waitFor(activity => activity.local === 48);
+  await waitFor(activity => activity.local === 36);
   w.fault.hidePublicationReads = 1;
   w.fault.hidePublicationReadsAfter = 72;
   const stopped = await waitFor(activity => activity.phase === 'stopped');
-  assert.equal(stopped.local, 48);
+  assert.equal(stopped.local, 36);
   assert.equal(stopped.canResume, true);
   assert.deepEqual(stopped.issue, { side: 'local', code: 'destination_changed', detail: 'different_ids',
     missingCount: 72, postId: w.store[9][0].id });

@@ -41,6 +41,8 @@ let discoveredIndex;
 let discoveryRead;
 const metadataCache = new Map();
 let letterMetadata;
+let intakeReader;
+let intakeFailure;
 
 function telegramWait() {
   return pause.remaining();
@@ -299,11 +301,9 @@ function load(input, reuseIndex) {
   if (!input || input.channelId !== source?.channelId) {
     for (const count of topicSeriesReads.values()) count.controller.abort();
     topicSeriesReads.clear();
-    get('page-status').textContent = '';
-    get('load-more').disabled = false;
+    resetIntake();
   } else if (input.topicId !== source?.topicId) {
-    get('page-status').textContent = '';
-    get('load-more').disabled = false;
+    resetIntake();
   }
   letterDiscovery?.abort();
   letterDiscovery = undefined;
@@ -318,21 +318,14 @@ function load(input, reuseIndex) {
   select.replaceChildren(...groups.map(item => Object.assign(node('option', item.title +
     (item.season !== undefined ? ' · Temporada ' + item.season : ' · Temporada a conferir')), { value: item.key })));
   get('form').hidden = !groups.length;
-  get('load-more').hidden = !input || input.complete;
-  describeSource(input, result);
+  describeSource(input);
   selectGroup();
   if (input) void discoverLetters(false, reuseIndex);
 }
 
-function describeSource(input, result) {
-  get('source').textContent = input ? [
-    input.title,
-    groups.length ? groups.length + (groups.length === 1 ? ' obra ou temporada detectada' : ' obras ou temporadas detectadas')
-      : 'Nenhuma obra identificada. Confira os nomes dos arquivos ou carregue sua lista Markdown.',
-    result.unassigned ? result.unassigned + (result.unassigned === 1 ? ' arquivo sem obra' : ' arquivos sem obra') : '',
-    result.unassignedPosts?.length ? 'Nomes não identificados: ' + result.unassignedPosts.map(post => '#' + post.id + ' ' + (post.filename || '(sem nome)') + (post.reason === 'conflicting_identity' ? ' (título, edição ou numeração em conflito)' : '')).join('; ') : '',
-    input.complete ? '' : 'Inventário parcial',
-  ].filter(Boolean).join(' · ') : 'Aguardando o inventário do Telegram.';
+function describeSource(input) {
+  get('source').textContent = input?.complete ?
+    groups.length + (groups.length === 1 ? ' obra ou temporada disponível' : ' obras ou temporadas disponíveis') : '';
 }
 
 function providerLink(text, url) {
@@ -478,7 +471,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
   if (!keep) options.replaceChildren();
   retry.hidden = true;
   retry.disabled = true;
-  if (!keep) status.textContent = 'Identificando os tópicos das letras encontradas em ' + intake.title + '…';
+  if (!keep) status.textContent = '';
   try {
     // A complete index read for the same forum is reused when only the Requests pages changed.
     const pending = keep ? Promise.resolve(reuseIndex) :
@@ -526,8 +519,8 @@ async function discoverLetters(refresh = false, reuseIndex) {
       });
       if (rebuildSelection?.letter === letter) button.setAttribute('aria-current', 'true');
       row.append(node('strong', letterLabel(letter)),
-        node('span', intake.title + ' · ' + seriesLabel(series) + ' · ' + files +
-          (files === 1 ? ' arquivo' : ' arquivos') + (intake.complete ? '' : ' · leitura parcial')),
+        ...(intake.complete ? [node('span', intake.title + ' · ' + seriesLabel(series) + ' · ' + files +
+          (files === 1 ? ' arquivo' : ' arquivos'))] : []),
         node('span', currentLabel), node('span', targetLabel));
       if (current.topic) row.append(topicSeriesControls(index.channelId, current.topic, letter));
       row.append(button);
@@ -535,9 +528,8 @@ async function discoverLetters(refresh = false, reuseIndex) {
     });
     options.replaceChildren(...cards);
     retry.hidden = !needsRefresh;
-    status.textContent = (cards.length === 1 ? '1 letra detectada.' : cards.length + ' letras detectadas.') +
-      (intake.complete ? '' : ' Lendo as páginas restantes de ' + intake.title + ' para contar todas as séries…');
-    if (!intake.complete) void completeIntake();
+    renderIntakeState();
+    if (!intake.complete && !intakeFailure) void completeIntake();
   } catch {
     if (!request.signal.aborted) {
       status.textContent = 'Não foi possível conferir os tópicos. Tente atualizar.';
@@ -562,10 +554,8 @@ get('refresh-letters').addEventListener('click', () => {
 function clearRebuild() {
   rebuildSelection?.controller.abort();
   rebuildRead?.abort();
-  requestsRead?.abort();
   backupRead?.abort();
-  requestsRead = undefined;
-  for (const key of ['letter-read', 'backup', 'requests', 'destination']) clearRebuildWait(key);
+  for (const key of ['letter-read', 'backup', 'destination']) clearRebuildWait(key);
   rebuildRead = rebuildSelection = rebuildInventory = undefined;
   letterMetadata?.controller.abort();
   letterMetadata = undefined;
@@ -574,7 +564,8 @@ function clearRebuild() {
   get('rebuild-metadata').textContent = '';
   get('rebuild-work-list').replaceChildren();
   get('work-tools').hidden = false;
-  for (const id of ['current-inventory', 'rebuild-requests', 'rebuild-status']) get(id).textContent = '';
+  for (const id of ['current-inventory', 'rebuild-status']) get(id).textContent = '';
+  get('inventory-alert').hidden = true;
 }
 
 function prepareReconstruction(plan) {
@@ -751,7 +742,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   const request = new AbortController();
   rebuildRead = request;
   selection.currentConflict = false;
-  feedback.textContent = selection.current ? 'Lendo ' + label + '…' : 'Conferindo os tópicos de ' + label + '…';
+  feedback.textContent = '';
   let result;
   try {
     result = await inLane(async () => {
@@ -763,7 +754,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
       }
       return readCurrentLetter(selection, request.signal, partial => {
         if (request.signal.aborted || rebuildSelection !== selection) return;
-        feedback.textContent = label + ' · ' + partial.posts.length + ' publicações lidas · leitura em andamento.';
+        if (!partial.posts.length || rebuildInventory?.posts?.length) return;
         rebuildInventory = partial;
         renderRebuildPlan(partial);
       });
@@ -776,8 +767,7 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   if (request.signal.aborted || rebuildSelection !== selection) return;
   if (result.posts) {
     rebuildInventory = { posts: result.posts, complete: result.complete };
-    feedback.textContent = label + ' · ' + result.posts.length + ' publicações lidas' + (result.complete ? '.' :
-      ' · leitura parcial.');
+    if (!result.complete) feedback.textContent = 'O tópico excede o limite de publicações para esta cópia.';
     renderRebuildPlan(rebuildInventory);
     return;
   }
@@ -798,7 +788,6 @@ async function loadCurrentLetter({ restarted = false } = {}) {
   if (result.state === 'stale' && !restarted) {
     // The adapter no longer accepts the saved cursor: read again from the start, once.
     selection.letterRead = undefined;
-    feedback.textContent = 'O ponto de leitura de ' + label + ' deixou de valer. Relendo o tópico desde o início…';
     void loadCurrentLetter({ restarted: true });
     return;
   }
@@ -811,50 +800,7 @@ get('rebuild-review').addEventListener('click', () => {
   if (rebuildSelection && !telegramWait()) void loadCurrentLetter();
 });
 
-// Requests is read to the end while a letter is under review, so the preview can become complete by itself.
-let requestsRead;
 const requestsPageLimit = rebuildIntakeScan / forumPageSize;
-async function continueRequests() {
-  const context = rebuildSelection;
-  const status = get('rebuild-requests');
-  if (!context || !source || requestsRead || pause.waiting('requests')) return;
-  if (source.complete) {
-    status.textContent = source.title + ' lido por completo · ' + source.posts.length + ' publicações.';
-    return;
-  }
-  if (context.requestsPages >= requestsPageLimit) {
-    status.textContent = 'O histórico de ' + source.title + ' excede o limite de leitura automática.';
-    get('rebuild-status').textContent = 'A RHEA interrompeu a conferência antes de autorizar a cópia.';
-    return;
-  }
-  const request = new AbortController();
-  requestsRead = request;
-  status.textContent = 'Lendo páginas anteriores de ' + source.title + ' · ' + source.posts.length + ' publicações lidas…';
-  let result;
-  try {
-    result = await inLane(() => request.signal.aborted ? { state: 'aborted' } : readSourcePage(source.topicId, source.channelId));
-  } catch {
-    result = { state: 'unavailable' };
-  } finally {
-    if (requestsRead === request) requestsRead = undefined;
-  }
-  if (request.signal.aborted || rebuildSelection !== context) return;
-  if (result.state === 'ok') {
-    context.requestsPages++;
-    void continueRequests();
-    return;
-  }
-  if (result.state === 'rate_limited') {
-    pause.record(result);
-    if (pauseRebuildTask('rebuild-requests', 'requests', source.title, 'a leitura de ' + source.title, () => {
-      if (rebuildSelection === context) void continueRequests();
-    })) return;
-  } else {
-    status.textContent = 'Não foi possível ler as páginas anteriores de ' + source.title + '.';
-  }
-  status.textContent += ' Use Ler páginas anteriores do tópico para tentar de novo.';
-  get('load-more').hidden = false;
-}
 
 // Check the backup even when the group of origin cannot be written to or has no incoming files.
 let backupRead;
@@ -1055,13 +1001,14 @@ function startRebuild(local, letter, confirmed) {
   const candidates = local.candidates;
   const replacement = local.replacement;
   rebuildSelection = { channelId: local.channelId, current, currentState: local.state, candidates,
-    replacementState: replacement.state, replacementTopic: replacement.state === 'found' ? replacement.topic : undefined, letter, confirmed, requestsPages: 0, controller, signal: controller.signal };
+    replacementState: replacement.state, replacementTopic: replacement.state === 'found' ? replacement.topic : undefined, letter, confirmed, controller, signal: controller.signal };
   get('rebuild-title').textContent = letter === '#' ? 'Organizar títulos numéricos (#)' : 'Organizar letra ' + letter;
   get('rebuild-targets').textContent = [current?.title, source.title].filter(Boolean).join(' + ');
   get('rebuild').hidden = false;
   get('work-tools').hidden = !confirmed;
   void loadCurrentLetter();
-  void continueRequests();
+  renderIntakeState();
+  if (!intakeFailure) void completeIntake();
   void loadBackup(rebuildSelection);
   renderRebuildPlan(rebuildInventory);
 }
@@ -1107,7 +1054,7 @@ function renderRebuildPlan({ posts = [], complete = false } = {}) {
     exceedsLimit ? limitMessage :
     useReplacement && !selection.target ? localStatus :
     !ready ? (selection.currentConflict ? 'A cópia aguarda a resolução dos tópicos com publicações.' :
-      'A cópia aguarda a leitura completa dos tópicos de origem.') :
+      intakeFailure ? '' : 'Preparando a prévia…') :
     !selection.target ? localStatus :
     backupState !== 'found' ? (backupState === 'checking' ? 'Localizando o destino no backup…' : 'Aguardando a validação do backup.') :
     !plan.ids.length ? 'Há arquivos desta letra em ' + source.title + ' que precisam de revisão antes da cópia.' :
@@ -1280,7 +1227,7 @@ get('check-destinations').addEventListener('click', async () => {
     if (found === 2) {
       const choice = group();
       const blocker = unorderedIntake ? 'Para origens misturadas, use a reconstrução em um tópico [NEW] para conferir os vínculos.' :
-        !source.complete ? 'Toque em "Ler páginas anteriores do tópico" até o fim antes de publicar.' :
+        !source.complete ? (intakeFailure || 'A prévia ainda está sendo preparada.') :
         preview.sorted.length > mirrorLimit ? 'O piloto permite até ' + mirrorLimit + ' arquivos por obra.' :
         choice.posts.some(post => post.protected) ? 'O Telegram protege um ou mais arquivos contra cópia.' :
         choice.duplicate || choice.missingEpisode || choice.albumReview || preview.countMismatch || preview.editionReview ?
@@ -1517,8 +1464,7 @@ function refreshSource(snapshot) {
     select.replaceChildren(...groups.map(item => Object.assign(node('option', item.title +
       (item.season !== undefined ? ' · Temporada ' + item.season : ' · Temporada a conferir')), { value: item.key })));
     if ([...select.options].some(option => option.value === key)) select.value = key;
-    get('load-more').hidden = snapshot.complete;
-    describeSource(snapshot, result);
+    describeSource(snapshot);
     // Refresh the letter cards from the index already read; never read the topic list again for this.
     if (discoveredIndex) void discoverLetters(false, discoveredIndex);
     return;
@@ -1529,43 +1475,9 @@ function refreshSource(snapshot) {
     select.value = keep.key;
     selectGroup();
     title.value = keep.title;
-    status.textContent = 'Inventário atualizado com ' + snapshot.posts.length +
-      (snapshot.posts.length === 1 ? ' publicação lida' : ' publicações lidas') +
-      (snapshot.complete ? '. O tópico está completo.' : '. Ainda há páginas anteriores.') + ' Busque ou confirme a obra novamente.';
   }
 }
 
-get('load-more').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  const intake = source;
-  if (!intake || button.disabled) return;
-  const sameTopic = () => source?.topicId === intake.topicId && source.channelId === intake.channelId;
-  button.disabled = true;
-  say('page-status', 'Lendo a página anterior de ' + intake.title + '…');
-  let before;
-  let result;
-  try {
-    result = await inLane(() => {
-      if (!sameTopic()) return { state: 'changed' };
-      before = source.posts.length;
-      return readSourcePage(intake.topicId, intake.channelId, { recoverCursor: true });
-    });
-  } catch {
-    result = { state: 'unavailable' };
-  } finally {
-    if (sameTopic()) button.disabled = false;
-  }
-  if (!sameTopic()) return;
-  if (result.state !== 'ok') {
-    say('page-status', result.state === 'rate_limited' ? telegramWaitMessage() : forumReadMessage(result.state));
-    return;
-  }
-  const newPosts = source.posts.length - before;
-  say('page-status', (result.restarted ? 'Leitura reiniciada após o ponto de leitura expirar. ' :
-    newPosts > 0 ? newPosts + (newPosts === 1 ? ' publicação carregada. ' : ' publicações carregadas. ') : '') +
-    source.posts.length + ' no inventário de ' + source.title + (source.complete ? ' · leitura completa.' : ' · há páginas anteriores.'));
-  if (rebuildSelection && !source.complete) void continueRequests();
-});
 root.addEventListener('rhea:telegram-hide', reset);
 root.addEventListener('rhea:forum-clear', reset);
 root.addEventListener('rhea:forum-inventory-change', () => {
@@ -1834,38 +1746,65 @@ for (const event of ['rhea:mal-state', 'rhea:mal-client-ready']) {
   });
 }
 
-// The letter cards count every series waiting in Requests, so the whole topic is read once, page by page,
-// in the same Telegram lane as the other reads. Each page refreshes the cards.
-let intakeReading = false;
+// One background scan serves both the letter cards and the write preview.
+function resetIntake() {
+  intakeReader?.abort();
+  intakeReader = intakeFailure = undefined;
+  pause.cancel('intake');
+  renderIntakeState();
+}
+
+function renderIntakeState() {
+  say('letter-status', intakeFailure || '');
+  say('rebuild-requests', intakeFailure || '');
+  get('inventory-alert').hidden = !rebuildSelection || !intakeFailure;
+  get('retry-inventory').hidden = !intakeFailure;
+}
+
 async function completeIntake() {
-  if (intakeReading || rebuildSelection || !source || source.complete) return;
-  intakeReading = true;
-  const { topicId, channelId, title } = source;
-  const pending = () => !rebuildSelection && source?.topicId === topicId && source.channelId === channelId && !source.complete;
-  const retry = message => {
-    say('letter-status', message + ' Use Ler páginas anteriores do tópico para continuar.');
-    get('load-more').hidden = false;
-  };
+  if (intakeReader || pause.waiting('intake') || !source || source.complete) return;
+  const reader = new AbortController();
+  intakeReader = reader;
+  intakeFailure = undefined;
+  renderIntakeState();
+  const { topicId, channelId } = source;
+  let restarted = false;
+  let failed = 0;
+  let page = 0;
   try {
-    for (let page = 0; page < requestsPageLimit && pending(); page++) {
-      const result = await inLane(() => pending() ? readSourcePage(topicId, channelId) : { state: 'changed' });
-      if (!pending()) return;
-      if (result.state === 'ok') continue;
+    while (page < requestsPageLimit && !reader.signal.aborted) {
+      const result = await inLane(() => reader.signal.aborted ? { state: 'changed' } :
+        readSourcePage(topicId, channelId, { recoverCursor: !restarted }));
+      if (reader.signal.aborted || result.complete) return;
+      if (result.state === 'ok') {
+        restarted ||= result.restarted === true;
+        failed = 0;
+        page = result.restarted ? 1 : page + 1;
+        continue;
+      }
       if (result.state === 'rate_limited') {
         pause.record(result);
-        if (!waitAndResume('letter-status', 'letters', 'a leitura de ' + title, () => {
-          if (pending()) void completeIntake();
-        })) get('load-more').hidden = false;
-        return;
+        if (pause.wait('intake', { resume: () => { if (!reader.signal.aborted) void completeIntake(); } })) return;
       }
-      retry(result.state === 'busy' ? 'Outra leitura interrompeu a contagem de ' + title + '.' :
-        'A contagem de ' + title + ' está parcial. ' + forumReadMessage(result.state));
+      if (['busy', 'unavailable', 'forum_changed'].includes(result.state) && failed < 2) {
+        await new Promise(resolve => setTimeout(resolve, ++failed * 750));
+        continue;
+      }
+      intakeFailure = 'Não foi possível preparar a prévia. ' + forumReadMessage(result.state);
       return;
     }
-    if (pending()) retry('A leitura automática de ' + title + ' atingiu o limite de páginas.');
+    if (!reader.signal.aborted) intakeFailure = 'O inventário passou do limite de publicações. Tente retomar para concluir.';
   } catch {
-    if (pending()) retry('Não foi possível concluir a leitura de ' + title + '.');
+    if (!reader.signal.aborted) intakeFailure = 'Não foi possível preparar a prévia. Tente novamente.';
   } finally {
-    intakeReading = false;
+    if (intakeReader === reader) {
+      intakeReader = undefined;
+      renderIntakeState();
+      if (intakeFailure && rebuildSelection) renderRebuildPlan(rebuildInventory);
+    }
   }
+}
+
+for (const id of ['retry-inventory', 'retry-requests']) {
+  get(id).addEventListener('click', () => void completeIntake());
 }

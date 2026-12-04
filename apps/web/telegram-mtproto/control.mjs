@@ -14,7 +14,8 @@ const enrollmentTtl = 5 * 60_000;
 // The background queue is not bound to an HTTP request: it may use a longer deadline and larger batches, which
 // means fewer destination verifications per published post.
 const backgroundDeadline = 120_000;
-const backgroundBatchSize = 24;
+const backgroundBatchSize = 36;
+const backgroundSendWindowMs = 70_000;
 const maxReaderFailures = 5;
 const confirmationRetryMs = [1000, 3000, 9000];
 const startCooldown = 60_000;
@@ -405,9 +406,11 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const readStatus = action === 'mirrorstatus' || (tracked &&
         (action === 'mirrorpreview' || (action === 'mirrornext' && !background)));
       const generation = rebuildGeneration;
+      const sendUntil = background ? performance.now() + backgroundSendWindowMs : Infinity;
       const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
-          { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () => Boolean(cancellation) || generation !== rebuildGeneration }) }),
+          { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () =>
+            Boolean(cancellation) || generation !== rebuildGeneration || performance.now() >= sendUntil }) }),
         background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
           rebuild ? { deadline: rebuildDeadline } : undefined);
       if (rebuild && action === 'mirrorpreview') {

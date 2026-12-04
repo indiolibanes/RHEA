@@ -86,9 +86,6 @@ function notifyInventoryChanged() {
 function refreshButtons() {
   get('load').disabled = Boolean(active);
   const selected = current();
-  get('more-posts').hidden = !requestsTopicId || selected?.next === null;
-  get('more-posts').disabled = Boolean(active);
-  get('more-posts').textContent = selected ? 'Ler página anterior do tópico' : 'Ler tópico';
   get('organize').hidden = !selected;
   get('organize').disabled = Boolean(active);
 }
@@ -123,20 +120,20 @@ function cancelPausedRead() {
   if (line?.id === 'forum-wait') line.hidden = true;
 }
 
-async function read(operation, input, retry) {
+async function read(operation, input, retry, quiet = false) {
   if (active) return null;
   lastFailure = undefined;
   cancelPausedRead();
   // The Telegram pause is shared with the letter review: no read is sent before the deadline.
   if (sharedTelegramPause.remaining()) {
     lastFailure = { state: 'rate_limited', retryAfter: sharedTelegramPause.remaining() };
-    pauseRead(operation, retry);
+    if (!quiet) pauseRead(operation, retry);
     return null;
   }
   const request = new AbortController();
   active = request;
   refreshButtons();
-  status.textContent = operation === 'forumtopics' ? 'Buscando tópicos no Telegram…' : 'Carregando publicações do tópico…';
+  if (!quiet) status.textContent = 'Preparando o catálogo…';
   try {
     const response = await fetch(endpoint + '?op=' + operation, { method: 'POST', credentials: 'same-origin',
       redirect: 'error', cache: 'no-store', signal: request.signal, headers: { 'Content-Type': 'application/json' },
@@ -147,14 +144,14 @@ async function read(operation, input, retry) {
       lastFailure = { state: result.state ?? 'unavailable' };
       if (result.state === 'rate_limited') {
         lastFailure = sharedTelegramPause.record(result);
-        pauseRead(operation, retry);
-      } else status.textContent = forumReadMessage(result.state);
+        if (!quiet) pauseRead(operation, retry);
+      } else if (!quiet) status.textContent = forumReadMessage(result.state);
       return null;
     }
     return result.forum;
   } catch {
     lastFailure = { state: 'unavailable' };
-    if (!request.signal.aborted) status.textContent = 'Não foi possível ler o inventário.';
+    if (!quiet && !request.signal.aborted) status.textContent = 'Não foi possível ler o inventário.';
     return null;
   } finally {
     if (request === active) { active = undefined; refreshButtons(); }
@@ -193,13 +190,13 @@ async function readTopics(next, pages = 0) {
   await readPosts();
 }
 
-async function readPosts(retry = true, restart = false) {
+async function readPosts(retry = true, restart = false, quiet = false) {
   const topicId = requestsTopicId;
   if (!topics.has(topicId)) return false;
   const existing = current();
   const selected = (!restart && existing) || { next: null, posts: new Map(), metadata: existing?.metadata };
   const data = await read('forumpage', { topicId, cursor: selected.next },
-    retry ? () => { if (requestsTopicId === topicId) void readPosts(); } : undefined);
+    retry ? () => { if (requestsTopicId === topicId) void readPosts(); } : undefined, quiet);
   if (!data) return false;
   if (data.channelId !== channelId || data.topicId !== topicId) {
     reset();
@@ -207,13 +204,19 @@ async function readPosts(retry = true, restart = false) {
     lastFailure = { state: 'changed' };
     return false;
   }
+  if (selected.next !== null && (data.next === selected.next || data.posts.some(post => selected.posts.has(post.id)))) {
+    lastFailure = { state: 'forum_changed' };
+    return false;
+  }
   for (const post of data.posts) selected.posts.set(post.id, post);
   selected.next = data.next;
   inventories.set(topicId, selected);
-  notifyInventoryChanged();
-  describeTopic(selected);
-  refreshButtons();
-  render();
+  if (!quiet || selected.next === null) {
+    notifyInventoryChanged();
+    status.textContent = 'Catálogo disponível.';
+    refreshButtons();
+    render();
+  }
   return true;
 }
 
@@ -221,23 +224,15 @@ async function readPosts(retry = true, restart = false) {
 // state so the caller can wait for the Telegram deadline and continue from the same cursor.
 export async function readSourcePage(topicId, channel, { recoverCursor = false } = {}) {
   if (requestsTopicId !== topicId || channel !== channelId) return { state: 'changed' };
-  if (current()?.next === null) return { state: 'ok' };
+  if (current()?.next === null) return { state: 'ok', complete: true };
   if (active) return { state: 'busy' };
   // The letter review schedules its own resumption for this read.
-  if (await readPosts(false)) return { state: 'ok' };
+  if (await readPosts(false, false, true)) return { state: 'ok', complete: current()?.next === null };
   if (recoverCursor && lastFailure?.state === 'forum_cursor_invalid' &&
-      requestsTopicId === topicId && channel === channelId && await readPosts(false, true)) {
-    return { state: 'ok', restarted: true };
+      requestsTopicId === topicId && channel === channelId && await readPosts(false, true, true)) {
+    return { state: 'ok', complete: current()?.next === null, restarted: true };
   }
   return lastFailure ?? { state: 'unavailable' };
-}
-
-function describeTopic(selected) {
-  const name = topics.get(requestsTopicId).title;
-  const fileCount = [...selected.posts.values()].filter(post => post.kind === 'document').length;
-  const count = fileCount === 0 ? 'Nenhum arquivo encontrado nas publicações carregadas.' :
-    (fileCount === 1 ? '1 arquivo disponível para organizar.' : fileCount + ' arquivos disponíveis para organizar.');
-  status.textContent = name + ' · ' + count + (selected.next ? ' Há páginas anteriores para carregar.' : ' Fim do tópico.');
 }
 
 function postLine(post, referenceMatch, topicId) {
@@ -353,7 +348,6 @@ function reset() {
 }
 
 get('load').addEventListener('click', () => readTopics(null));
-get('more-posts').addEventListener('click', () => void readPosts());
 get('more-results').addEventListener('click', () => { visible += 80; render(); });
 get('query').addEventListener('input', () => { visible = 80; render(); });
 async function refreshReference() {
