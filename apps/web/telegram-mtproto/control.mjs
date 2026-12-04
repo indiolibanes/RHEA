@@ -21,6 +21,14 @@ const confirmationRetryMs = [1000, 3000, 9000];
 const startCooldown = 60_000;
 const errorCode = error => error?.errorMessage;
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED', 'CHANNEL_INVALID']);
+const retryableReaderFailure = code => !code || /^(?:TIMEOUT|RPC_CALL_FAIL|RPC_MCGET_FAIL|INTERNAL(?:_SERVER_ERROR)?|MSG_WAIT_FAILED|FILE_REFERENCE_(?:\d+_)?(?:EXPIRED|EMPTY|INVALID))$/.test(code);
+
+function recheckOnStartup(issue) {
+  if (issue?.code === 'retries_exhausted') return retryableReaderFailure(issue.telegramCode);
+  return issue?.code === 'destination_changed' && issue.detail === 'different_post' &&
+    issue.fields?.length === 1 && issue.fields[0] === 'format' &&
+    issue.formatKinds?.length === 1 && issue.formatKinds[0] === 'Url' && issue.formatExtra > 0 && issue.formatMissing === 0;
+}
 
 function matchesSecret(header, key) {
   const input = Buffer.from(header ?? '');
@@ -47,6 +55,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let queueLoading = false;
   let queuedPlan;
   let recoveryJob;
+  let checkingSavedBlock = false;
   let executingRebuild;
   let queueTimer;
   let restoreRetry;
@@ -69,6 +78,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (await archiveCancelledRebuild(config, job)) {
         clearTimeout(queueTimer);
         queuedPlan = recoveryJob = organization = confirmationStep = measurements = undefined;
+        checkingSavedBlock = false;
         failures = confirmationAttempts = 0;
       }
       cancellation = undefined;
@@ -117,21 +127,26 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
     const retryAt = Math.max(waitFor('read', 'write'), log.retryAt);
     if (retryAt > now()) return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - now()) / 1000) };
-    const saved = await store.read();
-    if (!saved) return { state: 'disconnected' };
     const plan = log.selection;
-    const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now, archive?.path);
-    const result = await withClient(saved, client => controller.handle('mirrorresume', {}, client), { deadline: rebuildDeadline });
+    const result = await verifySavedRebuild(plan, archive?.path);
     if (result.state === 'mirror_changed') return { state: 'rebuild_resume_conflict', issue: result.issue };
     if (result.state !== 'mirror_progress' || cancellation || (archive && recoveryJob !== job)) return result;
     if (archive) await activateArchivedRebuild(config, archive.path, completed);
     recoveryJob = undefined;
     queueEnabled = true;
     queuedPlan = plan;
+    checkingSavedBlock = false;
     organization = measurements = confirmationStep = undefined;
     failures = confirmationAttempts = 0;
     scheduleRebuild(1000);
     return { state: 'rebuild_resume_requested' };
+  }
+
+  async function verifySavedRebuild(plan, path, deadline = rebuildDeadline) {
+    const saved = await store.read();
+    if (!saved) return { state: 'disconnected' };
+    const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now, path);
+    return withClient(saved, client => controller.handle('mirrorresume', {}, client), { deadline });
   }
 
   function scheduleRebuild(delay) {
@@ -156,6 +171,11 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     try {
       try {
         result = await operate('rebuildstatus', queuedPlan);
+        if (checkingSavedBlock && result.state === 'mirror_changed' && recheckOnStartup(result.issue)) {
+          result = await verifySavedRebuild(queuedPlan, undefined, backgroundDeadline);
+          if (result.state === 'mirror_progress') console.info('[rhea-telegram] stored reconstruction verified for resume');
+        }
+        if (!['unavailable', 'rate_limited', 'busy'].includes(result.state)) checkingSavedBlock = false;
         if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
           before = countVerified(result);
           result = await operate('rebuildnext', queuedPlan, { background: true });
@@ -169,7 +189,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           const log = await rebuildRecord(config);
           if (log?.step !== failureStep) failures = 0;
           failureStep = log?.step;
-          if (++failures >= maxReaderFailures && JSON.stringify(log?.selection) === JSON.stringify(queuedPlan)) {
+          if (++failures >= maxReaderFailures && !retryableReaderFailure(telegramCode) &&
+              JSON.stringify(log?.selection) === JSON.stringify(queuedPlan)) {
             const issue = await pauseRebuild(config, log, telegramCode);
             if (issue) result = { state: 'mirror_changed', issue };
           }
@@ -221,6 +242,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       scheduleRebuild(1000 * 2 ** Math.max(1, Math.min(maxReaderFailures, failures)));
     } else {
       queuedPlan = confirmationStep = undefined;
+      checkingSavedBlock = false;
       failures = confirmationAttempts = 0;
     }
   }
@@ -307,6 +329,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       staging.reset();
       mirror.reset();
       organization = queuedPlan = undefined;
+      checkingSavedBlock = false;
       clearTimeout(queueTimer);
       cleanupApproval = undefined;
       await store.clear();
@@ -430,6 +453,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       if (selection && action === 'mirrorapprove' && result.state === 'mirror_progress') {
         queuedPlan = selection;
+        checkingSavedBlock = false;
         measurements = undefined;
         confirmationStep = undefined;
         confirmationAttempts = 0;
@@ -584,9 +608,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         await finishCancellation();
         return;
       }
-      const plan = (await rebuildRecord(config))?.selection;
-      if (!queuedPlan && plan) {
-        queuedPlan = plan;
+      const log = await rebuildRecord(config);
+      if (!queuedPlan && log?.selection && !isComplete(log) && (!log.blocked || recheckOnStartup(log.blocked.issue))) {
+        queuedPlan = log.selection;
+        checkingSavedBlock = Boolean(log.blocked);
         scheduleRebuild(1000);
       }
     } catch {

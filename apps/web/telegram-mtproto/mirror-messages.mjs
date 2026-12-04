@@ -55,6 +55,14 @@ const beforeHashtag = new RegExp(hashtagCharacter + '$', 'u');
 const afterHashtag = new RegExp('^(?:' + hashtagCharacter + '|[@#])', 'u');
 const linkStyles = new Set(['MessageEntityBold', 'MessageEntityItalic', 'MessageEntityUnderline',
   'MessageEntityStrike', 'MessageEntitySpoiler', 'MessageEntityBlockquote']);
+const visibleWebUrl = /^(?:https?:\/\/)?(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:\p{L}{2,}|xn--[a-z0-9-]+)(?::\d{1,5})?(?:[/?#][^\s<>"`\\\p{Cc}\p{Cf}]*)?$/iu;
+
+function wholeWebUrl(text, start, end) {
+  const token = text.slice(start, end);
+  if (!visibleWebUrl.test(token) || /[\p{L}\p{M}\p{N}_@./-]$/u.test(text.slice(0, start)) ||
+      /^(?:[\p{L}\p{M}\p{N}_@/#%&=+-]|[.?:][^\s)\]}>,;!?])/u.test(text.slice(end))) return false;
+  return URL.canParse(/^https?:\/\//iu.test(token) ? token : 'https://' + token);
+}
 
 function hashtagAt(text, start, end) {
   const token = text.slice(start, end);
@@ -68,11 +76,12 @@ function addedPlainLink(entity, text, original, entities) {
   const conflicts = other => !linkStyles.has(other.className) &&
     other.offset < end && other.offset + other.length > offset;
 
-  if (className === 'MessageEntityPhone' || className === 'MessageEntityMention') {
+  if (className === 'MessageEntityPhone' || className === 'MessageEntityMention' || className === 'MessageEntityUrl') {
     const token = text.slice(offset, end);
     // Telegram supplies validated UTF-16 ranges for Phone with no separate dial target.
     // Its detector can link only part of a number or include local separators.
     const detectable = className === 'MessageEntityPhone' ? /\p{Nd}/u.test(token) :
+      className === 'MessageEntityUrl' ? wholeWebUrl(text, offset, end) :
       /^@[A-Za-z][A-Za-z0-9_]{4,31}$/u.test(token) &&
       (offset === 0 || /[\s([{]/u.test(text[offset - 1])) &&
       (end === text.length || /[\s)\]}]/u.test(text[end]));
