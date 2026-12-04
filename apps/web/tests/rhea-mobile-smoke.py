@@ -476,13 +476,13 @@ with sync_playwright() as playwright:
     page.locator('.section-nav a[href="/rhea/library"]').click()
     expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     telegram_tab = page.locator('.section-nav a[aria-current="page"]')
-    expect(page.locator('body')).to_have_css('background-color', 'rgb(22, 78, 128)')
+    expect(page.locator('body')).to_have_css('background-color', 'rgb(14, 92, 135)')
     expect(page.locator('#telegram h1')).to_have_css('color', 'rgb(255, 255, 255)')
     assert_header_motion(page, '#telegram', '#telegram h1')
     # The header keeps the translucent RHEA glass over the blue page.
-    expect(page.locator('.mobile-head')).to_have_css('background-color', re.compile(r'^color\(srgb 0\.09019\d* 0\.29019\d* 0\.4745\d* / 0\.92\)$'))
+    expect(page.locator('.mobile-head')).to_have_css('background-color', re.compile(r'^color\(srgb 0\.04705\d* 0\.32941\d* 0\.48627\d* / 0\.92\)$'))
     expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
-    expect(telegram_tab).to_have_css('background-color', 'rgb(20, 82, 159)')
+    expect(telegram_tab).to_have_css('background-color', 'rgb(16, 98, 138)')
     # Each destination keeps its hue in the navigation: MEGA is red with white text.
     expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('background-color', 'rgb(179, 33, 63)')
     expect(page.locator('.section-nav a[href="/rhea/mega"]')).to_have_css('color', 'rgb(255, 255, 255)')
