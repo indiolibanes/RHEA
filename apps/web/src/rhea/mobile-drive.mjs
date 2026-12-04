@@ -1,7 +1,51 @@
 import { DriveError, driveRequest, folderType, publicFile, requireName, validId } from './drive-files.mjs';
+import { serveRaster } from './image-catalog-drive.mjs';
 
 const api = 'https://www.googleapis.com/drive/v3';
-const fields = 'id,name,mimeType,size,modifiedTime,parents,version,trashed,driveId,appProperties,capabilities(canAddChildren,canMoveItemWithinDrive)';
+const fields = 'id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents,version,trashed,starred,ownedByMe,driveId,appProperties,' +
+  'hasThumbnail,imageMediaMetadata(width,height),' +
+  'capabilities(canAddChildren,canMoveItemWithinDrive,canRename,canTrash,canUntrash,canCopy,canDownload)';
+const shortcutType = 'application/vnd.google-apps.shortcut';
+const rasterTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
+const thumbnailLimit = 2 * 1024 ** 2;
+const imageLimit = 12 * 1024 ** 2;
+const imagePixelLimit = 24_000_000;
+const dimension = number => Number.isSafeInteger(number) && number > 0 ? number : null;
+const sortKeys = { name: 'name_natural', modified: 'modifiedTime', created: 'createdTime', size: 'quotaBytesUsed' };
+const kinds = {
+  folder: "mimeType = '" + folderType + "'", file: "mimeType != '" + folderType + "'",
+  image: "mimeType contains 'image/'", video: "mimeType contains 'video/'", audio: "mimeType contains 'audio/'",
+  pdf: "mimeType = 'application/pdf'",
+};
+const views = ['', 'shared', 'drives', 'starred', 'recent', 'trash'];
+const text = (value, limit = 160) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, limit) : '';
+
+// Folders first, then the chosen key; names sort naturally, every other key defaults to newest or largest first.
+export function sortOrder(order = 'name', direction = '') {
+  const key = sortKeys[order];
+  if (!key || !['', 'asc', 'desc'].includes(direction)) throw new DriveError(400, 'Ordenação do Drive inválida.');
+  const descending = direction === 'desc' || (direction === '' && order !== 'name');
+  return 'folder,' + key + (descending ? ' desc' : '');
+}
+
+function readableOriginal(file) {
+  const size = Number(file.size);
+  const width = dimension(file.imageMediaMetadata?.width);
+  const height = dimension(file.imageMediaMetadata?.height);
+  return Number.isSafeInteger(size) && size > 0 && size <= imageLimit && width !== null && height !== null &&
+    width * height <= imagePixelLimit;
+}
+
+function thumbnailUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== 'https://lh3.googleusercontent.com' || url.username || url.password) return null;
+    // The link ends in a size suffix (=s220). Ask for a size that the recognition models can use.
+    url.href = url.href.replace(/=s\d+(?:-[a-z0-9-]+)?$/i, '=s800');
+    return url.href;
+  } catch { return null; }
+}
+
 const quote = value => "'" + value.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
 const collectionName = /^.+ \([1-9][0-9]{0,19}\)$/u;
 const image = /^image\/[a-z0-9.+-]+$/i;
@@ -13,7 +57,21 @@ function id(value, root = false) {
 }
 
 function result(file) {
-  return { ...publicFile(file), version: typeof file.version === 'string' ? file.version : null };
+  const capabilities = file.capabilities ?? {};
+  const raster = rasterTypes.has(file.mimeType);
+  return {
+    ...publicFile(file), version: typeof file.version === 'string' ? file.version : null,
+    starred: file.starred === true, shared: file.ownedByMe === false, trashed: file.trashed === true,
+    parent: file.parents?.length === 1 && validId(file.parents[0]) ? file.parents[0] : null,
+    width: dimension(file.imageMediaMetadata?.width), height: dimension(file.imageMediaMetadata?.height),
+    image: raster, preview: raster && capabilities.canDownload === true && (file.hasThumbnail === true || readableOriginal(file)),
+    // What the account may do with this item: the interface disables the rest.
+    can: {
+      rename: capabilities.canRename === true, trash: capabilities.canTrash === true, restore: capabilities.canUntrash === true,
+      copy: capabilities.canCopy === true && file.mimeType !== folderType, move: capabilities.canMoveItemWithinDrive === true,
+      download: capabilities.canDownload === true && file.mimeType !== folderType, addChildren: capabilities.canAddChildren === true,
+    },
+  };
 }
 
 export function mobileDrive(token, fetcher = fetch) {
@@ -25,10 +83,10 @@ export function mobileDrive(token, fetcher = fetch) {
 
   const file = value => read('/files/' + id(value, true), { fields, supportsAllDrives: 'true' });
 
-  async function list(q, page = '', orderBy = 'name_natural') {
+  async function list(q, page = '', orderBy = 'name_natural', trashed = false) {
     if (typeof page !== 'string' || page.length > 2048) throw new DriveError(400, 'Página do Drive inválida.');
     const response = await read('/files', {
-      spaces: 'drive', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', q: 'trashed = false and ' + q,
+      spaces: 'drive', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true', q: 'trashed = ' + trashed + ' and ' + q,
       fields: 'nextPageToken,incompleteSearch,files(' + fields + ')', pageSize: '100', orderBy,
       ...(page ? { pageToken: page } : {}),
     });
@@ -36,10 +94,12 @@ export function mobileDrive(token, fetcher = fetch) {
     return { files: response.files ?? [], next: response.nextPageToken ?? '' };
   }
 
-  async function children({ folder = rootId, page = '', search = '', view = '' } = {}) {
-    if (typeof search !== 'string' || search.length > 150 || !['', 'shared', 'drives'].includes(view)) {
+  async function children({ folder = rootId, page = '', search = '', view = '', order = 'name', direction = '', kind = '' } = {}) {
+    if (typeof search !== 'string' || search.length > 150 || !views.includes(view) || (kind !== '' && !Object.hasOwn(kinds, kind))) {
       throw new DriveError(400, 'Filtro do Drive inválido.');
     }
+    const orderBy = view === 'recent' ? 'viewedByMeTime desc' : sortOrder(order, direction);
+    const withKind = q => kind ? q + ' and ' + kinds[kind] : q;
     const term = search.trim();
     if (!term && view === 'drives') {
       if (typeof page !== 'string' || page.length > 2048) throw new DriveError(400, 'Página do Drive inválida.');
@@ -52,12 +112,15 @@ export function mobileDrive(token, fetcher = fetch) {
     let q;
     if (term) q = 'name contains ' + quote(term);
     else if (view === 'shared') q = 'sharedWithMe = true';
+    else if (view === 'starred') q = 'starred = true';
+    else if (view === 'recent') q = "viewedByMeTime > '2000-01-01T00:00:00'";
+    else if (view === 'trash') q = 'trashed = true';
     else {
       location = await file(folder);
       if (location.trashed || location.mimeType !== folderType) throw new DriveError(404, 'Pasta do Drive indisponível.');
       q = quote(id(location.id)) + ' in parents';
     }
-    const listing = await list(q, page);
+    const listing = await list(withKind(q), page, orderBy, view === 'trash' && !term);
     return { folder: location ? result(location) : null, files: listing.files.map(result), next: listing.next };
   }
 
@@ -175,8 +238,7 @@ export function mobileDrive(token, fetcher = fetch) {
     const original = await file(id(fileId));
     id(folder);
     const target = await file(id(destination));
-    if (original.trashed || original.mimeType === folderType ||
-        original.mimeType === 'application/vnd.google-apps.shortcut' || !version ||
+    if (original.trashed || original.mimeType === shortcutType || !version ||
         original.version !== version || original.parents?.length !== 1 || original.parents[0] !== folder) {
       throw new DriveError(409, 'Atualize a pasta de origem antes de mover o arquivo.');
     }
@@ -185,6 +247,9 @@ export function mobileDrive(token, fetcher = fetch) {
       throw new DriveError(403, 'O Drive não permite mover este arquivo para a pasta selecionada.');
     }
     if (target.id === folder) return result(original);
+    if (original.mimeType === folderType && await inside(target, original.id)) {
+      throw new DriveError(409, 'Uma pasta não pode ser movida para dentro dela mesma.');
+    }
     if ((await matches(target.id, original.name)).length) {
       throw new DriveError(409, 'Já existe um arquivo com esse nome no destino.');
     }
@@ -197,7 +262,111 @@ export function mobileDrive(token, fetcher = fetch) {
     return result(moved);
   }
 
-  return { children, organize, rename, move, authorize, reserveId, matches, sharedDrives: true,
+  // Whether `start` is `ancestor` or sits beneath it. Drive refuses cycles too; this gives a clear message first.
+  async function inside(start, ancestor) {
+    let current = start;
+    for (let depth = 0; depth < 32; depth++) {
+      if (current.id === ancestor) return true;
+      const parent = current.parents?.[0];
+      if (!parent) return false;
+      current = await file(id(parent));
+    }
+    return true;
+  }
+
+  async function trash({ fileId, version, trashed = true }) {
+    if (typeof trashed !== 'boolean') throw new DriveError(400, 'Informe se o item vai para a lixeira ou volta dela.');
+    const original = await file(id(fileId));
+    if (original.trashed === trashed) return result(original);
+    if (!version || original.version !== version) throw new DriveError(409, 'Atualize a pasta antes de alterar a lixeira.');
+    // Only the reversible trash. Permanent deletion is not offered anywhere.
+    if (trashed && (!original.parents?.length || original.capabilities?.canTrash !== true)) {
+      throw new DriveError(403, 'O Drive não permite enviar este item à lixeira.');
+    }
+    if (!trashed && original.capabilities?.canUntrash !== true) throw new DriveError(403, 'O Drive não permite restaurar este item.');
+    const updated = await read('/files/' + original.id, { fields, supportsAllDrives: 'true' }, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed }),
+    });
+    if (updated.trashed !== trashed) throw new DriveError(502, 'O Drive não confirmou a alteração da lixeira.');
+    return result(updated);
+  }
+
+  async function createFolder({ parent, name }) {
+    requireName(name);
+    const target = await file(id(parent, true));
+    if (target.trashed || target.mimeType !== folderType || target.capabilities?.canAddChildren !== true) {
+      throw new DriveError(403, 'O Drive não permite criar pastas aqui.');
+    }
+    if ((await matches(target.id, name)).some(item => item.mimeType === folderType)) {
+      throw new DriveError(409, 'Já existe uma pasta com esse nome aqui.');
+    }
+    const created = await read('/files', { fields, supportsAllDrives: 'true' }, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, mimeType: folderType, parents: [target.id] }),
+    });
+    if (created.mimeType !== folderType || !created.parents?.includes(target.id)) {
+      throw new DriveError(502, 'O Drive não confirmou a nova pasta.');
+    }
+    return result(created);
+  }
+
+  async function copy({ fileId, version, name }) {
+    const original = await file(id(fileId));
+    if (original.trashed || original.mimeType === folderType || original.mimeType === shortcutType || !version ||
+        original.version !== version) throw new DriveError(409, 'Atualize a pasta antes de copiar o arquivo.');
+    if (original.capabilities?.canCopy !== true) throw new DriveError(403, 'O Drive não permite copiar este arquivo.');
+    const parent = original.parents?.[0];
+    if (original.parents?.length !== 1 || !validId(parent)) throw new DriveError(409, 'O arquivo precisa estar em uma única pasta.');
+    const copyName = name === undefined ? ('Cópia de ' + original.name).slice(0, 200).trimEnd() : requireName(name);
+    if ((await matches(parent, copyName)).length) throw new DriveError(409, 'Já existe um arquivo com esse nome na pasta.');
+    const copied = await read('/files/' + original.id + '/copy', { fields, supportsAllDrives: 'true' }, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: copyName, parents: [parent] }),
+    });
+    if (copied.id === original.id || !copied.parents?.includes(parent)) throw new DriveError(502, 'O Drive não confirmou a cópia.');
+    return result(copied);
+  }
+
+  async function star({ fileId, starred }) {
+    if (typeof starred !== 'boolean') throw new DriveError(400, 'Informe se o item é favorito.');
+    const original = await file(id(fileId));
+    if (original.trashed) throw new DriveError(409, 'Restaure o item antes de favoritar.');
+    if (original.starred === starred) return result(original);
+    const updated = await read('/files/' + original.id, { fields, supportsAllDrives: 'true' }, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ starred }),
+    });
+    return result(updated);
+  }
+
+  async function info(value) {
+    const meta = await read('/files/' + id(value), {
+      fields: fields + ',owners(displayName),lastModifyingUser(displayName),description', supportsAllDrives: 'true',
+    });
+    return { ...result(meta), owner: text(meta.owners?.[0]?.displayName), modifiedBy: text(meta.lastModifyingUser?.displayName),
+      description: text(meta.description, 500) };
+  }
+
+  // Image bytes for the grid, the viewer and the local recognition models. Never a link to a Google URL.
+  async function preview(value, original = false) {
+    const meta = await read('/files/' + id(value), { fields: fields + ',thumbnailLink', supportsAllDrives: 'true' });
+    if (meta.trashed || !rasterTypes.has(meta.mimeType) || meta.capabilities?.canDownload !== true) {
+      throw new DriveError(415, 'Prévia indisponível para este arquivo.');
+    }
+    const thumbnail = async () => {
+      const url = thumbnailUrl(meta.thumbnailLink);
+      if (!url) return null;
+      try { return serveRaster(await driveRequest(url, token, {}, fetcher), thumbnailLimit); }
+      catch (error) { if (error instanceof DriveError) return null; throw error; }
+    };
+    const full = async () => {
+      if (!readableOriginal(meta)) return null;
+      return serveRaster(await driveRequest(api + '/files/' + meta.id + '?alt=media&supportsAllDrives=true', token, {}, fetcher), imageLimit);
+    };
+    const found = original ? await full() ?? await thumbnail() : await thumbnail() ?? await full();
+    if (found) return found;
+    throw new DriveError(415, 'Prévia indisponível para esta imagem.');
+  }
+
+  return { children, organize, rename, move, trash, createFolder, copy, star, info, preview, authorize, reserveId, matches, sharedDrives: true,
     call: (url, options) => driveRequest(url, token, options, fetcher),
     media: idValue => driveRequest(api + '/files/' + id(idValue) + '?alt=media&supportsAllDrives=true', token, {}, fetcher),
   };

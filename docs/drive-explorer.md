@@ -62,3 +62,58 @@ Em **Arquivos do Drive**, use **Usar esta pasta nos próximos envios** para esco
 Antes de apontar para o acervo, compartilhe uma pasta de teste com um bundle sintético e imagens em subpastas. Confira os filtros, compare uma referência com uma imagem cujo nome não identifica o conteúdo e verifique que outra identidade do Access e um ID de pasta externa recebem uma recusa.
 
 [Contas de serviço do Google](https://developers.google.com/identity/protocols/oauth2/service-account?hl=pt-br) · [MobileNet V3 para semelhança de imagens](https://developers.google.com/edge/mediapipe/solutions/vision/image_embedder) · [Licença do MediaPipe](../apps/web/public/rhea-ui/licenses/mediapipe-apache-2.0.txt)
+
+## Navegador do Meu Drive (`/rhea/gdrive`)
+
+Página própria para o Meu Drive completo, nas três cores do logo do Drive (azul, verde e amarelo) sobre um fundo azul profundo, com tom claro equivalente. A RHEA verde continua nas outras páginas. Pastas aparecem primeiro, em blocos; os arquivos vêm depois, em lista ou grade com miniaturas.
+
+### O que a página faz
+
+- **Visões:** Meu Drive, compartilhados comigo, drives compartilhados, favoritos, recentes e lixeira.
+- **Filtros e ordem:** busca por nome, tipo (imagens, vídeos, áudio, PDF), ordenação por nome, modificação, criação ou tamanho, com a direção invertível. Pastas sempre antes dos arquivos.
+- **Alterações:** renomear, mover (seletor de pastas ou arrastar para uma pasta ou para o caminho), copiar, favoritar, baixar, criar pasta, enviar à lixeira e restaurar, em um item ou em seleção múltipla. Cada alteração mostra um aviso com **Desfazer**. A RHEA **não apaga de forma definitiva**: só usa a lixeira reversível do Drive.
+- **Detalhes:** prévia da imagem, tipo, tamanho exato, dimensões, datas, proprietário, última edição e links do Pixiv.
+- **Atalhos:** `/` busca, `Esc` fecha menu, seleção ou detalhes, `Delete` envia a seleção à lixeira.
+
+### Reconhecimento de arquivos
+
+Tudo roda no navegador, em cima dos módulos do catálogo de imagens. As imagens chegam pela sessão do Meu Drive (`mobile-drive-image`), nunca por um link do Google, e não saem da aba.
+
+| Reconhecimento | Como funciona |
+| --- | --- |
+| **Pixiv** | O ID da obra vem do fim do nome (`12345678_p0`, `Título 12345678`). Nomes de câmera e capturas de tela são ignorados. Uma pasta `Nome (ID)` indica o artista. A página mostra links para a obra e para o artista. As regras são as mesmas do app Android e de `tools/shaft_migrate.py` (`apps/web/src/rhea/pixiv.mjs`). |
+| **Personagens e obras** | Modelo WD Tagger local (ONNX e CSV da mesma versão). Fica guardado no IndexedDB deste navegador e pode ser esquecido na própria página. Mostra personagens, obras, traços e classificação de conteúdo, e propõe um nome que **preserva o ID do Pixiv**. |
+| **Semelhança** | Referência pública de MyAnimeList/Fandom ou uma imagem sua, comparada com MobileNet (MediaPipe). Ordena as imagens por semelhança. |
+| **Qualidade** | Baixa resolução, imagens quase todas escuras ou claras, cópias exatas (MD5) e imagens parecidas. |
+
+O destaque (Pixiv, Personagem, Semelhantes, Duplicatas, Baixa resolução) filtra a lista sem alterar nada.
+
+### Organizar por artista (Pixiv)
+
+1. A RHEA lê as imagens da pasta e as pastas `Nome (ID)` que já existem ao lado delas. Uma obra que já está em uma pasta de artista reaproveita essa pasta.
+2. Para as demais, consulta o Pixiv **uma obra por vez, com pelo menos um segundo entre pedidos**, e envia somente o ID da obra (`mobile-drive-pixiv`, do lado do servidor, sem cookies nem redirecionamentos, resposta de até 2 MiB). Em caso de pausa do Pixiv (429/503), a consulta para e a autoria já confirmada fica guardada no navegador para a próxima vez.
+3. A prévia lista cada destino. Imagens sem ID, de obra indisponível, de autoria ambígua ou de pasta de artista duplicada ficam onde estão. Nada se move antes da confirmação.
+4. Ao confirmar, a RHEA move até 20 imagens por pedido para `Nome (ID)`, com o nome original. **Não há desfazer automático.**
+
+### Permissões e configuração
+
+O escopo é o do acesso completo (`https://www.googleapis.com/auth/drive`), separado do Drive básico e dos grants do MCP (ver [android-full-drive.md](android-full-drive.md)). Não há escopo novo: as ações novas usam o mesmo token. O servidor precisa de `RHEA_FULL_DRIVE=true`, `RHEA_FULL_DRIVE_CLIENT_ID`, `RHEA_FULL_DRIVE_CLIENT_SECRET` e `RHEA_COOKIE_KEY`, além do URI de retorno `/api/rhea/mobile-drive-callback` no cliente OAuth. Sem isso, a página explica o que falta em vez de falhar em silêncio. O login volta para `/rhea/gdrive` (`mobile-drive-connect?from=gdrive`), inclusive quando a autorização é recusada.
+
+| Ação (API) | Método | Observações |
+| --- | --- | --- |
+| `mobile-drive` | GET | `folder`, `view` (`shared`, `drives`, `starred`, `recent`, `trash`), `search`, `kind`, `order`, `direction`, `page`. Cada item traz `can` (renomear, mover, copiar, baixar, lixeira, restaurar). |
+| `mobile-drive-trash` | POST | Lixeira reversível. Confere revisão e permissão. |
+| `mobile-drive-folder` | POST | Cria pasta. Recusa nome repetido e pai sem permissão. |
+| `mobile-drive-copy` | POST | Copia ao lado do original. Recusa pastas e nomes repetidos. |
+| `mobile-drive-star` | POST | Favorita ou desfavorita. |
+| `mobile-drive-move` | POST | Agora também move pastas, sem ciclos. |
+| `mobile-drive-info` | GET | Proprietário, última edição, descrição. |
+| `mobile-drive-image` | GET | Bytes da imagem (miniatura ou original dentro dos limites), com `Content-Disposition: attachment`. |
+| `mobile-drive-characters`, `mobile-drive-reference` | GET | Referências públicas de personagens, sem a conta de serviço do catálogo. |
+| `mobile-drive-pixiv` | GET | Autoria por ID de obra. |
+
+As ações de escrita exigem que a conta enviada seja a da sessão atual; se a conta mudou, a página recarrega. O acesso ao Cloudflare Access continua obrigatório em todas as rotas.
+
+### Espelho no Private
+
+`scripts/mirror-ui.mjs` copia a página e os módulos de `src/rhea/`. O Private mantém as próprias Functions: acrescente as rotas novas ao seu `[action].js` (e a entrada `/rhea/gdrive` ao `_headers`) antes de publicar. `drive-files.mjs` e `image-catalog-drive.mjs` são do host; `mobile-drive.mjs` importa `serveRaster` deste último.
