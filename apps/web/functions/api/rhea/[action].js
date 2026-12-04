@@ -128,6 +128,10 @@ function mobileOAuthResult(success, clear = true) {
     ...(clear ? { 'Set-Cookie': cookie(fullStateCookie, '', 0) } : {}) } });
 }
 
+// Where the browser returns after Google: the old Files page, or the dedicated Drive browser.
+const webReturns = { true: '/rhea/arquivos', gdrive: '/rhea/gdrive' };
+const webTarget = (web, reason) => (webReturns[web] ?? webReturns.true) + '?cloud-drive=' + reason + '#explorador';
+
 async function connect(env, sub, callbackUrl, full = null, web = false) {
   const state = encode(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -151,7 +155,7 @@ async function callback(env, request, url, sub, full = null) {
   });
   const proof = await open(env.RHEA_COOKIE_KEY, full ? 'full-drive-oauth' : 'oauth', readCookie(request, proofCookie), sub);
   const failOAuth = (reason, clear = true) => full && proof?.web
-    ? redirect('/rhea/arquivos?cloud-drive=' + reason + '#explorador', clear ? [cookie(fullStateCookie, '', 0)] : [])
+    ? redirect(webTarget(proof.web, reason), clear ? [cookie(fullStateCookie, '', 0)] : [])
     : oauthFailure(reason, clear, Boolean(full));
   if (!proof || Boolean(proof.full) !== Boolean(full) || proof.state !== url.searchParams.get('state')) return failOAuth('oauth_state', false);
   if (url.searchParams.get('error') === 'access_denied') return failOAuth('oauth_consent');
@@ -209,7 +213,7 @@ async function callback(env, request, url, sub, full = null) {
     }
     const linked = await (full?.links ?? persistentDrive(env))?.connect(sub, values, payload.refresh_token);
     if (!linked) return failOAuth('oauth_link_changed');
-    if (full && proof.web) return redirect('/rhea/arquivos?cloud-drive=connected#explorador', [cookie(fullStateCookie, '', 0)]);
+    if (full && proof.web) return redirect(webTarget(proof.web, 'connected'), [cookie(fullStateCookie, '', 0)]);
     if (full) return mobileOAuthResult(true);
     return redirect('/rhea?drive=connected#armazenamento', [cookie(stateCookie, '', 0), cookie(sessionCookie, '', 0)]);
   }
@@ -372,6 +376,8 @@ async function download(url, service) {
 
 const methods = { 'mobile-drive': 'GET', 'mobile-drive-connect': 'GET', 'mobile-drive-callback': 'GET',
   'mobile-drive-rename': 'POST', 'mobile-drive-move': 'POST', 'mobile-drive-organize': 'POST', 'mobile-drive-disconnect': 'POST', 'mobile-drive-download': 'GET',
+  'mobile-drive-trash': 'POST', 'mobile-drive-folder': 'POST', 'mobile-drive-copy': 'POST', 'mobile-drive-star': 'POST',
+  'mobile-drive-info': 'GET', 'mobile-drive-image': 'GET', 'mobile-drive-characters': 'GET', 'mobile-drive-reference': 'GET',
   'mobile-drive-reserve': 'POST', 'mobile-drive-start': 'POST', 'mobile-drive-chunk': 'PUT', status: 'GET', connect: 'GET', callback: 'GET', disconnect: 'POST',
   'image-catalog-files': 'GET', 'image-catalog-image': 'GET', 'image-catalog-document': 'GET',
   'image-catalog-rename': 'POST', 'image-catalog-characters': 'GET', 'image-catalog-reference': 'GET',
@@ -388,7 +394,10 @@ export async function onRequest({ request, env, data, params }) {
     if (action.startsWith('mobile-drive')) {
       const full = mobileDriveConfiguration(env);
       if (!full) return json({ configured: false, error: 'O acesso completo ao Drive precisa ser habilitado no servidor.' }, 503);
-      if (action === 'mobile-drive-connect') return connect(env, sub, url.origin + '/api/rhea/mobile-drive-callback', full, url.searchParams.get('from') === 'web');
+      if (action === 'mobile-drive-connect') {
+        const from = url.searchParams.get('from');
+        return connect(env, sub, url.origin + '/api/rhea/mobile-drive-callback', full, from === 'gdrive' ? 'gdrive' : from === 'web');
+      }
       if (action === 'mobile-drive-callback') return callback(env, request, url, sub, full);
       if (action === 'mobile-drive-disconnect') {
         await full.links.disconnect(sub);
@@ -419,9 +428,26 @@ export async function onRequest({ request, env, data, params }) {
         if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou desde a prévia.');
         return json({ changes: await service.organize(input) });
       }
+      const writes = { 'mobile-drive-trash': 'trash', 'mobile-drive-folder': 'createFolder', 'mobile-drive-copy': 'copy', 'mobile-drive-star': 'star' };
+      if (Object.hasOwn(writes, action)) {
+        const input = await bodyJson(request);
+        if (input?.account !== session.account) throw new RheaError(409, 'A conta mudou.');
+        return json(await service[writes[action]](input));
+      }
+      if (action === 'mobile-drive-info') return json(await service.info(url.searchParams.get('id')));
+      // Image bytes come from the signed-in account, so the recognition models can read them in the browser.
+      if (action === 'mobile-drive-image') return await service.preview(url.searchParams.get('id'), url.searchParams.get('quality') === 'analysis');
+      // Online character references for the recognition panel: same sources as the catalog, no service account needed.
+      if (action === 'mobile-drive-characters') return json(await findCharacterReferences(url.searchParams.get('q'), {
+        env, mode: url.searchParams.get('mode') ?? 'name',
+      }));
+      if (action === 'mobile-drive-reference') return await loadCharacterReference(
+        url.searchParams.get('provider'), url.searchParams.get('id'), { env, community: url.searchParams.get('community') });
       const listing = url.searchParams.has('list') ? await service.children({
         folder: url.searchParams.get('folder') ?? 'root', page: url.searchParams.get('page') ?? '',
         search: url.searchParams.get('search') ?? '', view: url.searchParams.get('view') ?? '',
+        order: url.searchParams.get('order') ?? 'name', direction: url.searchParams.get('direction') ?? '',
+        kind: url.searchParams.get('kind') ?? '',
       }) : {};
       return json({ configured: true, connected: true, account: session.account, name: session.name, ...listing });
     }
