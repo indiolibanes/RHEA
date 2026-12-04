@@ -533,7 +533,7 @@ test('a rejected backup cover names its source anchor, survives a restart, and r
   assert.deepEqual(w.sends, { 9: order, 18: order });
 });
 
-test('repeated reader failures pause the queue and retain an uncertain send for safe resume', async t => {
+test('the queue outlasts repeated network failures and reuses the saved intent without a browser', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const w = await world(t, { current: 3, selected: 0, requests: 0 });
   const order = w.store[8].map(post => post.id);
@@ -546,24 +546,61 @@ test('repeated reader failures pause the queue and retain an uncertain send for 
     t.mock.timers.tick(ms);
     while ((await w.call('status', plan)).state === 'busy') await nextTurn();
   }
-  for (const wait of [1000, 2000, 4000, 8000, 16000]) await tick(wait);
+  for (const wait of [1000, 2000, 4000, 8000, 16000, 32000]) await tick(wait);
   const { activity } = await w.queue();
-  assert.equal(activity.phase, 'stopped');
-  assert.equal(activity.canResume, true);
-  assert.deepEqual(activity.issue, { side: 'reader', code: 'retries_exhausted' });
+  assert.equal(activity.phase, 'running');
   assert.deepEqual(w.sends, { 9: [], 18: [] });
-  assert.equal(w.attempts.length, 5);
-  assert.deepEqual(w.attempts, Array(5).fill(w.attempts[0]));
+  assert.equal(w.attempts.length, 6);
+  assert.deepEqual(w.attempts, Array(6).fill(w.attempts[0]));
   w.restart();
   await w.enableQueue();
-  assert.deepEqual((await w.queue()).activity, activity);
+  assert.equal((await w.queue()).activity.job, activity.job);
   w.fault.sendError = undefined;
-  assert.equal((await w.call('resume', { job: activity.job, confirm: true })).state, 'rebuild_resume_requested');
   await tick(1000);
   await tick(1000);
   assert.equal((await w.queue()).activity.phase, 'done');
-  assert.deepEqual(w.attempts[5], w.attempts[0]);
+  assert.deepEqual(w.attempts[6], w.attempts[0]);
   assert.deepEqual(w.sends, { 9: order, 18: order });
+});
+
+test('after restarting, the queue rechecks a saved URL-only block and resumes both topics', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = await world(t, { current: 3, selected: 0, requests: 0 });
+  const [first] = w.store[8];
+  const url = 'https://fixture.example/archive?version=1';
+  first.message = 'Arquivo: ' + url;
+  const order = w.store[8].map(post => post.id);
+  const plan = { ...w.plan, order };
+  await w.enableQueue();
+  const preview = await w.call('preview', plan);
+  w.fault.pauseAfter = 2;
+  const approval = await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  assert.equal(approval.queued, true);
+  async function tick(ms) {
+    t.mock.timers.tick(ms);
+    while ((await w.call('status', plan)).state === 'busy') await nextTurn();
+  }
+  await tick(1000);
+  assert.deepEqual(w.sends, { 9: order.slice(0, 2), 18: [] });
+  const { activity } = await w.queue();
+  assert.equal(activity.phase, 'waiting');
+  const extraUrl = new Api.MessageEntityUrl({ offset: first.message.indexOf(url), length: url.length });
+  const [copied] = w.store[9];
+  copied.entities = [extraUrl];
+  await appendFile(w.journal, JSON.stringify({ type: 'blocked', step: 2, issue: {
+    side: 'local', code: 'destination_changed', detail: 'different_post', postId: copied.id,
+    fields: ['format'], formatKinds: ['Url'], formatExtra: 1, formatMissing: 0,
+  } }) + '\n');
+  w.restart();
+  w.advance(1_801_000);
+  assert.equal((await w.queue()).activity.phase, 'stopped');
+  await w.enableQueue();
+  await tick(1000);
+  await tick(1000);
+  const done = (await w.queue()).activity;
+  assert.deepEqual([done.phase, done.local, done.backup], ['done', 3, 3]);
+  assert.deepEqual(w.sends, { 9: order, 18: order });
+  assert.deepEqual(w.attempts[2], w.attempts[3]);
 });
 
 test('rechecks a stopped queue and resumes only after the saved source and both destinations match', async t => {

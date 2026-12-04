@@ -68,11 +68,32 @@ test('accepts only a complete standalone plain mention in an unchanged caption',
     entities: [range(email, '@fixture_user', 'MessageEntityMention')] })]).fields, ['format']);
 });
 
-test('continues to require source and destination to match for other links', () => {
+test('accepts Telegram linking a whole visible URL in an unchanged caption', () => {
+  for (const [text, token] of [
+    ['😀 see https://fixture.example/a?b=1#part now', 'https://fixture.example/a?b=1#part'],
+    ['see [fixture.example]', 'fixture.example'],
+    ['see https://fixture.example:443/path, now', 'https://fixture.example:443/path'],
+    ['see https://exemplo.рф.', 'https://exemplo.рф'],
+  ]) {
+    const entity = range(text, token, 'MessageEntityUrl');
+    const original = [message(100, text)];
+    assert.equal(compare(original, [message(200, text, { entities: [entity] })]), undefined, token);
+    assert.deepEqual(compare(original, [message(200, text, { entities: [entity, entity] })]).fields, ['format']);
+    assert.deepEqual(compare(original, [message(200, text + '!', { entities: [entity] })]).fields, ['text', 'format']);
+    const code = range(text, token, 'MessageEntityCode');
+    assert.deepEqual(compare([message(100, text, { entities: [code] })],
+      [message(200, text, { entities: [code, entity] })]).fields, ['format']);
+    assert.deepEqual(compare([message(100, text, { entities: [entity] })], [message(200, text)]).fields, ['format']);
+  }
+});
+
+test('rejects partial or conflicting URL ranges and still verifies other links exactly', () => {
   const links = [
-    ['see https://fixture.example/a?b=1 now', 'https://fixture.example/a?b=1', 'MessageEntityUrl'],
-    ['see fixture.example now', 'fixture.example', 'MessageEntityUrl'],
     ['see https://fixture.example?b=1 now', 'https://fixture.example', 'MessageEntityUrl'],
+    ['see https://fixture.example/path now', 'fixture.example', 'MessageEntityUrl'],
+    ['see https://fixture.example:8080 now', 'https://fixture.example', 'MessageEntityUrl'],
+    ['write to a.b@fixture.example now', 'fixture.example', 'MessageEntityUrl'],
+    ['see javascript://fixture.example now', 'fixture.example', 'MessageEntityUrl'],
     ['write to a.b@fixture.example now', 'a.b@fixture.example', 'MessageEntityEmail'],
     ['price $USD', '$USD', 'MessageEntityCashtag'],
     ['/start now', '/start', 'MessageEntityBotCommand'],
