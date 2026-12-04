@@ -83,7 +83,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       container.hidden = true;
       const { phase, destination, local, backup, total } = activity.current;
       if (phase === 'done' && writeState !== 'done' && destination?.topicId === selection.replacementTopicId &&
-          local === total && backup === total) {
+          local === total && (!hasBackup() || backup === total)) {
         removeSavedCopy();
         notify('done', { topicId: destination.topicId });
       }
@@ -403,11 +403,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       status.textContent = result.state === 'mirror_done' ? 'Cópia concluída e conferida.' :
         queued ? 'Cópia em andamento no servidor.' : paused ? 'Cópia pausada.' : 'Cópia em andamento.';
       if (isAutomaticRebuild()) {
-        const complete = result.state === 'mirror_done' && hasBackup() && details.total > 0 &&
-          local === details.total && backup === details.total;
+        const complete = result.state === 'mirror_done' && details.total > 0 &&
+          local === details.total && (!hasBackup() || backup === details.total);
         notify(result.state === 'mirror_done' ? 'done' : 'writing', complete ? {
           topicId: selection.replacementTopicId,
-          cleanup: { letter: selection.letter, fromRequests: selection.ids.length > 0 },
+          ...(hasBackup() && { cleanup: { letter: selection.letter, fromRequests: selection.ids.length > 0 } }),
         } : {});
       }
       return;

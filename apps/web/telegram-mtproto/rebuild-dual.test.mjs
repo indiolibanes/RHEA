@@ -53,14 +53,26 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
         return { count: ids.length, topics: ids.map(id => ({ className: 'ForumTopic', id, title: names[id], closed: Boolean(closed[id]) })) };
       }
       if (query instanceof Api.messages.CreateForumTopic) {
-        const id = query.peer.channelId.toString() === '22222' ? 18 : 9;
+        const repair = /\[REPAIR \d+\]$/.test(query.title);
+        const id = query.peer.channelId.toString() === '22222' ? 18 : repair ? 10 : 9;
         assert.equal(names[id], undefined);
         names[id] = query.title;
+        if (repair) {
+          store[id] = [];
+          sends[id] = [];
+        }
         return { updates: [{ className: 'UpdateMessageID', randomId: query.randomId, id }] };
       }
       if (query instanceof Api.messages.EditForumTopic) {
         const id = query.peer.channelId.toString() === '22222' ? 18 : query.topicId;
-        closed[id] = query.closed;
+        if (query.title !== undefined) {
+          if (fault.promotionFailsOnce && id === 10) {
+            fault.promotionFailsOnce = false;
+            throw new Error('Connection dropped before promoting the repair');
+          }
+          names[id] = query.title;
+        }
+        if (query.closed !== undefined) closed[id] = query.closed;
         return { updates: [] };
       }
       if (query instanceof Api.channels.DeleteMessages) {
@@ -1344,4 +1356,57 @@ test('creates numeric topics once per group before any copy request', async t =>
     assert.deepEqual(await w.call('destinations', { letter: '#', target }), result);
   }
   assert.deepEqual(w.sends, { 9: [], 18: [] });
+});
+
+test('audits the original and Requests against Letter β [NEW] and promotes a verified ordered repair', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = await world(t, { current: 2, selected: 1, requests: 1, titles: { 8: 'Letter β', 9: 'Letter β [NEW]' } });
+  const [first, second] = w.store[8];
+  const [requested] = w.store[1];
+  const expected = [first.id, requested.id, second.id];
+  const { backupTopicId, ...basePlan } = w.plan;
+  const plan = { ...basePlan, letter: 'B', order: expected, publications: [
+    { id: requested.id, kind: 'insert', text: 'Fixture [1 GiB]\n\nFicha técnica · Fixture',
+      bold: 'Fixture'.length, url: 'https://cdn.myanimelist.net/images/anime/9/3.jpg' },
+  ] };
+  w.store[9].push(...[second, first].map((post, index) => ({ ...post, id: 300 + index, replyTo: { replyToMsgId: 9 } })));
+  const audit = await w.call('audit', plan);
+  assert.equal(audit.state, 'rebuild_audit', JSON.stringify(audit));
+  assert.deepEqual(audit.audit, { expected: 4, actual: 2, matched: 2, missing: [requested.id],
+    unexpected: [], order: [300], changed: [], sources: [], sheets: [requested.id], covers: [requested.id], preserve: [] });
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+
+  const prepare = () => w.call('destinations', { letter: 'B', target: 'repair', repairOfTopicId: 9 });
+  const prepared = await prepare();
+  assert.equal(prepared.state, 'rebuild_topic_ready', JSON.stringify(prepared));
+  assert.deepEqual(await prepare(), prepared, 'preparing again reuses the same topic');
+  assert.equal(w.names[9], 'Letter β [NEW]');
+  const repair = { ...plan, replacementTopicId: prepared.topic.id, repairOfTopicId: 9 };
+  await w.enableQueue();
+  const preview = await w.call('preview', repair);
+  assert.equal(preview.state, 'mirror_preview', JSON.stringify(preview));
+  assert.equal((await w.call('promote', { topicId: prepared.topic.id, confirm: true })).state, 'rebuild_promote_blocked');
+  const approval = await w.call('approve', { ...repair, confirm: true, approval: preview.mirror.approval });
+  assert.equal(approval.queued, true);
+  t.mock.timers.tick(1000);
+  while ((await w.call('status', repair)).state === 'busy') await nextTurn();
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.equal((await w.queue()).activity.repairOfTopicId, 9);
+  assert.deepEqual(w.sends[10], [first.id, 2_147_483_647, requested.id, second.id]);
+  assert.deepEqual(w.store[9].map(post => post.id), [300, 301]);
+  assert.deepEqual(w.sends[18], []);
+
+  w.fault.promotionFailsOnce = true;
+  const promote = () => w.call('promote', { topicId: prepared.topic.id, confirm: true });
+  assert.equal((await promote()).state, 'unavailable');
+  assert.equal(w.names[9], 'Letter β [NEW] [PREVIOUS 9]');
+  w.restart();
+  await w.enableQueue();
+  assert.equal((await promote()).state, 'rebuild_promoted');
+  assert.equal((await promote()).state, 'rebuild_promoted');
+  assert.equal(w.names[10], 'Letter β [NEW]');
+  assert.equal((await w.queue()).activity.repairOfTopicId, undefined);
+  const verified = await w.call('audit', { ...plan, replacementTopicId: 10 });
+  assert.deepEqual(verified.audit, { expected: 4, actual: 4, matched: 4, missing: [], unexpected: [], order: [],
+    changed: [], sources: [], sheets: [], covers: [], preserve: [] });
 });

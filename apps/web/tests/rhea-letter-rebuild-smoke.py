@@ -207,6 +207,15 @@ def respond(route):
         assert request.method == 'POST' and data == {'job': 'a' * 64, 'confirm': True}
         state['live_activity']['phase'] = 'running'
         route.fulfill(status=202, json={'state': 'rebuild_resume_requested'})
+    elif operation == 'rebuildaudit':
+        assert data['replacementTopicId'] == 31 and data['currentTopicId'] == 30 and data['sourceTopicId'] == 1
+        assert 'backupTopicId' not in data and data['ids'] and data['order']
+        state['audit_input'] = data
+        route.fulfill(json={'state': 'rebuild_audit', 'audit': state['reverse_audit']})
+    elif operation == 'rebuildpromote':
+        assert data == {'topicId': 44, 'confirm': True}
+        del state['live_activity']['repairOfTopicId']
+        route.fulfill(json={'state': 'rebuild_promoted'})
     elif operation == 'rebuildqueue' and state.get('live_activity'):
         route.fulfill(json={'state': 'rebuild_queue', 'activity': state['live_activity']})
     elif operation == 'catalogcaptions':
@@ -223,6 +232,11 @@ def respond(route):
                 *state.get('local_topics', [])]}})
     elif operation == 'rebuilddestinations':
         assert request.method == 'POST'
+        if data['target'] == 'repair':
+            assert data == {'letter': 'K', 'target': 'repair', 'repairOfTopicId': 31}
+            route.fulfill(json={'state': 'rebuild_topic_ready', 'channelId': '22222',
+                                'topic': {'id': 44, 'title': 'Letter K [NEW] [REPAIR 31]'}})
+            return
         if data['letter'] == '#':
             target = data['target']
             assert target in ('replacement', 'backup') and target not in state['numeric_destinations']
@@ -259,6 +273,8 @@ def respond(route):
         inserts = {post['id']: 2_147_483_647 - i for i, post in
                    enumerate(item for item in data.get('publications', []) if item['kind'] == 'insert')}
         assert sorted(order) == sorted([post['id'] for post in TOPICS.get(current, [])] + data['ids'])
+        if state.get('reverse_audit'):
+            assert data == {**state['audit_input'], 'repairOfTopicId': 31, 'replacementTopicId': 44}
         if state.get('empty_current'):
             assert data['useCurrentTopic'] and current is None and data['replacementTopicId'] == 30
             assert data['backupTopicId'] == 80 and len(data['ids']) == 37
@@ -1231,6 +1247,40 @@ def scenario_review_names(playwright):
         TOPICS[30] = original
 
 
+def scenario_reverse_audit(playwright):
+    fresh_state(execute=True, reverse_audit={'expected': 3, 'actual': 2, 'matched': 2, 'missing': [1201],
+                                            'sheets': [1201], 'covers': [1201], 'order': [4000],
+                                            'changed': [], 'unexpected': [], 'sources': [], 'preserve': []})
+    browser, page, errors = launch(playwright)
+    try:
+        open_requests(page)
+        page.get_by_role('button', name='Conferir Letter K [NEW]', exact=True).click()
+        panel = page.locator('#enrich-reverse')
+        advance_until(page, lambda: panel.get_by_role('button', name='Preparar reparo em ordem').is_visible())
+        assert any(item.get('provider') == 'mal' for item in lookups)
+        assert not copies() and not telegram(operation='rebuilddestinations')
+        panel.get_by_text('Ver publicações e obras a conferir').click()
+        for label in ['Arquivos ou publicações que faltam', 'Fichas técnicas que faltam', 'Capas que faltam', 'Publicações fora de ordem']:
+            expect(panel.get_by_role('heading', name=label)).to_be_visible()
+        panel.get_by_role('button', name='Preparar reparo em ordem').click()
+        approve = page.get_by_role('button', name='Autorizar escrita')
+        expect(approve).to_be_enabled()
+        approve.click()
+        advance_until(page, lambda: bool(copies()))
+        total = len(state['destination_order'])
+        state['live_activity'] = {'phase': 'done', 'letter': 'K', 'local': total, 'total': total,
+                                  'repairOfTopicId': 31, 'destination': {'channelId': '22222', 'topicId': 44}}
+        promote = page.get_by_role('button', name='Publicar versão reparada')
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(promote).to_be_visible()
+        promote.click()
+        expect(page.locator('#enrich-activity-feedback')).to_contain_text('Versão reparada publicada')
+        expect(promote).to_be_hidden()
+        assert not errors, errors
+    finally:
+        browser.close()
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -1265,6 +1315,7 @@ if __name__ == '__main__':
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_unordered(playwright)
             scenario_review_names(playwright)
+            scenario_reverse_audit(playwright)
             scenario_context(playwright)
             scenario_current_topic_series_count(playwright)
             scenario_background_requests_recovers(playwright)

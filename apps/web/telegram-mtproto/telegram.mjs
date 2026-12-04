@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
-import { letterTopicTitle } from '../src/rhea/library/forum-contract.mjs';
+import { letterTopicTitle, repairTopicTitle } from '../src/rhea/library/forum-contract.mjs';
 import { Api, TelegramClient } from 'teleproto';
 import { Logger, LogLevel } from 'teleproto/extensions/Logger';
 import { computeCheck } from 'teleproto/Password';
@@ -181,7 +181,7 @@ export function telegramClient(config, makeClient = (session, options) =>
             }
             return result;
           },
-          async ensureLetterDestination({ letter, target }) {
+          async ensureLetterDestination({ letter, target, repairOfTopicId }) {
             const backup = target === 'backup';
             const forum = backup ? config.backupForum : config.forum;
             const blocked = reason => ({ state: 'rebuild_topic_blocked', reason });
@@ -204,7 +204,15 @@ export function telegramClient(config, makeClient = (session, options) =>
             if (cursor !== null) return blocked('incomplete');
             const ready = topic => ({ state: 'rebuild_topic_ready', topic, channelId: forum.channelId });
             const candidates = [...topics.values()].map(topic => topic.hidden ? { ...topic, hidden: false, closed: true } : topic);
-            const existing = alphabeticDestination(letter, candidates, undefined, backup ? 'letter' : 'replacement');
+            const original = alphabeticDestination(letter, candidates, undefined, backup ? 'letter' : 'replacement');
+            const title = repairOfTopicId ? repairTopicTitle(letter, repairOfTopicId) : letterTopicTitle(letter, !backup);
+            if (repairOfTopicId && (original.topic?.id !== repairOfTopicId || topics.get(repairOfTopicId)?.hidden ||
+                !['found', 'closed'].includes(original.state))) {
+              return blocked('unverified');
+            }
+            const drafts = repairOfTopicId ? candidates.filter(topic => topic.title === title) : [];
+            const existing = !repairOfTopicId ? original : drafts.length > 1 ? { state: 'ambiguous' } :
+              drafts.length === 1 ? { state: drafts[0].closed ? 'closed' : 'found', topic: drafts[0] } : { state: 'missing' };
             if (existing.state === 'found') return ready(existing.topic);
             const peer = peerFor(chat);
             const verifyOpen = async (id, title) => {
@@ -225,7 +233,6 @@ export function telegramClient(config, makeClient = (session, options) =>
               return verifyOpen(id, title);
             }
             if (existing.state !== 'missing') return blocked('ambiguous');
-            const title = letterTopicTitle(letter, !backup);
             const randomId = randomBytes(8).readBigInt64LE();
             const result = await invoke(new Api.messages.CreateForumTopic({ peer, title, randomId }), { maxRetryCount: 0 });
             const id = result?.updates?.find(update => update.className === 'UpdateMessageID' &&

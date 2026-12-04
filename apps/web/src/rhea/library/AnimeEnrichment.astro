@@ -226,6 +226,19 @@
           <p id="enrich-work-empty" class="library-review-status" hidden>Nenhuma obra neste filtro.</p>
           <ul class="library-review-list" id="enrich-rebuild-work-list" role="list"></ul>
         </details>
+        <section class="library-review-block" id="enrich-reverse" aria-labelledby="enrich-reverse-title" hidden>
+          <h4 id="enrich-reverse-title">Conferência inversa</h4>
+          <p id="enrich-reverse-status" role="status"></p>
+          <ul id="enrich-reverse-counts" class="library-plan-counts" role="list"></ul>
+          <details id="enrich-reverse-review" class="library-rebuild-order" hidden>
+            <summary>Ver publicações e obras a conferir</summary>
+            <div id="enrich-reverse-details"></div>
+          </details>
+          <div class="library-actions">
+            <button class="editorial-action" id="enrich-reverse-retry" type="button" hidden>Consultar MAL e conferir novamente</button>
+            <button class="editorial-action relay-primary" id="enrich-reverse-prepare" type="button" hidden>Preparar reparo em ordem</button>
+          </div>
+        </section>
         <div class="library-review-block op-write" id="enrich-writing">
           <h4>Escrita</h4>
           <p id="enrich-rebuild-status" class="library-review-status" role="status"></p>

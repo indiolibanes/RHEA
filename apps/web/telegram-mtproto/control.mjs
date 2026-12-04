@@ -6,7 +6,7 @@ import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
 import { activateArchivedRebuild, archivedRebuild, archiveCancelledRebuild, completedLetter, findArchivedRebuild, markRebuildCancellation, rebuildCancellationMarked, rebuildJob,
-  rebuildActivity, rebuildMirror, rebuildRecord, mirrorControl, pauseRebuild, telegramFailureCode, telegramWaitSeconds } from './mirror.mjs';
+  rebuildActivity, rebuildForTopic, rebuildMirror, rebuildRecord, mirrorControl, pauseRebuild, telegramFailureCode, telegramWaitSeconds } from './mirror.mjs';
 import { isOrganizationOperation, isRebuildOperation, organizationInput, organizationOperations, rebuildDeadline,
   rebuildRequestLimit } from '../src/rhea/library/organization-contract.mjs';
 
@@ -354,6 +354,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (operation === 'rebuilddestinations') {
         return withClient(saved, client => client.ensureLetterDestination(input), { deadline: rebuildDeadline });
       }
+      if (operation === 'rebuildpromote') {
+        const record = await rebuildForTopic(config, input.topicId);
+        const plan = record?.selection;
+        if (!plan?.repairOfTopicId || plan.replacementTopicId !== input.topicId || !isComplete(record)) {
+          return { state: 'rebuild_promote_blocked' };
+        }
+        const controller = mirrorControl({ ...config, mirror: rebuildMirror(config, plan, plan) }, now, record.path);
+        const result = await withClient(saved, client => controller.handle('repair-promote', {}, client), { deadline: rebuildDeadline });
+        return result.state.startsWith('mirror_') ? { state: 'rebuild_promote_blocked', issue: result.issue } : result;
+      }
       const preview = operation === 'rebuildcleanuppreview';
       let approved;
       if (preview) {
@@ -403,17 +413,32 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (rebuild && (cancellation || queueLoading)) return { state: 'busy' };
       if (rebuild ? !config.rebuildEnabled : !config.organizationEnabled) return { state: 'mirror_disabled' };
       const { sourceTopicId, localTopicId, backupTopicId, letter, ids } = input;
-      const { currentTopicId, replacementTopicId, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, useCurrentTopic } = input;
+      const { currentTopicId, replacementTopicId, beforeId, insertions, order, coverIds, blockIds, excludeIds, publications, useCurrentTopic,
+        repairOfTopicId } = input;
+      const action = organizationOperations[operation];
+      if (action === 'mirroraudit') {
+        const record = await rebuildForTopic(config, replacementTopicId);
+        const scope = { ...rebuildMirror(config, input), audit: true };
+        const controller = mirrorControl({ ...config, mirror: scope }, now);
+        return withClient(saved, client => controller.handle(action, { record }, client), { deadline: rebuildDeadline });
+      }
+      if (repairOfTopicId && ['mirrorpreview', 'mirrorapprove'].includes(action)) {
+        const record = await rebuildForTopic(config, repairOfTopicId);
+        const present = new Set([...order, ...(excludeIds ?? [])]);
+        if (record?.selection.order.some(id => !present.has(id))) {
+          return { state: 'mirror_ineligible', issue: { side: 'source', code: 'selection_changed' } };
+        }
+      }
       // A reconstruction may also request the backup group's Letter topic as a second, independently verified destination.
       if (rebuild && backupTopicId !== undefined && !config.backupForum) {
         return { state: 'mirror_ineligible', issue: { side: 'destination', code: 'backup_unconfigured' } };
       }
       const key = JSON.stringify([rebuild, sourceTopicId, localTopicId, backupTopicId, currentTopicId, replacementTopicId, beforeId, letter, ids, insertions,
-        order, coverIds, blockIds, excludeIds, publications, useCurrentTopic]);
+        order, coverIds, blockIds, excludeIds, publications, useCurrentTopic, repairOfTopicId]);
       const selection = queueEnabled && rebuild && order ? organizationInput('rebuildstatus',
         { sourceTopicId, currentTopicId, replacementTopicId, ...(backupTopicId !== undefined && { backupTopicId }),
           beforeId, letter, ids, order, ...(useCurrentTopic && { useCurrentTopic }), ...(coverIds && { coverIds }), ...(blockIds && { blockIds }),
-          ...(excludeIds && { excludeIds }), ...(publications && { publications }) }) : undefined;
+          ...(excludeIds && { excludeIds }), ...(publications && { publications }), ...(repairOfTopicId && { repairOfTopicId }) }) : undefined;
       if (organization?.key !== key) {
         const scope = rebuild ? rebuildMirror(config, input, selection) : {
           source: { ...config.forum, topicId: sourceTopicId },
@@ -423,7 +448,6 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         };
         organization = { key, controller: mirrorControl({ ...config, mirror: scope }, now) };
       }
-      const action = organizationOperations[operation];
       const controller = organization.controller;
       const tracked = selection && queuedPlan && JSON.stringify(queuedPlan) === JSON.stringify(selection);
       const readStatus = action === 'mirrorstatus' || (tracked &&
@@ -548,6 +572,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (activity.phase === 'done') {
         activity.destination = { channelId: config.forum.channelId, topicId: log.selection.replacementTopicId };
       }
+      if (log?.selection?.repairOfTopicId && !log.promoted) activity.repairOfTopicId = log.selection.repairOfTopicId;
       if (running && measurements) {
         activity.io = { read: measurements.read, write: measurements.write };
         const left = activity.total * (activity.backup === undefined ? 1 : 2) - activity.local - (activity.backup ?? 0);
