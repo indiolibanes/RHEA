@@ -19,7 +19,7 @@ export const cloudMessages = {
   cloud_forbidden: 'Esta conta não tem permissão de administrador para essa ação no grupo da nuvem.',
   cloud_not_found: 'Esse item não existe mais no Telegram.',
   cloud_changed: 'O envio foi interrompido no servidor e precisa recomeçar.',
-  cloud_too_large: 'O arquivo é maior que o limite do Telegram (2000 MB).',
+  cloud_too_large: 'O arquivo ultrapassa o limite de envio da conta do Telegram.',
   account_mismatch: 'A conta do Telegram conectada não é a dona da nuvem.',
   access_required: 'Sua sessão de acesso expirou. Recarregue a página.',
   not_allowed: 'A requisição foi recusada por segurança. Recarregue a página.',

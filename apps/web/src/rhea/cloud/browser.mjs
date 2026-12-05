@@ -1,7 +1,7 @@
 // The cloud page: folders (forum topics), files, and the two tabs, "Baixar" and "Enviar".
 import { host } from '../host.mjs';
 import { cloud, CloudError, cloudMessages } from './api.mjs';
-import { cloudFormatSize } from './contract.mjs';
+import { cloudFormatSize, cloudMaxBytes, cloudStandardMaxBytes } from './contract.mjs';
 import { icon } from './icons.mjs';
 import { canPickFolder, folderSink, memorySink, pickFolder, pickSink } from './sink.mjs';
 import { createTransfers } from './transfer.mjs';
@@ -17,7 +17,7 @@ const remember = () => {
 const state = {
   folders: [], folder: saved.folder ?? null, files: [], next: null, loading: false,
   q: '', scope: 'folder', kind: 'all', sort: saved.sort ?? 'recent', view: saved.view === 'grid' ? 'grid' : 'list',
-  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false,
+  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false, uploadMaxBytes: cloudStandardMaxBytes,
 };
 const groups = [['all', 'Tudo'], ['image', 'Imagens'], ['video', 'Vídeos'], ['audio', 'Áudios'], ['docs', 'Documentos'], ['archive', 'Compactados'], ['other', 'Outros']];
 const groupOf = kind => ['pdf', 'book', 'document', 'text', 'code'].includes(kind) ? 'docs' : ['image', 'video', 'audio', 'archive'].includes(kind) ? kind : 'other';
@@ -342,7 +342,7 @@ function enqueue(files) {
   const folder = currentFolder();
   if (!folder) { toast('Escolha uma pasta antes de enviar.', 'error'); return; }
   if (!files.length) return;
-  transfers.addUploads(files, folder, $('tc-caption').value.trim());
+  transfers.addUploads(files, folder, $('tc-caption').value.trim(), state.uploadMaxBytes);
   toast(files.length === 1 ? 'Enviando “' + files[0].name + '” para ' + folder.title + '.' : 'Enviando ' + files.length + ' arquivos para ' + folder.title + '.');
 }
 $('tc-pick').addEventListener('change', event => { enqueue([...event.target.files]); event.target.value = ''; });
@@ -415,6 +415,9 @@ async function loadFolders() {
     const result = await cloud.folders();
     state.folders = result.folders;
     state.readOnly = result.readOnly === true;
+    const premium = result.uploadMaxBytes === cloudMaxBytes;
+    state.uploadMaxBytes = premium ? cloudMaxBytes : cloudStandardMaxBytes;
+    $('tc-upload-hint').textContent = 'ou toque para escolher. Até ' + (premium ? '4 GB' : '2 GB') + ' por arquivo, enviado como documento.';
     if (state.readOnly) {
       state.scope = 'folder';
       $('tc-scope').checked = false;

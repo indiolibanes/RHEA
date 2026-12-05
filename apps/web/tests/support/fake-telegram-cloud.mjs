@@ -58,6 +58,9 @@ export function fakeForum({ creator = true, topics = [[2, 'Fotos'], [3, 'Documen
         return true;
       }
       case 'messages.SendMedia': {
+        if (query.media.className !== 'InputMediaUploadedDocument' || query.media.forceFile !== true) {
+          throw new Error('Cloud uploads must be sent as files.');
+        }
         const file = query.media.file;
         const entry = state.parts.get(file.id.toString());
         if (!entry || entry.big !== (file.className === 'InputFileBig') || file.parts !== entry.parts.size) {

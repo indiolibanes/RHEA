@@ -4,7 +4,7 @@
 // connector through `exclusive`, so a cloud request never overlaps a library batch.
 import { randomBytes } from 'node:crypto';
 import { boundedBytes, cloudBigFile, cloudFile, cloudOperations, cloudPageSize, cloudPart, cloudPartCount,
-  cloudPartsPerRequest, cloudInput, cloudResult, cloudName } from '../src/rhea/cloud/contract.mjs';
+  cloudPartsPerRequest, cloudInput, cloudMaxBytes, cloudResult, cloudName, cloudStandardMaxBytes } from '../src/rhea/cloud/contract.mjs';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
 import { forumLetters } from '../src/rhea/library/forum-contract.mjs';
@@ -21,9 +21,11 @@ const photoSize = photo => (photo?.sizes ?? []).flatMap(item => {
   return item.type && Number.isSafeInteger(bytes) && bytes > 0 ? [{ type: item.type, bytes }] : [];
 }).sort((a, b) => b.bytes - a.bytes)[0];
 
-export function cloudSession({ Api, invoke, channel, readOnly = false, random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
+export function cloudSession({ Api, invoke, channel, readOnly = false, premium = false,
+  random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
   const peer = new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const inputChannel = new Api.InputChannel({ channelId: channel.id, accessHash: channel.accessHash });
+  const uploadMaxBytes = premium ? cloudMaxBytes : cloudStandardMaxBytes;
   const admin = right => Boolean(channel.creator || channel.adminRights?.[right]);
   const visibleTopic = topic => topic.className === 'ForumTopic' && topic.id > 1 && !topic.hidden &&
     (!readOnly || [...forumLetters].some(letter => alphabeticDestination(letter, [topic], undefined, 'replacement').topic));
@@ -86,8 +88,9 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, random = 
 
   return {
     topics,
+    uploadMaxBytes,
     async folders() {
-      return { state: 'cloud_folders', folders: await topics() };
+      return { state: 'cloud_folders', folders: await topics(), uploadMaxBytes };
     },
     async hasFolder(id) {
       const topic = await topicById(id);
@@ -227,6 +230,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
     else if (operation === 'download') outcome = await session(['read'], cloud => cloud.read(input));
     else if (operation === 'uploadstart') {
       outcome = await session(['read'], async cloud => {
+        if (input.size > (cloud.uploadMaxBytes ?? cloudStandardMaxBytes)) return { state: 'cloud_too_large' };
         if (!await cloud.hasFolder(input.folder)) return { state: 'cloud_not_found' };
         while (uploads.size >= maxUploads) uploads.delete(uploads.keys().next().value);
         const id = newToken();

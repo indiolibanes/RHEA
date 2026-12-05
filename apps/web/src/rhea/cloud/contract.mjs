@@ -6,8 +6,9 @@ export const cloudPart = 512 * 1024;
 // A browser request carries up to four upload parts (2 MiB) and returns up to 2 MiB of a download.
 export const cloudPartsPerRequest = 4;
 export const cloudChunk = 2 * 1024 * 1024;
-// Telegram's own ceiling for an account without Premium (2000 MiB).
-export const cloudMaxBytes = 2000 * 1024 * 1024;
+// Telegram permits 4000 parts on standard accounts and 8000 on Premium accounts.
+export const cloudStandardMaxBytes = 4000 * cloudPart;
+export const cloudMaxBytes = 8000 * cloudPart;
 const cloudDownloadMaxBytes = 4 * 1024 ** 3;
 export const cloudPageSize = 40;
 export const cloudBigFile = 10 * 1024 * 1024;
@@ -172,6 +173,9 @@ export function cloudResult(state, extra = {}, operation) {
     if (!folders || folders.length > 500 || folders.includes(null) || new Set(folders.map(item => item.id)).size !== folders.length) return cloudResult('unavailable');
     out.folders = folders;
     if (extra.readOnly === true) out.readOnly = true;
+    if (!out.readOnly && (extra.uploadMaxBytes === cloudStandardMaxBytes || extra.uploadMaxBytes === cloudMaxBytes)) {
+      out.uploadMaxBytes = extra.uploadMaxBytes;
+    }
   }
   if (state === 'cloud_files') {
     const files = Array.isArray(extra.files) ? extra.files.map(cloudFile) : null;
