@@ -1,0 +1,97 @@
+---
+import '../../../styles/fonts.css';
+import { apiPath, pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+---
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow,noarchive,nosnippet" />
+    <meta name="referrer" content="no-referrer" />
+    <title>{pageTitle('Acervo')}</title>
+    <script>
+      import '../../../rhea/library/collection-panel.mjs';
+    </script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="container">
+        <a href="/rhea/acervo" aria-current="page">RHEA <span>Acervo</span></a>
+        <a href="/rhea/library">Gerenciar tópicos</a>
+      </div>
+    </header>
+    <main class="container" data-telegram-collection data-endpoint={apiPath('telegram-mtproto')}>
+      <h1>Acervo de animes</h1>
+      <p class="intro">Consulte séries, temporadas e arquivos dos tópicos organizados no Telegram.</p>
+      <div class="controls">
+        <label>Letra<select id="collection-letters" disabled><option value="">Carregando tópicos</option></select></label>
+        <label>Buscar no tópico<input type="search" id="collection-query" placeholder="Nome da série" maxlength="120" disabled /></label>
+        <button type="button" id="collection-refresh" disabled>Atualizar tópicos</button>
+      </div>
+      <section class="inventory" aria-labelledby="collection-title">
+        <div class="inventory-heading">
+          <div>
+            <h2 id="collection-title">Tópicos organizados</h2>
+            <p id="collection-status" role="status">Localizando tópicos do acervo…</p>
+          </div>
+          <a id="collection-topic-link" target="_blank" rel="noopener noreferrer" hidden>Ver tópico no Telegram</a>
+        </div>
+        <progress id="collection-progress" aria-label="Leitura do Telegram"></progress>
+        <div id="collection-results" class="results"></div>
+      </section>
+    </main>
+  </body>
+</html>
+<style>
+  :global(html) {
+    color-scheme: dark;
+    background: #101a16;
+    color: #f3f0e5;
+    font-family: var(--font-body, system-ui, sans-serif);
+  }
+  :global(body) { margin: 0; }
+  [hidden] { display: none !important; }
+  .container { width: min(72rem, calc(100% - 2.5rem)); margin-inline: auto; }
+  .masthead { border-bottom: 1px solid #3e5145; }
+  .masthead .container, .inventory-heading { display: flex; align-items: center; justify-content: space-between; gap: .8rem 1.25rem; flex-wrap: wrap; }
+  .masthead .container { padding-block: .9rem; }
+  .masthead a { padding-block: .5rem; }
+  .masthead a[aria-current] { color: inherit; font-weight: 700; text-decoration: none; letter-spacing: .045em; }
+  .masthead span { margin-inline-start: .6rem; color: #b7cabc; font-weight: 500; letter-spacing: 0; }
+  main { padding-block: clamp(2rem, 6vw, 4.5rem) 4rem; }
+  h1 { margin: 0; font: 500 clamp(2.45rem, 6vw, 4.7rem)/1.05 Georgia, serif; }
+  h2, p { overflow-wrap: anywhere; }
+  .intro, #collection-status { color: #c1cec2; }
+  .intro { margin: .9rem 0 1.7rem; }
+  .controls { display: grid; grid-template-columns: 12rem minmax(12rem, 29rem) max-content; gap: .9rem; align-items: end; }
+  label { display: grid; gap: .35rem; font-weight: 600; }
+  input, select, button { box-sizing: border-box; min-height: 2.85rem; color: inherit; background: #1b2922; border: 1px solid #647f6c; border-radius: .45rem; padding: .6rem .75rem; font: inherit; }
+  button { cursor: pointer; }
+  :disabled { opacity: .75; cursor: default; }
+  a, :global([data-telegram-collection] a) { color: #e8d7a1; text-underline-offset: .18em; }
+  :global(:focus-visible) { outline: 2px solid #efdb9e; outline-offset: 3px; }
+  .inventory { border-top: 1px solid #3e5145; margin-top: 2.1rem; padding-top: 1rem; }
+  .inventory-heading h2 { font-weight: 600; margin: 0; }
+  #collection-status { margin: .35rem 0 .8rem; }
+  progress { accent-color: #e8d7a1; inline-size: min(100%, 19rem); margin-block: .2rem .8rem; }
+  .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); gap: .9rem; margin-top: .65rem; }
+  .results :global(article) { min-width: 0; background: #1b2922; border: 1px solid #435b4b; border-radius: .65rem; padding: 1rem; }
+  .results :global(h2) { margin: 0; font: 500 1.35rem/1.24 Georgia, serif; }
+  .results :global(p) { margin: .45rem 0; color: #c1cec2; }
+  .results :global(details) { margin-top: .75rem; }
+  .results :global(summary) { cursor: pointer; padding: .3rem 0; }
+  .results :global(.collection-sheet) { white-space: pre-line; }
+  .results :global(.collection-files) { padding: 0; margin: .4rem 0 0; list-style: none; }
+  .results :global(.collection-files li) { display: grid; gap: .2rem; padding-block: .55rem; border-top: 1px solid #435b4b; overflow-wrap: anywhere; }
+  .results :global(small) { color: #c1cec2; }
+  @media (max-width: 42rem) {
+    .controls { grid-template-columns: minmax(0, 1fr); }
+    .controls button { justify-self: start; }
+  }
+</style>
