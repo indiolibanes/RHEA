@@ -1,5 +1,5 @@
 import { cloud, cloudMessages } from './api.mjs';
-import { catalogLetter, catalogMedia, catalogQueries, roleLabels, sourceLabels } from './catalog.mjs';
+import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, roleLabels, sourceLabels } from './catalog.mjs';
 import { cloudFormatSize } from './contract.mjs';
 import { el } from './view.mjs';
 
@@ -41,7 +41,7 @@ export function mountCatalog(root, inventory, { initialQuery = '' } = {}) {
     const rows = selectedSources().flatMap(row => row.topics.filter(topic => !source.value || topic.role === source.value)
       .map(topic => ({ ...topic, source: row.key }))).sort(sortByTitle);
     folder.replaceChildren(option('', 'Todos os tópicos'), ...rows.map(topic =>
-      option(topic.source + ':' + topic.id, topic.title + ' · ' + roleLabels[topic.role])));
+      option(topic.source + ':' + topic.id, catalogTopicLabel(topic.title) + ' · ' + roleLabels[topic.role])));
     if (rows.some(topic => topic.source + ':' + topic.id === selection)) folder.value = selection;
   }
 
@@ -70,7 +70,7 @@ export function mountCatalog(root, inventory, { initialQuery = '' } = {}) {
       const links = el('ul', 'tc-catalog-locations');
       for (const item of locations) {
         const location = el('li');
-        location.append(el('a', 'tc-quiet', roleLabels[item.role] + ' · ' + item.topic + ' · Abrir no Telegram',
+        location.append(el('a', 'tc-quiet', roleLabels[item.role] + ' · ' + catalogTopicLabel(item.topic) + ' · Abrir no Telegram',
           { href: item.link, target: '_blank', rel: 'noopener noreferrer' }));
         links.append(location);
       }

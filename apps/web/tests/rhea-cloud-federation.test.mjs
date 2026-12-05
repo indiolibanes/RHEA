@@ -4,7 +4,7 @@ import { cloudCatalog } from '../telegram-mtproto/cloud-catalog.mjs';
 import { cloudControl } from '../telegram-mtproto/cloud.mjs';
 import { bindCloudForward, planCloudSample, runCloudSample } from '../telegram-mtproto/cloud-transfer-plan.mjs';
 import { cloudInput, cloudResult } from '../src/rhea/cloud/contract.mjs';
-import { catalogLetter, catalogMedia, catalogQueries, compareCatalogCopies } from '../src/rhea/cloud/catalog.mjs';
+import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, compareCatalogCopies } from '../src/rhea/cloud/catalog.mjs';
 import { Api, fakeForum } from './support/fake-telegram-cloud.mjs';
 
 const config = { key: 'f'.repeat(43), cloudViewOnly: true, forum: { channelId: '701' },
@@ -14,6 +14,13 @@ test('consultation searches written seasons and filenames without changing fansu
   assert.deepEqual(catalogQueries('Aurora temporada 1'), ['Aurora temporada 1', 'Aurora S01']);
   assert.deepEqual(catalogQueries('season 107'), ['season 107', 'S107']);
   assert.deepEqual(catalogQueries('Tadaima'), ['Tadaima']);
+});
+
+test('the cloud uses the short beta label without altering other topic names', () => {
+  assert.equal(catalogTopicLabel('Letter β'), 'β');
+  assert.equal(catalogTopicLabel('Letter Β [NEW]'), 'β [NEW]');
+  assert.equal(catalogTopicLabel('Letter B'), 'Letter B');
+  assert.equal(catalogTopicLabel('Letter βeta'), 'Letter βeta');
 });
 
 function fixture({ backupUnavailable = false } = {}) {
