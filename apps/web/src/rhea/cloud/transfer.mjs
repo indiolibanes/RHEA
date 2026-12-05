@@ -1,7 +1,7 @@
 // The two transfer queues (uploads and downloads). Each runs one item at a time; pause keeps what was already
 // moved, a flood wait counts down and continues by itself, and a failure can be retried from where it stopped.
 import { CloudError, cloudMessages } from './api.mjs';
-import { cloudMaxBytes } from './contract.mjs';
+import { cloudStandardMaxBytes } from './contract.mjs';
 
 export const speedWindow = 6000;
 let counter = 0;
@@ -108,11 +108,11 @@ export function createTransfers({ cloud, wait = (ms, signal) => new Promise((res
   return {
     items: direction => items.filter(item => !direction || item.direction === direction),
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    addUploads(files, folder, caption = '') {
+    addUploads(files, folder, caption = '', uploadMaxBytes = cloudStandardMaxBytes) {
       const added = [];
       for (const file of files) {
         const problem = file.size === 0 ? 'O Telegram não aceita arquivos vazios.' :
-          file.size > cloudMaxBytes ? cloudMessages.cloud_too_large : undefined;
+          file.size > uploadMaxBytes ? cloudMessages.cloud_too_large : undefined;
         added.push(make({ direction: 'up', name: file.name, size: file.size, file, folder: folder.id, folderTitle: folder.title, caption,
           ...(problem && { state: 'failed', error: problem }) }));
       }

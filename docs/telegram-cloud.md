@@ -6,6 +6,7 @@ Página independente da RHEA em que o Telegram é apenas o armazenamento. Não u
 
 - Um grupo privado do Telegram com **Tópicos** ativos (supergrupo fórum), exclusivo para a nuvem.
 - Cada tópico é uma **pasta**; cada arquivo é um documento enviado dentro do tópico. O tópico "Geral" não aparece. Não há pastas aninhadas.
+- Na Nuvem, as pastas aparecem em ordem alfabética. Os envios usam o formato de documento, inclusive para fotos e vídeos, para preservar os bytes do arquivo original.
 - O nome, a legenda e o tamanho vêm do próprio Telegram. Nada é guardado fora dele.
 
 ## Configuração
@@ -22,7 +23,7 @@ Uma configuração dedicada incompleta ou inválida desabilita as escritas da Nu
 
 | Item | Valor |
 | --- | --- |
-| Tamanho máximo por arquivo | 2000 MB |
+| Tamanho máximo por arquivo | 2000 MiB em conta padrão e 4000 MiB na conta Telegram Premium conectada ao leitor |
 | Parte de envio | 512 KB, até 4 por requisição |
 | Bloco de download | 2 MiB |
 | Itens por página | 40 |

@@ -122,7 +122,7 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
               <label class="tc-drop" id="tc-drop" for="tc-pick">
                 <span class="tc-drop-art" aria-hidden="true"><span data-icon="cloud"></span><span data-icon="upload"></span></span>
                 <strong>Solte os arquivos aqui</strong>
-                <span>ou toque para escolher. Até 2000 MB por arquivo, em partes de 512 KB.</span>
+                <span id="tc-upload-hint">ou toque para escolher.</span>
                 <input id="tc-pick" type="file" multiple>
               </label>
               <label class="tc-caption-field"><span>Legenda opcional para este envio</span><input id="tc-caption" type="text" maxlength="400" autocomplete="off" placeholder="Aparece abaixo do arquivo no Telegram"></label>
