@@ -3,6 +3,8 @@ import { titleKey, titleSortKey } from '../library/catalog.mjs';
 export const sourceLabels = Object.freeze({ archive: 'Acervo', backup: 'Espelho e backup', hosting: 'Hospedagem' });
 export const roleLabels = Object.freeze({ original: 'Originais', requests: 'Requests', organized: 'Organizados', backup: 'Espelho e backup', hosting: 'Hospedagem' });
 
+export const catalogTopicLabel = title => title.replace(/^letter\s+β(?=\s|$)/iu, 'β');
+
 export function catalogQueries(value) {
   const query = value.trim();
   const tagged = query.replace(/\b(?:temporada|season)\s+([0-9]{1,3})\b/gi,
