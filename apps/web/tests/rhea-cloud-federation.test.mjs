@@ -16,11 +16,30 @@ test('consultation searches written seasons and filenames without changing fansu
   assert.deepEqual(catalogQueries('Tadaima'), ['Tadaima']);
 });
 
-test('the cloud uses the short beta label without altering other topic names', () => {
+test('the cloud displays compact alphabetical labels without changing unrelated names', () => {
   assert.equal(catalogTopicLabel('Letter β'), 'β');
-  assert.equal(catalogTopicLabel('Letter Β [NEW]'), 'β [NEW]');
-  assert.equal(catalogTopicLabel('Letter B'), 'Letter B');
+  assert.equal(catalogTopicLabel('Letter Β [NEW]'), 'β');
+  assert.equal(catalogTopicLabel('Letter B'), 'B');
+  assert.equal(catalogTopicLabel('Letter K [NEW]'), 'K');
+  assert.equal(catalogTopicLabel('Letra A'), 'A');
+  assert.equal(catalogTopicLabel('Numbers 0-9 [NEW]'), '#');
+  assert.equal(catalogTopicLabel('K'), 'K');
   assert.equal(catalogTopicLabel('Letter βeta'), 'Letter βeta');
+  assert.equal(catalogTopicLabel('Letter K [NEW] [REPAIR 32]'), 'Letter K [NEW] [REPAIR 32]');
+});
+
+test('organized locations take precedence without hiding copies or media versions', () => {
+  const common = { media: 'media-1', size: 100, mime: 'video/x-matroska', title: 'Aurora', season: 1, episode: 1 };
+  const pending = { ...common, source: 'archive', role: 'requests', id: 4 };
+  const backup = { ...common, source: 'backup', role: 'backup', id: 4 };
+  const organized = { ...common, source: 'archive', role: 'organized', id: 5 };
+  const variant = { ...organized, media: 'media-2', id: 6 };
+  const rows = catalogMedia([pending, backup, organized, variant]);
+  assert.equal(rows.length, 2);
+  const grouped = rows.find(row => row.file.media === 'media-1');
+  assert.equal(grouped.file, organized);
+  assert.deepEqual(grouped.locations, [organized, backup, pending]);
+  assert.ok(rows.every(row => row.variant));
 });
 
 function fixture({ backupUnavailable = false } = {}) {
