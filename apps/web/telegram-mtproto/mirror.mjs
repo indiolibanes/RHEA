@@ -82,10 +82,37 @@ export async function markRebuildCancellation(config, job) {
   return true;
 }
 
+const suspensionMarker = (config, job) => join(dirname(config.file), 'letter-rebuild-suspended-' + job + '.jsonl');
+
+export async function rebuildSuspensionMarked(config, job) {
+  return job !== undefined && await rebuildJob(config, suspensionMarker(config, job)) === job;
+}
+
+export async function markRebuildSuspension(config, job) {
+  const journal = rebuildJournalPath(config.file);
+  if (await rebuildJob(config, journal) !== job) return false;
+  try {
+    await link(journal, suspensionMarker(config, job));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  if (!await rebuildSuspensionMarked(config, job)) return false;
+  await syncJournalDirectory(journal);
+  return true;
+}
+
+export async function clearRebuildSuspension(config, job) {
+  if (!await rebuildSuspensionMarked(config, job)) return;
+  const marker = suspensionMarker(config, job);
+  await unlink(marker);
+  await syncJournalDirectory(marker);
+}
+
 export async function archiveCancelledRebuild(config, job) {
   const journal = rebuildJournalPath(config.file);
   if (await rebuildJob(config, journal) !== job) return false;
   if (!await rebuildCancellationMarked(config, job)) throw new Error('Missing rebuild cancellation archive.');
+  await clearRebuildSuspension(config, job);
   await unlink(journal);
   await syncJournalDirectory(journal);
   return true;
@@ -184,7 +211,7 @@ export async function rebuildForTopic(config, topicId) {
     if (error.code === 'ENOENT') return [];
     throw error;
   })) {
-    if (!/^letter-rebuild-(?:cancelled-)?[a-f0-9]{64}\.jsonl$/.test(name)) continue;
+    if (!/^letter-rebuild-(?:cancelled-)?[a-f0-9]{64}(?:-(?:redone-\d+|restored-[a-f0-9]{24}))?\.jsonl$/.test(name)) continue;
     const path = join(directory, name);
     const log = await rebuildRecord(config, path);
     if (matches(log) && (!latest || log.at > latest.at)) latest = { ...log, path };

@@ -1066,6 +1066,62 @@ test('queue progress stays readable during a Telegram write and distinguishes ol
 });
 
 
+test('an operator suspension keeps the journal and resumes the same job after restart', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 4 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  let release;
+  w.fault.holdSend = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  for (let i = 0; i < 100 && !(await w.queue()).activity?.io?.write; i++) await delay(30);
+  const { job, io } = (await w.queue()).activity;
+  assert.equal(io.write, 1);
+  assert.equal((await w.call('suspend', { job, confirm: false })).state, 'invalid_request');
+  assert.equal((await w.call('suspend', { job: '0'.repeat(64), confirm: true })).state, 'rebuild_suspend_conflict');
+  assert.equal((await w.call('suspend', { job, confirm: true })).state, 'rebuild_suspend_requested');
+  assert.equal((await w.queue()).activity.phase, 'suspending');
+  release();
+  for (let i = 0; i < 100 && (await w.queue()).activity.phase !== 'suspended'; i++) await delay(25);
+  assert.equal((await w.queue()).activity.phase, 'suspended');
+  assert.deepEqual(w.sends, { 9: plan.order.slice(0, 1), 18: [] });
+  assert.match(await readFile(w.journal, 'utf8'), /"type":"receipt"/);
+  w.restart();
+  await w.enableQueue();
+  assert.equal((await w.queue()).activity.job, job);
+  assert.equal((await w.queue()).activity.phase, 'suspended');
+  assert.equal((await w.call('next', plan)).state, 'rebuild_suspended');
+  assert.equal((await w.call('resume', { job, confirm: true })).state, 'rebuild_resume_requested');
+  for (let i = 0; i < 150 && (await w.queue()).activity.phase !== 'done'; i++) await delay(25);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  assert.deepEqual(w.sends, { 9: plan.order, 18: plan.order });
+});
+
+test('auditing the saved letter checks both copies even after the originals are gone', async t => {
+  const w = await world(t, { current: 3, selected: 1, requests: 4 });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  for (let i = 0; i < 150 && (await w.queue()).activity.phase !== 'done'; i++) await delay(25);
+  assert.equal((await w.queue()).activity.phase, 'done');
+  const originalJournal = await readFile(w.journal, 'utf8');
+  const sends = structuredClone(w.sends);
+  w.store[8].length = w.store[1].length = 0;
+  w.store[9].splice(1, 1);
+  assert.equal((await w.call('inspect', { letter: 'T', topicId: 9 })).state, 'rebuild_inspect_missing');
+  assert.deepEqual(await w.call('inspect', { letter: 'K', topicId: 9 }), { state: 'rebuild_inspect',
+    report: { expected: 4, local: { recorded: 4, present: 3, missing: [plan.order[1]], extra: 0 },
+      backup: { recorded: 4, present: 4, missing: [], extra: 0 } } });
+  w.fault.accessRevoked = true;
+  const partial = await w.call('inspect', { letter: 'K', topicId: 9 });
+  assert.equal(partial.report.local.present, 3);
+  assert.equal(partial.report.backupIssue.code, 'group_unavailable');
+  assert.deepEqual(w.sends, sends);
+  assert.equal(await readFile(w.journal, 'utf8'), originalJournal);
+});
+
 test('cancelling a live reconstruction finishes only the current send, archives it, and unlocks a new destination', async t => {
   const w = await world(t, { current: 3, selected: 1, requests: 20 });
   await w.enableQueue();
@@ -1094,6 +1150,11 @@ test('cancelling a live reconstruction finishes only the current send, archives 
   const archive = join(w.journal, '..', 'letter-rebuild-cancelled-' + job + '.jsonl');
   const saved = await readFile(archive, 'utf8');
   assert.match(saved, /"type":"receipt"/);
+  const audited = await w.call('inspect', { letter: 'K', topicId: 9 });
+  assert.equal(audited.state, 'rebuild_inspect');
+  assert.equal(audited.job, job);
+  assert.equal(audited.report.local.present, 1);
+  assert.equal(audited.report.backup.recorded, 0);
   assert.equal((await w.cancel(job)).state, 'rebuild_cancel_requested');
   const occupied = { state: 'mirror_ineligible',
     issue: { side: 'local', code: 'destination_not_empty', detail: 'archived_rebuild' }, occupied: ['local'] };

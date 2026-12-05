@@ -12,9 +12,9 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   organizepreview: 'POST', organizeapprove: 'POST', organizenext: 'POST', organizestatus: 'POST',
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
   rebuilddestinations: 'POST', rebuildcleanuppreview: 'POST', rebuildcleanup: 'POST',
-  rebuildaudit: 'POST', rebuildpromote: 'POST',
+  rebuildaudit: 'POST', rebuildinspect: 'POST', rebuildpromote: 'POST',
   rebuildcheck: 'POST', rebuildcheckstatus: 'GET',
-  rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildresume: 'POST' };
+  rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildsuspend: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
   access_required: 401, not_allowed: 403, invalid_request: 400, invalid_code: 409, invalid_password: 409,
@@ -28,6 +28,8 @@ const statusCodes = {
   rebuild_topic_ready: 200, rebuild_topic_blocked: 409,
   rebuild_cleanup_preview: 200, rebuild_cleanup_done: 200, rebuild_cleanup_partial: 409, rebuild_cleanup_blocked: 409,
   rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
+  rebuild_suspend_requested: 202, rebuild_suspend_conflict: 409, rebuild_suspended: 409,
+  rebuild_inspect: 200, rebuild_inspect_missing: 409, rebuild_inspect_unreadable: 409,
   rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
   rebuild_check: 202, rebuild_check_status: 200, rebuild_check_conflict: 409, rebuild_check_idle: 200,
   rebuild_audit: 200, rebuild_promoted: 200, rebuild_promote_blocked: 409,
@@ -45,7 +47,7 @@ export const isRebuildCheck = operation => operation === 'rebuildcheck' || opera
 
 export function acceptsInput(operation) {
   return isRebuildMaintenance(operation) || isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['rebuildcheck', 'code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
+    ['rebuildinspect', 'rebuildsuspend', 'rebuildcheck', 'code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -66,6 +68,10 @@ export function inputFor(operation, value) {
       ['replacement', 'backup'].includes(value.target) && Object.keys(value).length === 2 ?
       { letter: value.letter, target: value.target } : null;
   }
+  if (operation === 'rebuildinspect') {
+    return value && Object.keys(value).length === 2 && forumLetter(value.letter) &&
+      forumId(value.topicId) && value.topicId > 1 ? { letter: value.letter, topicId: value.topicId } : null;
+  }
   if (operation === 'rebuildpromote') {
     return value?.confirm === true && forumId(value.topicId) && value.topicId > 1 && Object.keys(value).length === 2 ?
       { topicId: value.topicId, confirm: true } : null;
@@ -82,7 +88,7 @@ export function inputFor(operation, value) {
       { approval: value.approval, confirm: true } : null;
   }
   if (operation === 'catalogcaptions') return catalogCaptionInput(value);
-  if (operation === 'rebuildcancel' || operation === 'rebuildresume') {
+  if (['rebuildcancel', 'rebuildsuspend', 'rebuildresume'].includes(operation)) {
     return value?.confirm === true && jobToken(value.job) && Object.keys(value).length === 2 ?
       { job: value.job, confirm: true } : null;
   }
@@ -140,7 +146,7 @@ function queueActivity(value) {
   const phase = value?.phase;
   const job = jobToken(value?.job) ? { job: value.job } : {};
   if (['idle', 'legacy', 'unreadable'].includes(phase) || (phase === 'cancelling' && value.letter === undefined)) return { phase, ...job };
-  if (!['running', 'waiting', 'verifying', 'stopped', 'archived', 'done', 'cancelling'].includes(phase) ||
+  if (!['running', 'waiting', 'verifying', 'stopped', 'archived', 'done', 'cancelling', 'suspending', 'suspended'].includes(phase) ||
       !forumLetter(value.letter) ||
       !Number.isInteger(value.total) || value.total < 1 || value.total > rebuildPublicationLimit ||
       nonnegative(value.local) === undefined || value.local > value.total ||
@@ -157,7 +163,7 @@ function queueActivity(value) {
   return { phase, ...job, letter: value.letter, ...(value.useCurrentTopic === true && { useCurrentTopic: true }), total: value.total, local: value.local,
     ...(completedDestination && { destination: { channelId: destination.channelId, topicId: destination.topicId } }),
     ...(forumId(value.repairOfTopicId) && value.repairOfTopicId > 1 && { repairOfTopicId: value.repairOfTopicId }),
-    ...(['stopped', 'archived'].includes(phase) && value.canResume === true && { canResume: true }),
+    ...(['stopped', 'archived', 'suspended'].includes(phase) && value.canResume === true && { canResume: true }),
     ...(io && { io }), ...(estimate && { estimate }),
     ...(value.backup !== undefined && { backup: value.backup }),
     ...(phase === 'waiting' && { retryAt: value.retryAt }), ...(issue && { issue }) };
@@ -182,6 +188,30 @@ export function mtprotoResult(state, extra = {}, operation) {
         ...(issue && { reason: { side: issue.side, code: issue.code } }) };
     }
   }
+  if (state.startsWith('rebuild_inspect')) {
+    if (operation !== 'rebuildinspect') return mtprotoResult('unavailable');
+    if (state === 'rebuild_inspect') {
+      const { expected, local, backup, backupIssue } = extra.report ?? {};
+      const validSide = side => side && [side.recorded, side.present, side.extra].every(number =>
+        nonnegative(number) !== undefined && number <= rebuildPublicationLimit) &&
+        side.recorded <= expected && side.present <= side.recorded &&
+        Array.isArray(side.missing) && side.missing.length === side.recorded - side.present &&
+        side.missing.every(forumId) && new Set(side.missing).size === side.missing.length;
+      if (!Number.isInteger(expected) || expected < 1 || expected > rebuildPublicationLimit ||
+          !validSide(local) || (backup !== undefined && !validSide(backup))) return mtprotoResult('unavailable');
+      const safe = ({ recorded, present, missing, extra }) => ({ recorded, present, missing, extra });
+      const issue = !backup && mirrorIssue(backupIssue);
+      body.report = { expected, local: safe(local), ...(backup && { backup: safe(backup) }), ...(issue && { backupIssue: issue }) };
+      if (jobToken(extra.job)) body.job = extra.job;
+    } else if (state === 'rebuild_inspect_unreadable') {
+      const issue = mirrorIssue(extra.issue);
+      if (issue) body.issue = issue;
+    }
+  }
+  if (['rebuild_suspend_requested', 'rebuild_suspend_conflict'].includes(state) && operation !== 'rebuildsuspend') {
+    return mtprotoResult('unavailable');
+  }
+  if (state === 'rebuild_suspended' && operation !== 'rebuildnext') return mtprotoResult('unavailable');
   if (state === 'rebuild_audit') {
     const value = extra.audit;
     if (operation !== 'rebuildaudit' || !value || !['expected', 'actual', 'matched'].every(key =>
@@ -284,7 +314,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   }
   if (state === 'rate_limited' && Number.isInteger(extra.retryAfter) && extra.retryAfter > 0 && extra.retryAfter <= 2_147_483_647) {
     body.retryAfter = extra.retryAfter;
-    if ((isOrganizationOperation(operation) || isRebuildMaintenance(operation)) && Number.isSafeInteger(extra.retryAt) && extra.retryAt > 0) body.retryAt = extra.retryAt;
+    if ((isOrganizationOperation(operation) || isRebuildMaintenance(operation) || operation === 'rebuildinspect') && Number.isSafeInteger(extra.retryAt) && extra.retryAt > 0) body.retryAt = extra.retryAt;
   }
   return Response.json(body, { status, headers: {
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',

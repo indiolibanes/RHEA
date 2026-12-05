@@ -2,10 +2,13 @@ import { canonicalReleaseName, filenameReference, forumDocumentTotals, registerF
 import { formatSize } from './sizes.mjs';
 import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
 import { apiPath } from '../host.mjs';
+import { watchRecordedAudit } from './recorded-audit-panel.mjs';
 
 const root = document.querySelector('[data-rhea-telegram-library]');
 const get = id => root.querySelector('#forum-' + id);
 const endpoint = root.dataset.telegramEndpoint;
+const recordedAudit = watchRecordedAudit(get, endpoint, detail =>
+  root.dispatchEvent(new CustomEvent('rhea:recorded-audit-details', { detail })));
 const status = get('status');
 const topics = new Map();
 const inventories = new Map();
@@ -86,6 +89,7 @@ function notifyInventoryChanged() {
 function refreshButtons() {
   get('load').disabled = Boolean(active);
   const selected = current();
+  recordedAudit.setCanCompare(Boolean(selected));
   get('organize').hidden = !selected;
   get('organize').disabled = Boolean(active);
 }
@@ -164,6 +168,7 @@ async function readTopics(next, pages = 0) {
   if (channelId && channelId !== data.channelId) reset();
   if (next === null) {
     topics.clear();
+    recordedAudit.setTopics([]);
     inventories.clear();
     requestsTopicId = undefined;
     notifyInventoryChanged();
@@ -179,6 +184,7 @@ async function readTopics(next, pages = 0) {
     }
     return readTopics(cursor, pages + 1);
   }
+  recordedAudit.setTopics([...topics.values()]);
   const requests = [...topics.values()].filter(topic =>
     !topic.hidden && topic.title.normalize('NFKC').trim().toLowerCase() === 'requests');
   const entry = requests.find(topic => topic.id === 1) ?? (requests.length === 1 ? requests[0] : undefined);
@@ -336,6 +342,7 @@ function reset() {
   active = undefined;
   cancelPausedRead();
   topics.clear();
+  recordedAudit.setTopics([]);
   inventories.clear();
   notifyInventoryChanged();
   cursor = null;

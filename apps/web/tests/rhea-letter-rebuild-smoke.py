@@ -210,6 +210,15 @@ def respond(route):
         return
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
+    elif operation == 'rebuildsuspend':
+        assert data == {'job': 'a' * 64, 'confirm': True}
+        state['live_activity'].update(phase='suspended', canResume=True)
+        route.fulfill(status=202, json={'state': 'rebuild_suspend_requested'})
+    elif operation == 'rebuildinspect':
+        assert data == {'letter': 'K', 'topicId': 31}
+        route.fulfill(json={'state': 'rebuild_inspect',
+            'report': {'expected': 243, 'local': {'recorded': 243, 'present': 242, 'missing': [2003], 'extra': 0},
+                       'backup': {'recorded': 243, 'present': 243, 'missing': [], 'extra': 0}}})
     elif operation == 'rebuildcancel':
         assert request.method == 'POST' and data == {'job': 'a' * 64, 'confirm': True}
         state['live_activity']['phase'] = 'cancelling'
@@ -617,6 +626,37 @@ def scenario_reconnect_queue(playwright):
     page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
     expect(panel.locator('#enrich-activity-backup-text')).to_have_text('Backup · Letter K · 28 de 243 verificadas')
     assert not copies(), calls
+    assert not errors, errors
+    browser.close()
+
+
+def scenario_suspend_and_inspect(playwright):
+    fresh_state(live_activity={'phase': 'running', 'letter': 'K', 'total': 243,
+                               'local': 80, 'backup': 0, 'job': 'a' * 64})
+    browser, page, errors = launch(playwright)
+    page.goto(base)
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    panel = page.locator('#enrich-activity')
+    suspension = panel.get_by_role('button', name='Suspender operação')
+    expect(suspension).to_be_enabled()
+    suspension.click()
+    expect(panel.get_by_role('status').first).to_contain_text('Operação suspensa')
+    expect(suspension).to_be_hidden()
+    expect(panel.get_by_role('button', name='Verificar e retomar')).to_be_enabled()
+    page.reload()
+    page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+    expect(panel).to_have_attribute('data-phase', 'suspended')
+    card = page.get_by_role('region', name='Conferir letras já escritas')
+    expect(card).to_be_visible()
+    card.get_by_role('combobox').select_option(label='Letter K [NEW]')
+    card.get_by_role('button', name='Conferir registros da cópia').click()
+    expect(card.get_by_text('242 de 243 publicações previstas presentes', exact=True)).to_be_visible()
+    expect(card.get_by_text('1 publicação registrada ausente', exact=True)).to_be_visible()
+    expect(card.get_by_text('243 de 243 publicações previstas presentes', exact=True)).to_be_visible()
+    card.get_by_role('button', name='Comparar com as origens').click()
+    expect(page.get_by_role('heading', name='Conferir Letter K [NEW]')).to_be_visible()
+    expect(page.get_by_role('region', name='Conferência inversa')).to_be_visible()
+    assert not copies() and not telegram(operation='rebuilddestinations'), calls
     assert not errors, errors
     browser.close()
 
@@ -1394,6 +1434,7 @@ if __name__ == '__main__':
             scenario_recover_existing(playwright)
             scenario_visible_queue(playwright)
             scenario_reconnect_queue(playwright)
+            scenario_suspend_and_inspect(playwright)
             scenario_resume_queue(playwright)
             scenario_cancel_queue(playwright, {'width': 390, 'height': 844}, True, 'mobile')
             scenario_cancel_queue(playwright, {'width': 1280, 'height': 900}, False, 'desktop')

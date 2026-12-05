@@ -88,6 +88,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <button class="editorial-action library-activity-resume" id="enrich-activity-promote" type="button" hidden>Publicar versão reparada</button>
       <a class="editorial-action library-activity-resume" id="enrich-activity-telegram" target="_blank" rel="noopener noreferrer" hidden>Conferir no Telegram</a>
       <button class="editorial-action library-activity-resume" id="enrich-activity-resume" type="button" hidden>Verificar e retomar</button>
+      <button class="editorial-action library-activity-cancel" id="enrich-activity-suspend" type="button" hidden>Suspender operação</button>
       <button class="editorial-action library-activity-cancel" id="enrich-activity-cancel" type="button" hidden>Cancelar reconstrução</button>
     </div>
     <p id="enrich-activity-feedback" role="status" hidden></p>
@@ -182,6 +183,19 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
         <p id="forum-status" role="status">Aguardando a leitura do inventário.</p>
         <div class="library-actions forum-next-actions">
           <button class="editorial-action rhea-primary" id="forum-organize" type="button" hidden>Escolher letra <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+      <section class="library-card" id="forum-recorded-audit" aria-labelledby="forum-recorded-audit-title" hidden>
+        <h3 class="library-card-title" id="forum-recorded-audit-title">Conferir letras já escritas</h3>
+        <form class="library-form" id="forum-recorded-audit-form">
+          <label>Tópico organizado <select id="forum-recorded-audit-topic" required></select></label>
+          <button class="editorial-action" type="submit">Conferir registros da cópia</button>
+        </form>
+        <p class="library-review-status" id="forum-recorded-audit-status" role="status"></p>
+        <div id="forum-recorded-audit-report"></div>
+        <div class="library-actions">
+          <button class="editorial-action" type="button" id="forum-recorded-audit-resume" hidden>Verificar e retomar cópia</button>
+          <button class="editorial-action" type="button" id="forum-recorded-audit-details" hidden>Comparar com as origens</button>
         </div>
       </section>
       <section class="library-card" aria-labelledby="reference-card-title">

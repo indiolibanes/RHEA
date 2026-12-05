@@ -1,4 +1,4 @@
-import { postDifference } from './mirror-messages.mjs';
+import { MirrorPreflightError, postDifference } from './mirror-messages.mjs';
 
 const hasSheet = post => /(?:^|\n)Ficha técnica\b/iu.test(post.contents.text);
 const heading = post => post.contents.text.split('\n', 1)[0]
@@ -77,4 +77,27 @@ export function auditRebuild(source, destination, previous, excluded = []) {
     if (albumChanged || postDifference(post, copy, parent)) report.changed.push(copy.id);
   }
   return report;
+}
+
+export async function auditRecordedCopies(record, transport) {
+  function compare(actual, copies) {
+    const found = new Set(actual);
+    const recorded = new Set(copies.map(copy => copy.destinationId));
+    return {
+      recorded: copies.length,
+      present: copies.filter(copy => found.has(copy.destinationId)).length,
+      missing: copies.filter(copy => !found.has(copy.destinationId)).map(copy => copy.sourceId),
+      extra: actual.filter(id => !recorded.has(id)).length,
+    };
+  }
+  const dual = record.selection.backupTopicId !== undefined;
+  const local = compare(await transport.readLocalIds(), dual ? record.localCopies : record.copies);
+  const report = { expected: record.total, local };
+  if (!dual) return report;
+  try {
+    return { ...report, backup: compare(await transport.readBackupIds(), record.copies) };
+  } catch (error) {
+    if (!(error instanceof MirrorPreflightError)) throw error;
+    return { ...report, backupIssue: error.issue };
+  }
 }
