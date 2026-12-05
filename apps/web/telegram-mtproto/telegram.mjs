@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
-import { letterTopicTitle, repairTopicTitle } from '../src/rhea/library/forum-contract.mjs';
+import { forumId, forumLetter, letterTopicTitle, repairTopicTitle } from '../src/rhea/library/forum-contract.mjs';
 import { Api, TelegramClient } from 'teleproto';
 import { Logger, LogLevel } from 'teleproto/extensions/Logger';
 import { computeCheck } from 'teleproto/Password';
@@ -257,6 +257,29 @@ export function telegramClient(config, makeClient = (session, options) =>
           },
           async cloudCatalog() {
             return config.cloudViewOnly && await isOwner() ? catalog : null;
+          },
+          async hostingMirror({ letter, topic, destinationTopic }) {
+            if (!config.cloudMirror || !forumLetter(letter) || !forumId(topic) ||
+                !config.cloud || config.cloud.readOnly || !config.forum ||
+                config.cloud.channelId === config.forum.channelId || !await isOwner()) return null;
+            const channel = await privateChat(config.cloud);
+            if (!channel?.megagroup || !channel.forum || channel.noforwards ||
+                !(channel.creator || channel.adminRights?.manageTopics)) return null;
+            const session = cloudSession({ Api, invoke, channel, catalogKey: config.key, includeHidden: true });
+            const title = letterTopicTitle(letter);
+            if (destinationTopic === undefined) {
+              const snapshot = await session.scanTopics(120, 3);
+              const sameTitle = snapshot.topics.filter(row => row.title === title);
+              if (snapshot.partial || sameTitle.length > 1 || sameTitle[0]?.closed) return null;
+              destinationTopic = sameTitle[0]?.id;
+              if (destinationTopic === undefined) {
+                destinationTopic = (await session.createFolder({ name: title })).folder?.id;
+              }
+            }
+            if (!forumId(destinationTopic) || destinationTopic <= 1) return null;
+            const transport = await openMirror({ source: { ...config.forum, topicId: topic },
+              destination: { ...config.cloud, topicId: destinationTopic }, hosting: { title } }, privateChat, peerFor, invoke);
+            return { ...transport, destinationTopic };
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {

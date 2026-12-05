@@ -27,6 +27,14 @@ Cada pesquisa trabalha com páginas de metadados do Telegram. O conector informa
 
 Para uma eventual cópia seletiva, `telegram-mtproto/cloud-transfer-plan.mjs` prepara uma amostra com tópicos mapeados, preserva álbuns completos e exige confirmação no destino. O adaptador de encaminhamento fica fora da API e só usa referências já verificadas. A execução real exige autorização e uma conferência de inventário e permissões. Os originais continuam nas origens.
 
+### Cópia automática das reconstruções
+
+O leitor pode enviar uma terceira cópia ao grupo privado de hospedagem depois de confirmar o tópico organizado e o backup. A operação usa a mesma aprovação da reconstrução e trabalha em segundo plano, sem nova seleção a cada lote. A fila inclui apenas reconstruções aprovadas depois da ativação e com os dois destinos. Inventários antigos, reconstruções locais e reparos isolados ficam de fora.
+
+Para habilitar, use `RHEA_TELEGRAM_CLOUD_MIRROR_MODE=after-rebuild` no leitor, com a reconstrução e os grupos de backup e de hospedagem configurados. O grupo dedicado precisa ser um fórum privado onde o leitor pode gerenciar tópicos e publicar. A opção fica desativada por padrão e é independente de `RHEA_TELEGRAM_CLOUD_VIEW_ONLY`, que continua protegendo a interface da Nuvem.
+
+A fila cria ou reutiliza o tópico da letra na hospedagem, por exemplo `Letter G` ou `Numbers 0-9`. Preserva o formato das publicações, álbuns e vínculos de resposta, reutiliza as referências da mídia no Telegram e verifica os recibos. Registra o andamento no volume do leitor e reconcilia envios interrompidos antes de avançar. Uma cópia equivalente no tópico pode ser reaproveitada. Se houver divergência ou um envio sem confirmação, o leitor bloqueia aquela cópia e registra o motivo, preservando a reconstrução concluída. Publicações que já existiam na hospedagem conservam suas posições.
+
 ## Limites
 
 | Item | Valor |

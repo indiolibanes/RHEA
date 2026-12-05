@@ -3,6 +3,7 @@ import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
 import { stagingControl } from './staging.mjs';
 import { cloudControl } from './cloud.mjs';
+import { cloudRebuildQueue } from './cloud-rebuild.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
@@ -40,6 +41,7 @@ function matchesSecret(header, key) {
 export function mtprotoControl(config, store, withClient, now = Date.now) {
   const staging = stagingControl(config, now);
   const mirror = mirrorControl(config, now);
+  const hostingQueue = config.cloudMirror ? cloudRebuildQueue(config, now) : undefined;
   let organization;
   let cleanupApproval;
   let pending;
@@ -59,6 +61,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let checkingSavedBlock = false;
   let executingRebuild;
   let queueTimer;
+  let hostingTimer;
   let restoreRetry;
   let failures = 0;
   let failureStep;
@@ -70,6 +73,40 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let measurements;
   const isComplete = log => rebuildActivity(log, false, now(), 0, false).phase === 'done';
   const countVerified = result => (result.mirror?.copies?.length ?? 0) + (result.mirror?.localCopies?.length ?? 0);
+
+  function scheduleHosting(delay = 1000) {
+    if (!hostingQueue) return;
+    clearTimeout(hostingTimer);
+    hostingTimer = setTimeout(advanceHosting, delay);
+    hostingTimer.unref();
+  }
+
+  async function advanceHosting() {
+    if (busy || queuedPlan || queueLoading || cancellationRequest || cancellation) return scheduleHosting(3000);
+    busy = true;
+    try {
+      // A restart may occur after the reconstruction finished but before its cloud job was released.
+      await hostingQueue.release(await rebuildRecord(config));
+      const job = await hostingQueue.next();
+      if (!job) return;
+      const wait = Math.max(waitFor('read', 'write'), job.retryAt ?? 0) - now();
+      if (wait > 0) return scheduleHosting(Math.min(wait, 2_147_483_647));
+      const saved = await store.read();
+      if (!saved) return scheduleHosting(60_000);
+      const result = await withClient(saved, client => hostingQueue.run(job, client), { deadline: backgroundDeadline });
+      if (result.state !== 'pending') {
+        console.info('[rhea-telegram] hosting copy', { state: result.state, ...(result.code && { code: result.code }) });
+      }
+      scheduleHosting();
+    } catch (error) {
+      const result = handleError(error, 'hosting');
+      console.warn('[rhea-telegram] hosting copy will be checked again', { state: result.state });
+      scheduleHosting(Math.min(2_147_483_647, Math.max(5000, waitFor('read', 'write') - now())));
+    } finally {
+      busy = false;
+      if (cancellation) void finishCancellation();
+    }
+  }
 
   async function finishCancellation() {
     if (busy || !cancellation) return;
@@ -180,6 +217,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         if (['mirror_progress', 'mirror_recovery'].includes(result.state)) {
           before = countVerified(result);
           result = await operate('rebuildnext', queuedPlan, { background: true });
+        }
+        if (result.state === 'mirror_done' && hostingQueue && !cancellation && !cancellationRequest) {
+          await hostingQueue.release(await rebuildRecord(config));
+          scheduleHosting();
         }
       } catch (error) {
         telegramCode = telegramFailureCode(error);
@@ -641,6 +682,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   handle.resumeRebuilds = async () => {
     queueEnabled = Boolean(config.rebuildEnabled);
     if (!queueEnabled || queueLoading) return;
+    scheduleHosting();
     clearTimeout(restoreRetry);
     queueLoading = true;
     try {

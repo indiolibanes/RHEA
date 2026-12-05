@@ -16,6 +16,8 @@ const planReuseMs = 10 * 60_000;
 const approvalReuseMs = 2 * 60_000;
 const verificationReuseMs = 3 * 60_000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const hostingApproval = config => config.cloudMirror && config.cloud?.channelId && !config.cloud.readOnly ?
+  digest([config.actor, config.ownerId, config.forum?.channelId, config.cloud.channelId]) : undefined;
 const idsOf = unit => unit.map(post => post.id);
 const fingerprint = posts => posts.map(({ id, parent, album, contents, detachedReplyTo }) =>
   [id, parent, album, contents, ...(detachedReplyTo === undefined ? [] : [detachedReplyTo])]);
@@ -523,7 +525,9 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
         }
       }
       file = await open(temporary ?? journal, temporary ? 'w' : 'wx', 0o600);
+      const hosting = rebuild?.selection?.backupTopicId !== undefined && !rebuild.repairOfTopicId && hostingApproval(config);
       await append(file, { type: 'approved', scope, evidence: plan.evidence, units: plan.units.map(idsOf), at: now(),
+        ...(hosting && { hosting }),
         approval: digest(preview.approval), ...(rebuild?.order && { batch: true }), ...(rebuild?.selection && { selection: rebuild.selection }) });
       if (temporary) await rename(temporary, journal);
       await syncJournalDirectory(journal);

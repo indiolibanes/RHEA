@@ -532,13 +532,14 @@ async function verifiedPages(page, topicId, { budget, countLimit, stop }, reject
 
 export async function openMirror(config, privateChat, peerFor, invoke, download) {
   const dual = Boolean(config.local);
+  const hosting = config.hosting;
   const organization = config.organization;
   const rebuild = config.rebuild;
   const repair = rebuild?.repairOfTopicId;
   const draftTitle = repair && repairTopicTitle(rebuild.letter, repair);
   let previous;
   let sourceRevision = null;
-  const byteLimit = dual || rebuild ? largeFixtureBytes : fixtureBytes;
+  const byteLimit = dual || rebuild || hosting ? largeFixtureBytes : fixtureBytes;
   const names = { source: mirrorTestTopic, local: 'RHEA Organized Test',
     destination: dual ? 'RHEA Backup Test' : mirrorTestTopic };
 
@@ -558,7 +559,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     }
     if (!chat) reject('group_unavailable');
     if (!chat.megagroup || !chat.forum || chat.broadcast) reject('group_not_forum');
-    if (!chat.creator && !(rebuild && chat.adminRights?.manageTopics)) reject('group_not_owned');
+    if (!chat.creator && !((rebuild || hosting) && chat.adminRights?.manageTopics)) reject('group_not_owned');
     if (chat.noforwards) reject('group_protected');
     chats.set(scope.channelId, chat);
 
@@ -581,11 +582,13 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     if (!entry) reject('topic_missing');
     // Only read-only sides of a reconstruction may be closed; every topic that receives posts must be open.
     const readOnly = side === 'source' || side === 'intake' || side === 'previous' || config.audit;
-    if (entry.hidden || (entry.closed && !(rebuild && readOnly))) reject('topic_closed');
+    if (entry.hidden || (entry.closed && !((rebuild || hosting) && readOnly))) reject('topic_closed');
     const suffix = repair && previousTopicSuffix(repair);
     const actualTitle = entry.title;
     const originalTitle = side === 'previous' && actualTitle.endsWith(suffix) ? actualTitle.slice(0, -suffix.length) : actualTitle;
-    if (rebuild) {
+    if (hosting) {
+      if (side === 'destination' && actualTitle !== hosting.title) reject('topic_name');
+    } else if (rebuild) {
       // With a backup, `local` is the [NEW] topic in the titular group and `destination` is the backup's Letter topic.
       const replacesCurrent = (side === 'local' || (side === 'destination' && !dual)) && !rebuild.useCurrentTopic;
       const role = replacesCurrent || side === 'previous' ? 'replacement' : 'letter';
@@ -632,12 +635,13 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
         const page = (offsetId, limit, maxId = 0) => resolve(new Api.messages.GetReplies({
           peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId, minId: 0, hash: 0,
         }), 'history_unverified');
-        if (rebuild && !ordered && !requireEmpty) {
+        if ((rebuild || hosting) && !ordered && !requireEmpty) {
           const limit = side === 'source' ? rebuildLimit : rebuildPublicationLimit;
-          const { rows } = await verifiedPages(page, topicId, { budget: limit + 1, countLimit: limit + 1,
+          const readLimit = hosting ? rebuildPublicationLimit : limit;
+          const { rows } = await verifiedPages(page, topicId, { budget: readLimit + 1, countLimit: readLimit + 1,
             stop: () => false }, reject);
           return topicSnapshot({ className: 'messages.Messages', messages: rows }, scope.channelId, topicId,
-            (code, id, detail) => reject(code, id, detail === 'file_size' ? 'large_file_size' : detail), byteLimit, limit);
+            (code, id, detail) => reject(code, id, detail === 'file_size' ? 'large_file_size' : detail), byteLimit, readLimit);
         }
         if (ordered && (rebuild ?? organization).ids.length) {
           // Selected files can sit anywhere in a long Requests history. Read newest-first until the oldest
@@ -761,7 +765,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     } }),
     ...(dual && { local: destinationTransport(local) }),
     async verifyMedia(posts) {
-      if (dual || rebuild) return true;
+      if (dual || rebuild || hosting) return true;
       for (const post of posts) {
         if (post.contents.kind === 'text') continue;
         let readable = false;

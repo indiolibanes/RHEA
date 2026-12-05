@@ -7,7 +7,8 @@ import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promi
 import { Api } from 'teleproto';
 import { FloodWaitError, RPCMessageToError } from 'teleproto/errors';
 import { mtprotoControl } from './control.mjs';
-import { markRebuildCancellation } from './mirror.mjs';
+import { cloudRebuildQueue } from './cloud-rebuild.mjs';
+import { hostingApproval, markRebuildCancellation } from './mirror.mjs';
 import { telegramClient } from './telegram.mjs';
 import { recognizeUnorderedTopic } from '../src/rhea/library/unordered-recognition.mjs';
 import { planLetterRebuild } from '../src/rhea/library/letter-rebuild.mjs';
@@ -22,17 +23,18 @@ const doc = (id, name, parent, channel = 11111n, extra = {}) => ({ className: 'M
     fileReference: Buffer.from([1]), mimeType: 'video/x-matroska', size: 1000n,
     attributes: [{ className: 'DocumentAttributeFilename', fileName: name }] } } });
 
-async function world(t, { current = 206, selected = 37, requests = 120, backupConfigured = true, titles = {}, closed = {}, withAlbum = false } = {}) {
+async function world(t, { current = 206, selected = 37, requests = 120, backupConfigured = true, titles = {}, closed = {}, withAlbum = false, hosting = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-dual-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const config = { ...base, file: join(directory, 'session.enc'), ...(backupConfigured ? {} : { backupForum: undefined }) };
+  const config = { ...base, file: join(directory, 'session.enc'), ...(backupConfigured ? {} : { backupForum: undefined }),
+    ...(hosting && { cloudMirror: true, cloudViewOnly: true, cloud: { channelId: '33333', inviteHash: 'test-hosting' } }) };
   const old = Array.from({ length: current }, (_, i) => doc(1000 + i, '[Fixture] Kestrel ' + String(i).padStart(3, '0') + '.mkv', 8));
   if (withAlbum) { old[100].groupedId = old[101].groupedId = 55n; }
   const intake = Array.from({ length: requests }, (_, i) => doc(2000 + i, '[Fixture] Kumo Archive - ' + String(i).padStart(3, '0') + '.mkv', 1));
   const picked = Array.from({ length: selected }, (_, i) => intake[Math.floor(i * requests / selected)].id);
   // Topic stores: 9 = [NEW] (titular), 18 = backup Letter K.
-  const store = { 8: old, 1: intake, 9: [], 18: [] };
-  const sends = { 9: [], 18: [] };
+  const store = { 8: old, 1: intake, 9: [], 18: [], ...(hosting && { 27: [] }) };
+  const sends = { 9: [], 18: [], ...(hosting && { 27: [] }) };
   const reads = { count: 0 };
   const attempts = [];
   const telegramReceipts = new Map();
@@ -44,17 +46,19 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       if (query instanceof Api.messages.CheckChatInvite) {
         if (fault.accessRevoked && query.hash === 'test-backup') throw Object.assign(Error('private'), { errorMessage: 'CHANNEL_PRIVATE' });
         const titular = query.hash === 'test-titular';
-        return { className: 'ChatInviteAlready', chat: { className: 'Channel', id: titular ? 11111n : 22222n, accessHash: 4n,
+        const host = query.hash === 'test-hosting';
+        return { className: 'ChatInviteAlready', chat: { className: 'Channel', id: host ? 33333n : titular ? 11111n : 22222n, accessHash: 4n,
           title: titular ? 'Fixture titular' : 'Fixture backup', forum: true, megagroup: true, creator: !fault.adminRights, adminRights: fault.adminRights } };
       }
       if (query instanceof Api.messages.GetForumTopics) {
-        const backup = query.peer.channelId.toString() === '22222';
-        const ids = Object.keys(names).map(Number).filter(id => backup ? id === 18 : id !== 18);
+        const peer = query.peer.channelId.toString();
+        const ids = Object.keys(names).map(Number).filter(id => peer === '33333' ? id === 27 : peer === '22222' ? id === 18 : id !== 18 && id !== 27);
         return { count: ids.length, topics: ids.map(id => ({ className: 'ForumTopic', id, title: names[id], closed: Boolean(closed[id]) })) };
       }
       if (query instanceof Api.messages.CreateForumTopic) {
         const repair = /\[REPAIR \d+\]$/.test(query.title);
-        const id = query.peer.channelId.toString() === '22222' ? 18 : repair ? 10 : 9;
+        const peer = query.peer.channelId.toString();
+        const id = peer === '33333' ? 27 : peer === '22222' ? 18 : repair ? 10 : 9;
         assert.equal(names[id], undefined);
         names[id] = query.title;
         if (repair) {
@@ -106,6 +110,10 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       }
       const backup = query.peer.channelId.toString() === '22222';
       const topic = backup ? 18 : query.replyTo?.topMsgId ?? query.replyTo?.replyToMsgId;
+      if (topic === 27) {
+        assert.ok(hosting && query.peer.channelId.toString() === '33333');
+        assert.ok(query instanceof Api.messages.SendMedia || query instanceof Api.messages.SendMultiMedia || query instanceof Api.messages.SendMessage);
+      }
       const flood = backup ? 'backupSendFlood' : 'sendFlood';
       const items = query instanceof Api.messages.SendMultiMedia ? query.multiMedia : [query];
       const ids = items.map(item => item.randomId.toString());
@@ -165,6 +173,89 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   return { plan, call, queue, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     attempts, journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
+
+test('the completed dual reconstruction automatically copies to its hosting topic through Telegram references', async t => {
+  const w = await world(t, { current: 2, selected: 2, requests: 2, hosting: true });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  assert.equal(preview.state, 'mirror_preview');
+  assert.deepEqual(w.sends[27], []);
+  const approved = await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval });
+  assert.equal(approved.queued, true);
+  const until = Date.now() + 12_000;
+  while (w.sends[27].length < plan.order.length && Date.now() < until) await delay(100);
+  assert.deepEqual(w.sends[9], plan.order);
+  assert.deepEqual(w.sends[18], plan.order);
+  assert.deepEqual(w.sends[27], plan.order);
+  assert.equal(w.names[27], 'Letter K');
+  assert.equal((await w.call('status', plan)).state, 'mirror_done');
+});
+
+test('hosting resumes across internal batches and reconciles a publication sent before its receipt', async t => {
+  const { config } = await world(t, { hosting: true });
+  const source = Array.from({ length: 121 }, (_, index) => ({
+    id: 300 + index, parent: null, album: null, message: { entities: [] },
+    contents: { kind: 'document', mediaId: String(1 + index), text: '', entities: [] },
+  }));
+  const target = [{ ...source[0], id: 700 }];
+  const units = source.map(post => [post.id + 1000]);
+  const verified = { scope: 'fixture', evidence: 'fixture', hosting: hostingApproval(config), at: 1, units, total: units.length,
+    selection: { letter: 'K', replacementTopicId: 9, backupTopicId: 18 },
+    copies: units.map(([id]) => ({ sourceId: id, destinationId: id + 2000 })),
+    localCopies: source.map(post => ({ sourceId: post.id + 1000, destinationId: post.id })), validated: units.length * 2 };
+  let loseReceipt = true;
+  let rateLimited = false;
+  let calls = 0;
+  let clock = 8000;
+  const client = { hostingMirror: async () => ({
+    destinationTopic: 27, readSource: async () => source, readDestination: async () => target,
+    copy: async unit => {
+      if (!rateLimited && target.length === 2) {
+        rateLimited = true;
+        throw Object.assign(new Error('Send throttled'), { errorMessage: 'FLOOD_WAIT_15' });
+      }
+      calls++;
+      const id = 700 + target.length;
+      target.push({ ...unit[0], id });
+      if (loseReceipt) {
+        loseReceipt = false;
+        throw new Error('Connection dropped after publication');
+      }
+      return [id];
+    },
+  }) };
+  let worker = cloudRebuildQueue(config, () => clock);
+  assert.equal(await worker.release({ ...verified, hosting: undefined }), false);
+  assert.equal(await worker.release({ ...verified, validated: verified.validated - 1 }), false);
+  assert.equal(await worker.next(), undefined);
+  assert.equal(await worker.release(verified), true);
+  await assert.rejects(worker.run(await worker.next(), client), /Connection dropped/);
+  worker = cloudRebuildQueue(config, () => clock);
+  await assert.rejects(worker.run(await worker.next(), client), /Send throttled/);
+  assert.equal((await worker.next()).retryAt, 23_000);
+  worker = cloudRebuildQueue(config, () => clock);
+  assert.equal((await worker.run(await worker.next(), client)).state, 'pending');
+  assert.equal(calls, 1);
+  clock = 23_000;
+  let result;
+  let iterations = 0;
+  while (await worker.next()) {
+    assert.ok(++iterations < 20);
+    result = await worker.run(await worker.next(), client);
+  }
+  assert.equal(result.state, 'done');
+  assert.equal(calls, 120);
+  assert.deepEqual(target.map(post => post.contents.mediaId), source.map(post => post.contents.mediaId));
+  // A separate approved rebuild of the same media must reuse the verified copies in the letter.
+  assert.equal(await worker.release({ ...verified, at: 2 }), true);
+  while (await worker.next()) {
+    assert.ok(++iterations < 35);
+    result = await worker.run(await worker.next(), client);
+  }
+  assert.equal(result.state, 'done');
+  assert.equal(calls, 120);
+});
 
 test('case K, 243 publications: one approval and one run complete both destinations in order with zero duplicates', async t => {
   const w = await world(t);
