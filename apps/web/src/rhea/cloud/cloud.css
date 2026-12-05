@@ -135,7 +135,7 @@
 .tc-meta { font-size: .88rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
 .tc-caption { font-size: .88rem; color: var(--color-text-muted); font-style: italic; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tc-actions { display: inline-flex; gap: .4rem; }
-.tc-ring { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; font-size: .72rem; font-weight: 700; color: var(--color-text-primary);
+.tc-ring { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; font-size: .75rem; font-weight: 700; color: var(--color-text-primary);
   background: radial-gradient(closest-side, var(--color-surface) 72%, transparent 74%), conic-gradient(var(--tc-blue) calc(var(--p, 0) * 1%), var(--color-surface-container-high) 0); transition: background .25s ease; }
 .tc-file[data-busy='true'] .tc-actions { display: none; }
 .tc-skeleton .tc-tile, .tc-skeleton .tc-file-text { background: linear-gradient(100deg, var(--color-surface-container) 30%, var(--color-surface-container-high) 50%, var(--color-surface-container) 70%) 0 0 / 220% 100%;
