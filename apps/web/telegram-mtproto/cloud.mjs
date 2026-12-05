@@ -22,13 +22,13 @@ const photoSize = photo => (photo?.sizes ?? []).flatMap(item => {
   return item.type && Number.isSafeInteger(bytes) && bytes > 0 ? [{ type: item.type, bytes }] : [];
 }).sort((a, b) => b.bytes - a.bytes)[0];
 
-export function cloudSession({ Api, invoke, channel, readOnly = false, premium = false, catalogKey, includeRequests = false,
+export function cloudSession({ Api, invoke, channel, readOnly = false, premium = false, catalogKey, includeRequests = false, includeHidden = false,
   random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
   const peer = new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const inputChannel = new Api.InputChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const uploadMaxBytes = premium ? cloudMaxBytes : cloudStandardMaxBytes;
   const admin = right => Boolean(channel.creator || channel.adminRights?.[right]);
-  const visibleTopic = topic => topic.className === 'ForumTopic' && !topic.hidden && (topic.id > 1 ||
+  const visibleTopic = topic => topic.className === 'ForumTopic' && (includeHidden || !topic.hidden) && (topic.id > 1 ||
     includeRequests && topic.id === 1 && topic.title?.normalize('NFKC').trim().toLowerCase() === 'requests') &&
     (!readOnly || [...forumLetters].some(letter => alphabeticDestination(letter, [topic], undefined, 'replacement').topic));
   const protectedMedia = item => Boolean(channel.noforwards || item?.noforwards);
@@ -90,7 +90,7 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, premium =
         offsetTopic: offset.topic, limit: 100 }));
       const batch = (result.topics ?? []).filter(topic => topic.className === 'ForumTopic');
       for (const topic of batch) if (visibleTopic(topic) && !list.some(item => item.id === topic.id)) {
-        list.push({ id: topic.id, title: topic.title, closed: topic.closed === true });
+        list.push({ id: topic.id, title: topic.title, closed: topic.closed === true || Boolean(topic.hidden) });
         if (list.length > limit) return { topics: list.slice(0, limit), partial: true };
       }
       const last = batch.at(-1);
