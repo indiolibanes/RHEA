@@ -1,6 +1,7 @@
 import { boundedTelegramJson } from '../../../src/rhea/library/telegram-contract.mjs';
 import { validAniListId, validMalClientId } from '../../../src/rhea/library/anime-lookup.mjs';
 import { validMalCover } from '../../../src/rhea/library/catalog-caption-contract.mjs';
+import { fetchAiringSchedule } from '../../../src/rhea/library/airing-schedule.mjs';
 
 const mediaFields = `id title { romaji english native } startDate { year }
   episodes duration format genres studios(isMain: true) { nodes { name } }
@@ -136,6 +137,16 @@ export async function animeMetadata({ request, data, env }, fetcher = fetch) {
   try {
     const input = await boundedTelegramJson(request, 1024);
     const keys = Object.keys(input ?? {});
+    if (keys.length === 1 && Object.hasOwn(input, 'airing')) {
+      const request = input.airing;
+      if (!request || Object.keys(request).length !== 2 || !['mal', 'anilist'].includes(request.provider) || !validAniListId(request.id)) {
+        return json({ state: 'invalid_title' }, 400);
+      }
+      try {
+        const schedule = await fetchAiringSchedule(request, { fetcher, readJson: response => boundedTelegramJson(response, 65536) });
+        return json({ state: 'airing_schedule', schedule });
+      } catch { return json({ state: 'provider_unavailable' }, 503); }
+    }
     if (keys.length === 1 && validAniListId(input?.aniListId)) aniListId = input.aniListId;
     // A MyAnimeList id read from a second source (InfoAnime) is fetched directly.
     else if (keys.length === 1 && validAniListId(input?.malId)) {
