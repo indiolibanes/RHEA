@@ -482,11 +482,16 @@ with sync_playwright() as playwright:
     page.locator('.section-nav a[href="/rhea/library"]').click()
     expect(page).to_have_title('Telegram · ' + NAME + TITLE)
     telegram_tab = page.locator('.section-nav a[aria-current="page"]')
-    expect(page.locator('body')).to_have_css('background-color', 'rgb(14, 92, 135)')
+    # During a staggered rollout the mirrored hosts can have either Telegram palette.
+    uses_ink_palette = page.locator('html').evaluate(
+        "(root) => getComputedStyle(root).getPropertyValue('--color-bg').trim() === '#0f1a24'")
+    telegram_background = 'rgb(15, 26, 36)' if uses_ink_palette else 'rgb(14, 92, 135)'
+    telegram_header = ('rgb(19, 31, 43)' if uses_ink_palette else
+                       re.compile(r'^color\(srgb 0\.04705\d* 0\.32941\d* 0\.48627\d* / 0\.92\)$'))
+    expect(page.locator('body')).to_have_css('background-color', telegram_background)
     expect(page.locator('#telegram h1')).to_have_css('color', 'rgb(255, 255, 255)')
     assert_header_motion(page, '#telegram', '#telegram h1')
-    # The header keeps the translucent RHEA glass over the blue page.
-    expect(page.locator('.mobile-head')).to_have_css('background-color', re.compile(r'^color\(srgb 0\.04705\d* 0\.32941\d* 0\.48627\d* / 0\.92\)$'))
+    expect(page.locator('.mobile-head')).to_have_css('background-color', telegram_header)
     expect(telegram_tab).to_have_css('color', 'rgb(255, 255, 255)')
     expect(telegram_tab).to_have_css('background-color', 'rgb(16, 98, 138)')
     # Each destination keeps its hue in the navigation: MEGA is red with white text.
