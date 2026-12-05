@@ -66,13 +66,17 @@ export function forumEnrichmentSnapshot() {
 }
 
 export function seriesLibrarySnapshot() {
-  return { reference, markdown: referenceSource, name: referenceName, channelId, inventories };
+  return { reference, markdown: referenceSource, name: referenceName, channelId, inventories,
+    topics: [...topics.values()], requestsTopicId };
 }
 
+// Whether an inventory was read to its last page. A failed or paused read stays incomplete.
+export const inventoryComplete = entry => entry.complete ?? entry.next === null;
+
 // Letter reads also provide evidence for the Markdown library.
-export function rememberSeriesTopic(channel, topicId, posts) {
+export function rememberSeriesTopic(channel, topicId, posts, complete = false) {
   if (channel !== channelId || topicId === requestsTopicId) return;
-  inventories.set(topicId, { posts });
+  inventories.set(topicId, { posts, complete });
   root.dispatchEvent(new Event('rhea:series-topic-read'));
 }
 

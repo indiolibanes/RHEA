@@ -241,9 +241,9 @@ def respond(route):
                            **({'selection': state['catalog_plan']} if state.get('catalog_plan') else {})})
     elif operation == 'rebuildstatus' and state.get('catalog_plan'):
         assert data == state['catalog_plan']
-        route.fulfill(json={'state': 'mirror_done', 'mirror': {'total': 1,
+        route.fulfill(json={'state': 'mirror_done', 'mirror': state.get('receipt', {'total': 1,
             'localCopies': [{'sourceId': 3001, 'destinationId': 4100}],
-            'copies': [{'sourceId': 3001, 'destinationId': 8100}]}})
+            'copies': [{'sourceId': 3001, 'destinationId': 8100}]})})
     elif operation == 'catalogcaptions':
         raise AssertionError('Reconstruction must preserve the original Telegram captions')
     elif operation == 'forumtopics':
@@ -1447,6 +1447,60 @@ def scenario_series_library(playwright):
         TOPICS[41] = []
 
 
+def scenario_series_evidence_states(playwright):
+    # Requests holds a pending copy, the receipt names a copy that [NEW] does not show, and a third file was never
+    # found: the screen and the exported Markdown keep these apart from confirmed reads and writes.
+    markdown = ('## Kanade Sky\n- `[Fixture] Kanade Sky - 01 [1080p].mkv`\n## Tapestry\n'
+                '- `[Fixture] Tapestry - 01 [BD].mkv`\n- `[Fixture] Tapestry - 02 [BD].mkv`\n- `[Fixture] Tapestry - 03 [BD].mkv`\n')
+    plan = {'letter': 'T', 'sourceTopicId': 1, 'currentTopicId': 9, 'replacementTopicId': 41,
+            'backupTopicId': 81, 'ids': [], 'order': [3001, 3002], 'beforeId': None}
+    receipt = {'total': 2, 'localCopies': [{'sourceId': 3001, 'destinationId': 4100}, {'sourceId': 3002, 'destinationId': 4102}],
+               'copies': [{'sourceId': 3001, 'destinationId': 8100}, {'sourceId': 3002, 'destinationId': 8102}]}
+    fresh_state(reference=markdown, catalog_plan=plan, receipt=receipt,
+                live_activity={'phase': 'done', 'letter': 'T', 'total': 2, 'local': 2, 'backup': 2})
+    TOPICS[41] = [doc(4100, '[Fixture] Tapestry - 01 [BD].mkv')]
+    browser, page, errors = launch(playwright)
+    try:
+        open_requests(page)
+        page.get_by_role('button', name='Organizar letra T').click()
+        advance_until(page, lambda: 'Leitura de Letter T concluída' in page.locator('#enrich-current-progress').inner_text())
+        page.get_by_role('button', name='Biblioteca de séries').click()
+        dialog = page.get_by_role('dialog', name='Biblioteca de séries')
+        expect(dialog.locator('#series-library-summary')).to_have_text(
+            'No catálogo: 2 localizados · 1 cópia pendente · 1 inconclusivo.')
+        dialog.get_by_text('Kanade Sky · 1/1 com link').click()
+        expect(dialog.get_by_role('link', name='Cópia pendente em Requests · Abrir no Telegram')).to_have_attribute(
+            'href', 'https://t.me/c/22222/1001')
+        dialog.get_by_role('button', name='Conferir última escrita').click()
+        expect(dialog.locator('#series-library-feedback')).to_have_text(
+            '1 arquivo vinculado ao Markdown. 1 publicação do recibo não foi localizada no [NEW]; '
+            '1 arquivo do catálogo ficou inconclusivo.')
+        expect(dialog.locator('#series-library-summary')).to_have_text(
+            'No catálogo: 1 escrita confirmada · 1 cópia pendente · 2 inconclusivos.')
+        dialog.get_by_label('Disponibilidade').select_option('review')
+        expect(dialog.get_by_text('Kanade Sky · 1/1 com link')).to_have_count(0)
+        dialog.get_by_text('Tapestry · 1/2 com link').click()
+        rows = dialog.locator('details[data-series="Tapestry"] li')
+        expect(rows.filter(has_text='Tapestry - 02')).to_contain_text('o recibo registra a cópia, mas ela não foi localizada no [NEW]')
+        expect(rows.filter(has_text='Tapestry - 03')).to_contain_text('Conferência inconclusiva: leitura parcial ou fonte indisponível')
+        dialog.get_by_label('Disponibilidade').select_option('pending')
+        expect(dialog.get_by_text('Kanade Sky · 1/1 com link')).to_be_visible()
+        expect(dialog.get_by_text(re.compile('^Tapestry'))).to_have_count(0)
+        with page.expect_download() as download:
+            dialog.get_by_role('button', name='Baixar Markdown atualizado').click()
+        lines = Path(download.value.path()).read_text().split('\n')
+        assert lines[1].endswith('[Cópia pendente · Telegram](https://t.me/c/22222/1001) <!-- /rhea:telegram -->'), lines[1]
+        assert '[Escrita e leitura confirmadas · Telegram](https://t.me/c/22222/41/4100)' in lines[3], lines[3]
+        # Tapestry 02 was read in Letter T, but its write could not be confirmed: the read stays, nothing claims the write.
+        assert '[Leitura confirmada · Telegram](https://t.me/c/22222/9/3002)' in lines[4], lines[4]
+        assert 'Escrita' not in lines[4], lines[4]
+        assert lines[5].endswith('<!-- rhea:telegram --> Conferência inconclusiva <!-- /rhea:telegram -->'), lines[5]
+        assert not errors, errors
+    finally:
+        browser.close()
+        TOPICS[41] = []
+
+
 def scenario_baseline(playwright):
     # The old interface: the letter notice keeps the first number until the operator taps the preview button.
     fresh_state(waits={('forumpage', 30, None): 12})
@@ -1498,6 +1552,7 @@ if __name__ == '__main__':
             scenario_markdown_and_metadata(playwright)
             scenario_reference_missing(playwright)
             scenario_never_plain_paste(playwright)
+            scenario_series_evidence_states(playwright)
             scenario_occupied_topics(playwright)
             scenario_preflight_unavailable(playwright)
             scenario_close_during_preflight(playwright)

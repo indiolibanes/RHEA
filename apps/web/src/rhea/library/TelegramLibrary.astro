@@ -115,6 +115,8 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
         <option value="all">Todos os arquivos cadastrados</option>
         <option value="linked">Com link no Telegram</option>
         <option value="written">Com escrita confirmada</option>
+        <option value="pending">Com cópia pendente em Requests</option>
+        <option value="review">Inconclusivos ou não localizados</option>
       </select></label>
     </div>
     <div class="library-actions">
@@ -123,6 +125,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <button class="editorial-action rhea-primary" id="series-library-export" type="button" disabled>Baixar Markdown atualizado</button>
     </div>
     <p id="series-library-status" role="status"></p>
+    <p id="series-library-summary"></p>
     <p id="series-library-feedback" role="status"></p>
     <div id="series-library-items" class="library-catalog"></div>
     <button class="editorial-action" id="series-library-more" type="button" hidden>Mostrar mais séries</button>
