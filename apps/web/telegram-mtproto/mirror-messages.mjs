@@ -536,6 +536,7 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
   const organization = config.organization;
   const rebuild = config.rebuild;
   const repair = rebuild?.repairOfTopicId;
+  const recordedAudit = config.recordedAudit === true;
   const draftTitle = repair && repairTopicTitle(rebuild.letter, repair);
   let previous;
   let sourceRevision = null;
@@ -559,8 +560,8 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     }
     if (!chat) reject('group_unavailable');
     if (!chat.megagroup || !chat.forum || chat.broadcast) reject('group_not_forum');
-    if (!chat.creator && !((rebuild || hosting) && chat.adminRights?.manageTopics)) reject('group_not_owned');
-    if (chat.noforwards) reject('group_protected');
+    if (!recordedAudit && !chat.creator && !((rebuild || hosting) && chat.adminRights?.manageTopics)) reject('group_not_owned');
+    if (!recordedAudit && chat.noforwards) reject('group_protected');
     chats.set(scope.channelId, chat);
 
     const peer = peerFor(chat);
@@ -593,8 +594,10 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
       const replacesCurrent = (side === 'local' || (side === 'destination' && !dual)) && !rebuild.useCurrentTopic;
       const role = replacesCurrent || side === 'previous' ? 'replacement' : 'letter';
       const repairDestination = repair && side === 'destination';
-      const valid = repairDestination ? actualTitle === draftTitle ||
-        (previous.archived && actualTitle === previous.originalTitle) :
+      const repairPublished = recordedAudit && alphabeticDestination(rebuild.letter,
+        [{ ...entry, closed: false }], undefined, 'replacement').state === 'found';
+      const valid = repairDestination ? actualTitle === draftTitle || repairPublished ||
+        (previous?.archived && actualTitle === previous.originalTitle) :
         alphabeticDestination(rebuild.letter, [{ ...entry, title: originalTitle, closed: false }], undefined, role).state === 'found';
       if (side !== 'intake' && !valid) {
         reject('topic_name');
@@ -602,6 +605,9 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
     } else if (organization) {
       if (side !== 'source' && alphabeticDestination(organization.letter, [entry]).state !== 'found') reject('topic_name');
     } else if (entry.title !== names[side]) reject(dual && side !== 'source' ? 'dual_topic_name' : 'topic_name');
+    const page = (offsetId, limit, maxId = 0) => resolve(new Api.messages.GetReplies({
+      peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId, minId: 0, hash: 0,
+    }), 'history_unverified');
     return {
       peer, topicId, title: chat.title + ' / ' + (repair && side === 'destination' ? draftTitle : actualTitle),
       actualTitle, originalTitle, archived: originalTitle !== actualTitle,
@@ -630,11 +636,13 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
         const absent = new Set(result.messages?.filter(message => message.className === 'MessageEmpty').map(message => message.id));
         return id.filter(value => absent.has(value)).length;
       },
+      async readIds() {
+        const limit = rebuildPublicationLimit + 1;
+        const { rows } = await verifiedPages(page, topicId, { budget: limit, countLimit: limit, stop: () => false }, reject);
+        return rows.filter(message => message.id !== topicId && message.className === 'Message').map(message => message.id);
+      },
       async read({ requireEmpty = false } = {}) {
         const ordered = (organization && side === 'source') || (rebuild && side === 'intake');
-        const page = (offsetId, limit, maxId = 0) => resolve(new Api.messages.GetReplies({
-          peer, msgId: topicId, offsetId, limit, offsetDate: 0, addOffset: 0, maxId, minId: 0, hash: 0,
-        }), 'history_unverified');
         if ((rebuild || hosting) && !ordered && !requireEmpty) {
           const limit = side === 'source' ? rebuildLimit : rebuildPublicationLimit;
           const readLimit = hosting ? rebuildPublicationLimit : limit;
@@ -685,6 +693,11 @@ export async function openMirror(config, privateChat, peerFor, invoke, download)
           reject(code, postId, dual && detail === 'file_size' ? 'large_file_size' : detail), byteLimit);
       },
     };
+  }
+
+  if (recordedAudit) {
+    return { readLocalIds: async () => (await topic(dual ? 'local' : 'destination')).readIds(),
+      ...(dual && { readBackupIds: async () => (await topic('destination')).readIds() }) };
   }
 
   const from = rebuild && config.source.topicId === null ? null : await topic('source');

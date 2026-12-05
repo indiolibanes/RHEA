@@ -540,6 +540,7 @@ async function discoverLetters(refresh = false, reuseIndex) {
         const audit = node('button', 'Conferir ' + replacement.topic.title);
         audit.type = 'button';
         audit.className = 'editorial-action';
+        audit.dataset.auditLetter = '';
         audit.addEventListener('click', () => {
           publication.clear();
           clearRebuild();
@@ -1569,6 +1570,17 @@ root.querySelector('#forum-organize').addEventListener('click', () => {
   load(forumEnrichmentSnapshot());
   if (get('letter-plans').hidden) (group() ? title : get('source')).focus();
   else get('letter-title').focus();
+});
+
+root.addEventListener('rhea:recorded-audit-details', ({ detail }) => {
+  const intake = forumEnrichmentSnapshot();
+  if (!intake) return;
+  const { letter, topic } = detail;
+  const { current, replacement } = letterRebuildTopics(letter, intake.topics, intake.topicId);
+  if (replacement.topic?.id !== topic.id) return;
+  load(intake);
+  startRebuild({ channelId: intake.channelId, ...current, replacement }, letter, undefined, true);
+  get('rebuild-title').focus();
 });
 
 get('use-title').addEventListener('click', () => {

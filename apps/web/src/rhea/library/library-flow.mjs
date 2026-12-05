@@ -85,7 +85,7 @@ if (root && nav) {
     if (!target) return;
     let step = 0;
     if (target.closest('#forum-organize')) step = 3;
-    else if (target.closest('[data-organize-letter]')) step = 4;
+    else if (target.closest('[data-organize-letter], [data-audit-letter], #forum-recorded-audit-details')) step = 4;
     if (!step || target.closest('button')?.disabled) return;
     intent = { step, until: Date.now() + 4000 };
     furthest = Math.max(furthest, step);

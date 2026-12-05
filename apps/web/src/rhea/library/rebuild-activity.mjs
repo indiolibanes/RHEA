@@ -61,6 +61,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   const estimate = get('activity-estimate');
   const io = get('activity-io');
   const cancel = get('activity-cancel');
+  const suspend = get('activity-suspend');
   const resume = get('activity-resume');
   const promote = get('activity-promote');
   const telegram = get('activity-telegram');
@@ -83,6 +84,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
   let confirmationJob;
   let cancellingRequest = false;
   let resumingRequest = false;
+  let suspendingRequest = false;
   let promoting = false;
   const activePhases = ['running', 'waiting', 'verifying'];
 
@@ -109,6 +111,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
       done: value.repairOfTopicId ? 'Versão reparada conferida. Publique-a para substituir o tópico [NEW].' :
         'Última reconstrução concluída. A próxima escrita começa com os tópicos vazios.',
       cancelling: 'Cancelamento solicitado. O leitor está encerrando a operação.',
+      suspending: 'Suspensão solicitada. O envio em curso pode terminar.',
+      suspended: 'Operação suspensa. O leitor preservou o progresso. Use Verificar e retomar para continuar.',
     };
     const text = (value.letter ? 'Letra ' + value.letter + ' · ' : '') + messages[value.phase];
     if (status.textContent !== text) status.textContent = text;
@@ -118,8 +122,8 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (!telegram.hidden) telegram.href = privateMessageLink(value.destination.channelId, value.destination.topicId);
     else telegram.removeAttribute('href');
     const active = activePhases.includes(value.phase);
-    panel.toggleAttribute('data-featured', active || value.phase === 'cancelling');
-    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'stopped', 'archived', 'done'].includes(value.phase));
+    panel.toggleAttribute('data-featured', active || ['cancelling', 'suspending'].includes(value.phase));
+    panel.toggleAttribute('data-dashboard', active || ['cancelling', 'suspending', 'suspended', 'stopped', 'archived', 'done'].includes(value.phase));
     stage.hidden = !active;
     if (active) stage.textContent = value.repairOfTopicId ? 'Destino atual · Tópico de reparo' :
       value.backup !== undefined && value.local === value.total ? 'Destino atual · Backup' : 'Destino atual · [NEW]';
@@ -135,11 +139,14 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     if (value.io) {
       for (const kind of ['read', 'write']) get('activity-' + kind + '-text').textContent = formatCalls.format(value.io[kind]);
     }
-    cancel.hidden = !value.job || ['idle', 'archived', 'done', 'cancelling'].includes(value.phase);
-    cancel.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
+    const pending = cancellingRequest || suspendingRequest || resumingRequest || value.job === cancelJob;
+    suspend.hidden = !value.job || !active;
+    suspend.disabled = pending;
+    cancel.hidden = !value.job || ['idle', 'archived', 'done', 'cancelling', 'suspending'].includes(value.phase);
+    cancel.disabled = pending;
     cancel.textContent = value.letter ? 'Cancelar reconstrução' : 'Arquivar registro';
-    resume.hidden = !['stopped', 'archived'].includes(value.phase) || !value.job || !value.canResume;
-    resume.disabled = cancellingRequest || resumingRequest || value.job === cancelJob;
+    resume.hidden = !['stopped', 'archived', 'suspended'].includes(value.phase) || !value.job || !value.canResume;
+    resume.disabled = pending;
     if (cancelJob && value.job !== cancelJob) {
       cancelJob = undefined;
       if (value.phase === 'idle') feedback.textContent = 'Operação encerrada. Você já pode iniciar outra reconstrução.';
@@ -195,7 +202,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     panel.hidden = false;
     panel.dataset.phase = 'unavailable';
     setSolarProgress(undefined, 'unavailable');
-    resume.disabled = true;
+    suspend.disabled = resume.disabled = true;
     status.textContent = current ? 'Painel desconectado. O progresso abaixo é o último confirmado pelo leitor.' :
       'Aguardando conexão com o leitor para consultar a reconstrução.';
   }
@@ -266,7 +273,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     const job = current?.job;
     if (!job || resume.hidden || resume.disabled) return;
     resumingRequest = true;
-    resume.disabled = cancel.disabled = true;
+    suspend.disabled = resume.disabled = cancel.disabled = true;
     feedback.hidden = false;
     feedback.textContent = 'Conferindo o registro e os tópicos do Telegram…';
     try {
@@ -286,6 +293,29 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     }
   });
 
+  suspend.addEventListener('click', async () => {
+    const job = current?.job;
+    if (!job || suspend.hidden || suspend.disabled) return;
+    suspendingRequest = true;
+    suspend.disabled = cancel.disabled = resume.disabled = true;
+    feedback.hidden = false;
+    feedback.textContent = 'Solicitando a suspensão…';
+    try {
+      const response = await fetch(endpoint + '?op=rebuildsuspend', { method: 'POST', credentials: 'same-origin',
+        redirect: 'error', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job, confirm: true }) });
+      const result = await response.json();
+      feedback.textContent = result.state === 'rebuild_suspend_requested' ?
+        'Suspensão aceita. O leitor vai parar após a publicação em curso.' :
+        'A suspensão não foi confirmada. Confira o estado atualizado no painel.';
+    } catch {
+      feedback.textContent = 'A conexão caiu. A RHEA vai consultar a suspensão no servidor.';
+    } finally {
+      suspendingRequest = false;
+      if (enabled) void refresh();
+    }
+  });
+
   cancel.addEventListener('click', () => {
     if (!current?.job || cancel.disabled) return;
     confirmationJob = current.job;
@@ -301,7 +331,7 @@ export function watchRebuildActivity(get, endpoint, onUpdate) {
     dialog.close();
     if (!job || job !== current?.job || cancellingRequest) return;
     cancellingRequest = true;
-    resume.disabled = cancel.disabled = true;
+    suspend.disabled = resume.disabled = cancel.disabled = true;
     feedback.hidden = false;
     feedback.textContent = 'Solicitando o encerramento…';
     try {
