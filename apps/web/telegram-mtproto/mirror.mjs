@@ -837,11 +837,13 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
           (operation === 'mirrorstatus' || operation === 'mirrornext') && retryAt > time) {
         return { state: 'rate_limited', retryAt, retryAfter: Math.ceil((retryAt - time) / 1000) };
       }
-      // A finished letter whose destinations were emptied afterwards (history cleared to redo it): the finished
-      // record is set aside and the same plan can be authorized again. While a destination still holds posts, the
-      // finished record stands and nothing new is offered.
+      // An empty destination can be reviewed again. Keep its completed journal in place until a matching plan is approved.
       let emptied;
-      if (rebuild && operation === 'mirrorpreview' && result.state === 'mirror_done' && previous) {
+      let redoAt;
+      const approvingRedo = operation === 'mirrorapprove' && pending?.redoAt !== undefined &&
+        pending.redoAt === previous?.at && pending.approval === input.approval && input.confirm === true &&
+        (pending.authorized || pending.expiresAt > now());
+      if (rebuild && result.state === 'mirror_done' && previous && (operation === 'mirrorpreview' || approvingRedo)) {
         const plan = await inspect(client);
         cached = { client, plan, at: now() };
         const occupied = await occupiedDestinations(plan, true);
@@ -850,7 +852,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
               (await verifyResume(previous, client, plan)).state === 'mirror_progress') return result;
           return occupiedResult(operation, occupied);
         }
-        await setFinishedAside();
+        redoAt = previous.at;
         previous = null;
         result = status(previous);
         emptied = plan;
@@ -888,10 +890,14 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       if (occupied.length && rebuild) return occupiedResult(operation, occupied);
       if (occupied.length) throw new MirrorPreflightError(occupied[0], 'destination_not_empty');
       if (operation === 'mirrorapprove') {
-        return plan.evidence === approval.evidence && (approval.authorized || approval.expiresAt > now())
-          ? await approve(approval, plan) : { state: 'mirror_changed' };
+        if (plan.evidence !== approval.evidence || (!approval.authorized && approval.expiresAt <= now())) {
+          return { state: 'mirror_changed' };
+        }
+        if (approvingRedo) await setFinishedAside();
+        return await approve(approval, plan);
       }
-      pending = { approval: randomBytes(32).toString('base64url'), expiresAt: now() + approvalTtl, evidence: plan.evidence };
+      pending = { approval: randomBytes(32).toString('base64url'), expiresAt: now() + approvalTtl, evidence: plan.evidence,
+        ...(redoAt !== undefined && { redoAt }) };
       return { state: 'mirror_preview', mirror: { approval: pending.approval, expiresAt: pending.expiresAt,
         total: plan.posts.length, source: plan.transport.sourceTitle, destination: plan.transport.destinationTitle,
         ...(local && { localDestination: plan.transport.local.title }),

@@ -23,10 +23,11 @@ const doc = (id, name, parent, channel = 11111n, extra = {}) => ({ className: 'M
     fileReference: Buffer.from([1]), mimeType: 'video/x-matroska', size: 1000n,
     attributes: [{ className: 'DocumentAttributeFilename', fileName: name }] } } });
 
-async function world(t, { current = 206, selected = 37, requests = 120, backupConfigured = true, titles = {}, closed = {}, withAlbum = false, hosting = false } = {}) {
+async function world(t, { current = 206, selected = 37, requests = 120, backupConfigured = true, titles = {}, closed = {}, withAlbum = false, hosting = false, checks = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-dual-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const config = { ...base, file: join(directory, 'session.enc'), ...(backupConfigured ? {} : { backupForum: undefined }),
+    ...(checks && { encryptionKey: Buffer.alloc(32, 7) }),
     ...(hosting && { cloudMirror: true, cloudViewOnly: true, cloud: { channelId: '33333', inviteHash: 'test-hosting' } }) };
   const old = Array.from({ length: current }, (_, i) => doc(1000 + i, '[Fixture] Kestrel ' + String(i).padStart(3, '0') + '.mkv', 8));
   if (withAlbum) { old[100].groupedId = old[101].groupedId = 55n; }
@@ -165,14 +166,80 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
   const queue = async () => (await adapter(new Request('https://adapter.example/v1/rebuildqueue', { method: 'GET',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor } }))).json();
+  const checkStatus = async (actor = config.actor) => (await adapter(new Request('https://adapter.example/v1/rebuildcheckstatus', {
+    headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': actor } }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
   const cancel = async (job, { subject = config.actor, confirm = true } = {}) => (await adapter(new Request(
     'https://adapter.example/v1/rebuildcancel', { method: 'POST',
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': subject },
       body: JSON.stringify({ job, confirm }) }))).json();
-  return { plan, call, queue, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
+  return { plan, call, queue, checkStatus, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     attempts, journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
+
+async function awaitCheck(world, phase) {
+  const until = Date.now() + 6000;
+  let response;
+  do {
+    response = await world.checkStatus();
+    if (response.check?.phase === phase) return response;
+    await delay(25);
+  } while (Date.now() < until);
+  assert.fail('Check did not reach phase ' + phase + ': ' + JSON.stringify(response));
+}
+
+test('a saved destination check completes without a connected browser and does not authorize the reconstruction', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  await w.enableQueue();
+  assert.equal((await w.checkStatus()).state, 'rebuild_check_idle');
+  const started = await w.call('check', { selection: plan });
+  assert.equal(started.state, 'rebuild_check');
+  assert.equal((await w.checkStatus('other-subject')).state, 'not_allowed');
+  // No connected browser or status polling is needed to run the Telegram reads.
+  const until = Date.now() + 6000;
+  while (w.reads.count === 0 && Date.now() < until) await delay(25);
+  assert.ok(w.reads.count > 0);
+  const finished = await awaitCheck(w, 'ready');
+  assert.equal(finished.check.id, started.check.id);
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  await assert.rejects(stat(w.journal), { code: 'ENOENT' });
+  const sealed = await readFile(join(w.journal, '..', 'letter-rebuild-check.sealed'));
+  assert.equal(sealed.includes(Buffer.from('replacementTopicId')), false);
+  const result = await w.call('check', { selection: plan });
+  assert.equal(result.state, 'mirror_preview');
+  assert.deepEqual(result.mirror.posts.map(post => post.id), plan.order);
+  assert.equal((await w.call('approve', { ...plan, approval: result.mirror.approval, confirm: true })).state, 'mirror_progress');
+  assert.equal((await w.checkStatus()).state, 'rebuild_check_idle');
+});
+
+test('a reader restart restores a check and honors the saved Telegram cooldown', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  await w.enableQueue();
+  w.fault.readFlood = 30;
+  const started = await w.call('check', { selection: plan });
+  const waiting = await awaitCheck(w, 'waiting');
+  const reads = w.reads.count;
+  w.restart();
+  await w.enableQueue();
+  assert.deepEqual((await w.checkStatus()).check, waiting.check);
+  assert.equal(w.reads.count, reads);
+  assert.equal((await w.call('check', { selection: plan })).check.id, started.check.id);
+  assert.equal((await w.call('check', { selection: { ...plan, order: plan.order.toReversed() } })).state, 'rebuild_check_conflict');
+  w.advance(30_001);
+  // Start with a fresh process after the saved deadline, without a browser submission.
+  w.restart();
+  await w.enableQueue();
+  const ready = await awaitCheck(w, 'ready');
+  const finalReads = w.reads.count;
+  w.restart();
+  await w.enableQueue();
+  assert.deepEqual(await w.checkStatus(), ready);
+  assert.equal(w.reads.count, finalReads, 'the saved outcome is available without a new Telegram read');
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  await assert.rejects(stat(w.journal), { code: 'ENOENT' });
+});
 
 test('the completed dual reconstruction automatically copies to its hosting topic through Telegram references', async t => {
   const w = await world(t, { current: 2, selected: 2, requests: 2, hosting: true });
@@ -1100,6 +1167,9 @@ test('a finished letter runs again once both destinations were emptied, and stay
   assert.equal(w.sends[9].length, 16, 'nothing is sent while a destination is occupied');
   // Both histories cleared: the same plan is offered again and runs to the end without a second record conflict.
   w.store[18].length = 0;
+  const completedJournal = await readFile(w.journal, 'utf8');
+  assert.equal((await w.call('preview', plan)).state, 'mirror_preview');
+  assert.equal(await readFile(w.journal, 'utf8'), completedJournal, 'a preview never archives the completed journal');
   await finish();
   assert.equal(w.store[9].length, 16);
   assert.equal(w.store[18].length, 16);

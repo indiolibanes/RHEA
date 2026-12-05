@@ -4,7 +4,7 @@ import { isMirrorOperation } from '../../../src/rhea/library/mirror-contract.mjs
 import { isOrganizationOperation, isRebuildOperation, rebuildDeadline, rebuildRequestLimit,
   rebuildResponseLimit } from '../../../src/rhea/library/organization-contract.mjs';
 import { boundedTelegramJson } from '../../../src/rhea/library/telegram-contract.mjs';
-import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed, overviewLimit } from '../../../src/rhea/library/mtproto-contract.mjs';
+import { acceptsInput, inputFor, isRebuildCheck, isRebuildMaintenance, mtprotoResult, operationAllowed, overviewLimit } from '../../../src/rhea/library/mtproto-contract.mjs';
 
 export function connector(env) {
   try {
@@ -29,14 +29,16 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const staging = operation === 'stagepreview' || operation === 'stagecopy';
   const forum = isForumOperation(operation);
   const mirror = isMirrorOperation(operation);
-  const organize = isOrganizationOperation(operation);
+  const checkSubmit = operation === 'rebuildcheck';
+  const organize = isOrganizationOperation(operation) || checkSubmit;
   const rebuild = isRebuildOperation(operation);
   const queue = operation === 'rebuildqueue';
+  const check = isRebuildCheck(operation);
   const cancel = operation === 'rebuildcancel';
   const resume = operation === 'rebuildresume';
   const captions = operation === 'catalogcaptions';
   const maintenance = isRebuildMaintenance(operation);
-  if (staging || forum || mirror || organize || queue || cancel || resume || captions || maintenance) {
+  if (staging || forum || mirror || organize || check || queue || cancel || resume || captions || maintenance) {
     const origin = request.headers.get('Origin');
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
@@ -53,7 +55,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   try {
     let value;
     if (acceptsBody) {
-      value = await boundedTelegramJson(request, rebuild ? rebuildRequestLimit : captions ? catalogCaptionRequestLimit : 1536);
+      value = await boundedTelegramJson(request, rebuild || checkSubmit ? rebuildRequestLimit : captions ? catalogCaptionRequestLimit : 1536);
     } else if (request.body) {
       // Workers can expose a zero-byte POST as an empty stream.
       const reader = request.body.getReader();
@@ -76,7 +78,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
       ...(acceptsBody ? { body: JSON.stringify(input) } : {}),
     });
     if (result.status >= 300 && result.status < 400) return mtprotoResult('unavailable');
-    const payload = await boundedTelegramJson(result, rebuild || queue ? rebuildResponseLimit : overviewLimit);
+    const payload = await boundedTelegramJson(result, rebuild || checkSubmit || queue ? rebuildResponseLimit : overviewLimit);
     if ((payload?.state === 'stage_preview' && operation !== 'stagepreview') ||
       (typeof payload?.state === 'string' && payload.state.startsWith('stage_') && !staging)) return mtprotoResult('unavailable');
     if ((typeof payload?.state === 'string' && payload.state.startsWith('forum_') && !forum) ||
@@ -85,8 +87,8 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
       return mtprotoResult('unavailable');
     }
     if ((typeof payload?.state === 'string' && payload.state.startsWith('mirror_') && !mirror && !organize &&
-          !((queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state)) || ((cancel || resume) && payload.state === 'mirror_disabled'))) ||
-        (payload?.state === 'mirror_preview' && !['mirrorpreview', 'organizepreview', 'rebuildpreview'].includes(operation))) return mtprotoResult('unavailable');
+          !((queue && ['mirror_idle', 'mirror_disabled'].includes(payload.state)) || ((cancel || resume || check) && payload.state === 'mirror_disabled'))) ||
+        (payload?.state === 'mirror_preview' && !['mirrorpreview', 'organizepreview', 'rebuildpreview', 'rebuildcheck'].includes(operation))) return mtprotoResult('unavailable');
     if (payload?.state === 'inventory' && operation !== 'inventory') return mtprotoResult('unavailable');
     if ((payload?.state === 'rebuild_queue') !== (queue && payload?.state === 'rebuild_queue')) return mtprotoResult('unavailable');
     if (['rebuild_cancel_requested', 'rebuild_cancel_conflict'].includes(payload?.state) && !cancel) return mtprotoResult('unavailable');

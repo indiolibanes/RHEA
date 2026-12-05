@@ -13,6 +13,10 @@ const { endpoint = apiPath('telegram-mtproto'), autoLoad = true, animeMetadataEn
 const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 ---
 <div class="library" data-rhea-telegram-library data-telegram-endpoint={endpoint} data-telegram-autoload={String(autoLoad)} data-anime-metadata-endpoint={animeMetadataEndpoint}>
+  <section class="library-section" id="enrich-check" aria-labelledby="enrich-check-title" hidden>
+    <h2 id="enrich-check-title" class="library-section-title">Conferência dos destinos</h2>
+    <p id="enrich-check-status" class="library-review-status" role="status"></p>
+  </section>
   <section class="library-section library-activity" id="enrich-activity" aria-labelledby="enrich-activity-title" hidden>
     <header class="library-activity-header">
       <div>

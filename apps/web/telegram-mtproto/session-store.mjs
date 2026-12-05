@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-export function sessionStore(file, key, binding) {
+export function sessionStore(file, key, binding, maxBytes = 4000) {
   const associatedData = Buffer.from(JSON.stringify(['rhea-telegram-session-v1', ...binding]));
   async function syncDirectory() {
     const directory = await open(dirname(file), 'r');
@@ -17,14 +17,14 @@ export function sessionStore(file, key, binding) {
         if (error.code === 'ENOENT') return null;
         throw error;
       }
-      if (sealed.length < 29 || sealed.length > 4096) throw new Error('Invalid session envelope.');
+      if (sealed.length < 29 || sealed.length > maxBytes + 96) throw new Error('Invalid session envelope.');
       const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
       decipher.setAAD(associatedData);
       decipher.setAuthTag(sealed.subarray(12, 28));
       return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString('utf8');
     },
     async write(session) {
-      if (typeof session !== 'string' || !session.length || Buffer.byteLength(session) > 4000) {
+      if (typeof session !== 'string' || !session.length || Buffer.byteLength(session) > maxBytes) {
         throw new Error('Invalid session.');
       }
       const iv = randomBytes(12);

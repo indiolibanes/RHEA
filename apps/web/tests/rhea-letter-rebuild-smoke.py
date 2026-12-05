@@ -183,6 +183,17 @@ def respond(route):
         return
     operation = re.search(r'op=([a-z]+)', url).group(1)
     data = request.post_data_json if request.post_data else {}
+    if operation == 'rebuildcheckstatus':
+        assert request.method == 'GET'
+        if state.get('saved_check'):
+            route.fulfill(json={'state': 'rebuild_check_status', 'check': state['saved_check']})
+        else:
+            route.fulfill(json={'state': 'rebuild_check_idle'})
+        return
+    if operation == 'rebuildcheck':
+        assert request.method == 'POST' and 'confirm' not in data
+        operation = 'rebuildpreview'
+        data = data['selection']
     key = (operation, data.get('topicId') or data.get('scope'), data.get('cursor'))
     calls.append(key)
     if key in state['hold']:
@@ -268,6 +279,11 @@ def respond(route):
     elif operation == 'rebuildqueue' and state.get('saved_plan'):
         route.fulfill(json={'state': 'rebuild_queue', 'selection': state['saved_plan']})
     elif operation == 'rebuildpreview':
+        if state.get('detached_check'):
+            check = state.setdefault('saved_check', {'id': 'f' * 64, 'letter': data['letter'], 'phase': 'checking'})
+            if check['phase'] == 'checking':
+                route.fulfill(status=202, json={'state': 'rebuild_check', 'check': check})
+                return
         current = data['currentTopicId']
         order = data['order']
         inserts = {post['id']: 2_147_483_647 - i for i, post in
@@ -1217,6 +1233,29 @@ def scenario_preflight_unavailable(playwright):
     browser.close()
 
 
+def scenario_close_during_preflight(playwright):
+    fresh_state(detached_check=True)
+    browser, page, errors = launch(playwright)
+    open_requests(page)
+    page.get_by_role('button', name='Organizar letra K').click()
+    panel = page.locator('#enrich-check-status')
+    advance_until(page, lambda: panel.is_visible() and 'Você pode fechar esta aba.' in panel.inner_text())
+    expect(panel).to_contain_text('Em andamento no leitor.')
+    assert len(telegram(operation='rebuildpreview')) == 1 and not copies()
+    page.close()
+    browser.close()
+    state['saved_check']['phase'] = 'ready'
+    # Open the library in a clean context. The outcome comes from the simulated reader, not browser storage.
+    browser, reopened, reopened_errors = launch(playwright)
+    open_requests(reopened)
+    expect(reopened.locator('#enrich-check-status')).to_contain_text('Letra K · Conferência concluída.')
+    assert len(telegram(operation='rebuildpreview')) == 1 and not copies()
+    reopened.get_by_role('button', name='Organizar letra K').click()
+    import_done(reopened)
+    assert not copies() and not (errors or reopened_errors), (calls, errors, reopened_errors)
+    browser.close()
+
+
 def scenario_expired_preflight(playwright):
     # The reference already matches; a slow import can outlive the first preview without needing a caption edit.
     fresh_state(execute=True)
@@ -1378,6 +1417,7 @@ if __name__ == '__main__':
             scenario_never_plain_paste(playwright)
             scenario_occupied_topics(playwright)
             scenario_preflight_unavailable(playwright)
+            scenario_close_during_preflight(playwright)
             scenario_expired_preflight(playwright)
     print(json.dumps(report))
     print('Letter rebuild smoke test passed.' if not baseline else 'Baseline captured.')

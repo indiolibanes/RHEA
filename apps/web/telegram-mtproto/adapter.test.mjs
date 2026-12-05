@@ -155,6 +155,35 @@ test('Pages uses only verified identity, a fixed service origin, redacted state,
   assert.equal(calls, 1);
 });
 
+test('Pages forwards a durable check only from the authenticated interface and redacts the status payload', async () => {
+  const data = { cloudflareAccess: { JWT: { payload: { sub: testConfig.actor } } } };
+  const env = { RHEA_TELEGRAM_MTPROTO_ORIGIN: 'https://mtproto.example.test', RHEA_TELEGRAM_MTPROTO_KEY: testConfig.key,
+    RHEA_TELEGRAM_CF_CLIENT_ID: 'service-id', RHEA_TELEGRAM_CF_CLIENT_SECRET: 'service-secret' };
+  const selection = { currentTopicId: 8, sourceTopicId: 1, replacementTopicId: 9, beforeId: null, letter: 'T', ids: [32], order: [32] };
+  const check = { id: 'f'.repeat(64), letter: 'T', phase: 'queued' };
+  const headers = { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' };
+  const relay = (request, fetcher) => mtprotoPage({ request, data, env }, fetcher);
+  const submit = (value, origin = 'https://rhea.example.test') => browserRequest('rebuildcheck', value, { headers: { ...headers, Origin: origin } });
+  const unexpected = () => assert.fail('invalid request reached the reader');
+  await state(relay(submit({ selection }, 'https://other.example.test'), unexpected), 'not_allowed');
+  await state(relay(submit({ selection: { ...selection, confirm: true } }), unexpected), 'invalid_request');
+  const submitted = await relay(submit({ selection }), async (url, options) => {
+    assert.ok(url.endsWith('/v1/rebuildcheck'));
+    assert.equal(options.headers['X-Rhea-Access-Subject'], testConfig.actor);
+    assert.deepEqual(JSON.parse(options.body), { selection });
+    return Response.json({ state: 'rebuild_check', check }, { status: 202 });
+  });
+  assert.equal(submitted.status, 202);
+  assert.deepEqual(await submitted.json(), { state: 'rebuild_check', check });
+  const status = { ...check, phase: 'blocked', reason: { side: 'local', code: 'topic_missing' } };
+  const read = await relay(browserRequest('rebuildcheckstatus', undefined, { method: 'GET', headers }), async (_url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.equal(options.body, undefined);
+    return Response.json({ state: 'rebuild_check_status', check: { ...status, selection, private: 'fixture' } });
+  });
+  assert.deepEqual(await read.json(), { state: 'rebuild_check_status', check: status });
+});
+
 test('session envelope is encrypted, private on disk, and pinned to its configured identity', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-session-test-'));
   try {

@@ -1,9 +1,10 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
-import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
+import { acceptsInput, inputFor, isRebuildCheck, isRebuildMaintenance, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
 import { stagingControl } from './staging.mjs';
 import { cloudControl } from './cloud.mjs';
 import { cloudRebuildQueue } from './cloud-rebuild.mjs';
+import { rebuildCheck } from './rebuild-check.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
@@ -16,6 +17,7 @@ const enrollmentTtl = 5 * 60_000;
 // The background queue is not bound to an HTTP request: it may use a longer deadline and larger batches, which
 // means fewer destination verifications per published post.
 const backgroundDeadline = 120_000;
+const previewDeadline = 180_000;
 const backgroundBatchSize = 36;
 const backgroundSendWindowMs = 70_000;
 const maxReaderFailures = 5;
@@ -72,6 +74,24 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let cancellationRequest = false;
   let measurements;
   const isComplete = log => rebuildActivity(log, false, now(), 0, false).phase === 'done';
+  const check = config.rebuildEnabled && config.encryptionKey ?
+    rebuildCheck(config, verifyCheck, until => holdUntil('read', until), now) : undefined;
+
+  async function verifyCheck(plan) {
+    if (busy || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
+    busy = true;
+    try {
+      const result = await operate('rebuildpreview', plan, { checking: true });
+      if (result.state === 'rate_limited' && result.retryAt) holdUntil(scopeOf(result), result.retryAt);
+      return result;
+    } catch (error) {
+      return handleError(error, 'rebuildpreview');
+    } finally {
+      busy = false;
+      if (cancellation) void finishCancellation();
+    }
+  }
+
   const countVerified = result => (result.mirror?.copies?.length ?? 0) + (result.mirror?.localCopies?.length ?? 0);
 
   function scheduleHosting(delay = 1000) {
@@ -355,7 +375,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: 'connected', authorizedSession: client.save() };
   }
 
-  async function operate(operation, input, { background = false } = {}) {
+  async function operate(operation, input, { background = false, checking = false } = {}) {
     if (pending && pending.expires <= now()) clearEnrollment();
     const saved = await store.read();
     if (operation === 'status') return { state: saved ? 'connected' : pending?.step ?? 'disconnected' };
@@ -501,7 +521,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () =>
             Boolean(cancellation) || generation !== rebuildGeneration || performance.now() >= sendUntil }) }),
         background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
-          rebuild ? { deadline: rebuildDeadline } : undefined);
+          rebuild ? { deadline: checking ? previewDeadline : rebuildDeadline } : undefined);
       if (rebuild && action === 'mirrorpreview') {
         const issue = mirrorIssue(result.issue);
         if (['album_or_reply', 'cover_order'].includes(issue?.code)) {
@@ -609,6 +629,22 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (url.search || !operationAllowed(operation, request.method)) return mtprotoResult('invalid_request');
     const acceptsBody = acceptsInput(operation);
     if (acceptsBody && !request.body) return mtprotoResult('invalid_request');
+    if (isRebuildCheck(operation)) {
+      if (!check) return mtprotoResult('mirror_disabled');
+      try {
+        if (operation === 'rebuildcheckstatus') {
+          if (request.body) return mtprotoResult('invalid_request');
+          const result = await check.status();
+          return mtprotoResult(result.state, result, operation);
+        }
+        const input = inputFor(operation, await boundedTelegramJson(request, rebuildRequestLimit).catch(() => null));
+        if (!input) return mtprotoResult('invalid_request');
+        const result = await check.submit(input);
+        return mtprotoResult(result.state, result, operation);
+      } catch {
+        return mtprotoResult('unavailable');
+      }
+    }
     if (operation === 'rebuildqueue') {
       if (request.body) return mtprotoResult('invalid_request');
       if (!config.rebuildEnabled) return mtprotoResult('mirror_disabled');
@@ -664,6 +700,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (!input) return mtprotoResult('invalid_request');
       if (operation === 'rebuildnext') executingRebuild = input;
       const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input);
+      if (operation === 'rebuildapprove' && ['mirror_progress', 'mirror_done', 'mirror_changed'].includes(result.state)) {
+        const { approval, confirm, ...plan } = input;
+        await check?.invalidate(plan);
+      }
       if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
       return mtprotoResult(result.state, result, operation);
     } catch (error) {
@@ -686,6 +726,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     clearTimeout(restoreRetry);
     queueLoading = true;
     try {
+      await check?.start();
       const job = await rebuildJob(config);
       if (await rebuildCancellationMarked(config, job)) {
         const log = await rebuildRecord(config);
