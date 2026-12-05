@@ -1,7 +1,7 @@
-import { insertedCovers, organizationInput, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
+import { insertedCovers, organizationInput, rebuildDeadline, rebuildIntakeScan, rebuildLimit } from './organization-contract.mjs';
 import { formatWait } from './telegram-wait.mjs';
 import { watchRebuildActivity } from './rebuild-activity.mjs';
-import { letterTopicTitle } from './forum-contract.mjs';
+import { letterTopicTitle, repairTopicTitle } from './forum-contract.mjs';
 
 const previewRetryLimit = 2;
 
@@ -44,6 +44,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     backup: { bar: get('progress-backup'), text: get('progress-backup-text') },
   };
   let selection;
+  let destinations;
   let rebuild;
   let reconstructionIds;
   let approval;
@@ -141,7 +142,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
 
   function clear() {
     active?.abort();
-    active = selection = approval = approvalExpiresAt = reconstructionIds = undefined;
+    active = selection = destinations = approval = approvalExpiresAt = reconstructionIds = undefined;
     rebuild = false;
     recovery = undefined;
     queued = previewDeferred = approveAfterPreview = false;
@@ -219,22 +220,36 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   }
 
   function pauseForTelegram(result, action) {
-    if (!Number.isInteger(result.retryAfter) || result.retryAfter < 1) return;
+    if (!Number.isInteger(result.retryAfter) || result.retryAfter < 1) {
+      display({ state: 'unavailable' });
+      return;
+    }
     const received = Date.now();
     const estimate = received + result.retryAfter * 1000;
     retryUntil = Number.isSafeInteger(result.retryAt) && Math.abs(result.retryAt - estimate) <= 5000 ? result.retryAt : estimate;
     resumeAfterWait = isAutomaticRebuild() || (action === 'next' && !paused);
     if (action === 'next' || action === 'status') saveCopy();
+    if (action === 'preview' && isAutomaticRebuild()) {
+      notify('waiting', { message: 'O Telegram pediu uma pausa na conferência. O contador indica quando ela poderá continuar.' });
+    }
     showCooldown(action);
   }
 
   // A reconstruction may include the backup group's Letter topic as a second destination.
   const hasBackup = () => !rebuild || selection?.backupTopicId !== undefined;
 
-  function configure(value, rebuildIds) {
+  function describeDestinations(value, topics) {
+    const target = topics?.target ?? (value.repairOfTopicId ?
+      repairTopicTitle(value.letter, value.repairOfTopicId) : letterTopicTitle(value.letter, !value.useCurrentTopic));
+    const backup = hasBackup() ? topics?.backup ?? letterTopicTitle(value.letter) : '';
+    return { target, backup };
+  }
+
+  function configure(value, rebuildIds, topics) {
     clear();
     selection = value;
     rebuild = value.replacementTopicId !== undefined;
+    if (rebuild) destinations = describeDestinations(value, topics);
     const order = value.order ?? rebuildIds;
     reconstructionIds = order && [...order, ...Array.from(insertedCovers(order, value.excludeIds, value.publications).values(), cover => cover.id)];
     rows.backup.bar.closest('li').hidden = rebuild && !hasBackup();
@@ -247,11 +262,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     container.hidden = false;
   }
 
-  function prepare(value, rebuildIds) {
+  function prepare(value, rebuildIds, topics) {
     // A read-only refresh can render the same plan while its review or copy is in progress.
     if (isAutomaticRebuild() && approved) return;
     if (JSON.stringify(value) === JSON.stringify(selection)) return;
-    configure(value, rebuildIds);
+    configure(value, rebuildIds, topics);
     if (activity.blocks && rebuild) updateActivity();
     else if (retryUntil > Date.now()) showCooldown('preview');
     else if (isAutomaticRebuild()) void handle('preview', true);
@@ -312,8 +327,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   }
 
   async function request(operation, signal, confirmation) {
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(rebuild ? rebuildDeadline + 10_000 : 30_000)]);
     const response = await fetch(endpoint + '?op=' + (rebuild ? 'rebuild' : 'organize') + operation, { method: 'POST', credentials: 'same-origin',
-      redirect: 'manual', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
+      redirect: 'manual', cache: 'no-store', signal: bounded, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...selection, ...confirmation }),
     });
     return publicationResponse(response);
@@ -444,7 +460,11 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (result.state === 'mirror_recovery' && details?.copies && (!hasBackup() || details.localCopies)) {
       renderProgress(details, 'recovery');
     }
-    const issuePlace = ['album_or_reply', 'cover_order'].includes(result.issue?.code) && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
+    const namedTarget = destinations && result.issue?.code === 'topic_missing' && (
+      result.issue.side === 'local' ? destinations.target : result.issue.side === 'destination' ?
+        (destinations.backup ? destinations.backup + ' no grupo de backup' : destinations.target) : '');
+    const issuePlace = namedTarget ? 'No tópico ' + namedTarget :
+      ['album_or_reply', 'cover_order'].includes(result.issue?.code) && sourceTopicId ? 'No tópico de origem #' + sourceTopicId : side;
     const postSuffix = result.issue?.postId && result.issue.code !== 'cover_order' ? ' Post #' + result.issue.postId + '.' : '';
     status.textContent = recoveryMessage ?? (reason && issuePlace ? issuePlace + ', ' + reason + postSuffix :
       messages[result.state] ?? 'Não foi possível confirmar a operação. Revise o progresso antes de retomar.');
@@ -514,8 +534,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           status.textContent += ' Cópia pausada.';
         }
       } else {
-        status.textContent = action === 'preview' ? 'Conferindo as publicações e os dois destinos…' : 'Registrando sua autorização…';
-        if (isAutomaticRebuild()) notify(action === 'preview' && !approveAfterPreview ? 'checking' : 'writing');
+        const checking = action === 'preview' && !approveAfterPreview;
+        const previewMessage = destinations ? 'Conferindo ' + [destinations.target, destinations.backup &&
+          destinations.backup + ' no grupo de backup'].filter(Boolean).join(' e ') +
+          ' antes de solicitar a escrita…' : 'Conferindo as publicações e os destinos…';
+        status.textContent = action === 'preview' ? previewMessage : 'Registrando sua autorização…';
+        if (isAutomaticRebuild()) notify(checking ? 'checking' : 'writing', checking ? { previewMessage, hasBackup: hasBackup() } : {});
         const result = await request(action, signal, action === 'approve' ? { approval, confirm: true } : undefined);
         if (signal.aborted) return;
         if (action === 'preview' && result.state === 'mirror_preview') {
@@ -564,7 +588,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
             status.textContent = 'Confira a ordem e confirme a cópia no diálogo.';
             dialog.showModal();
           }
-        } else if (isAutomaticRebuild() && action === 'preview' && ['busy', 'unavailable'].includes(result.state)) {
+        } else if (isAutomaticRebuild() && action === 'preview' && result.state === 'busy') {
           retryPreview(result);
         } else {
           if (isAutomaticRebuild() && result.queued === true) queued = true;
@@ -583,7 +607,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               saveCopy();
               if (queued && activity.current) void activity.refresh();
               nextAction = queued ? 'status' : 'next';
-            } else if (['busy', 'unavailable'].includes(result.state)) {
+            } else if (action !== 'preview' && ['busy', 'unavailable'].includes(result.state)) {
               // Approval transport can fail after the reader commits it. Read the journal before retrying.
               nextAction = action === 'approve' ? 'status' : action;
             } else if (action === 'approve' && result.state === 'mirror_changed' && !result.issue) {
@@ -591,12 +615,19 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
               nextAction = 'preview';
             }
           }
+          if (isAutomaticRebuild() && action === 'preview' && result.state === 'unavailable') {
+            approveAfterPreview = approved = false;
+            display(result);
+          }
           if (result.state === 'rate_limited') pauseForTelegram(result, action);
         }
       }
     } catch {
       if (!signal.aborted) {
-        if (isAutomaticRebuild() && action === 'preview') retryPreview({ state: 'unavailable' });
+        if (isAutomaticRebuild() && action === 'preview') {
+          approveAfterPreview = approved = false;
+          display({ state: 'unavailable' });
+        }
         else if (isAutomaticRebuild()) nextAction = action === 'approve' ? 'status' : action;
         else display({ state: 'unavailable' });
       }
@@ -637,9 +668,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     if (!selection || !isAutomaticRebuild() || active || activity.blocks || (approved && !['done', 'error', 'occupied'].includes(writeState))) return;
     const value = selection;
     const ids = reconstructionIds;
+    const topics = destinations;
     removeSavedCopy();
     clear();
-    configure(value, ids);
+    configure(value, ids, topics);
     void handle('preview', true);
   }
 

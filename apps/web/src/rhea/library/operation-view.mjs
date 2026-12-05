@@ -24,8 +24,9 @@ export function operationStages({ read, destinations, sheets, write }) {
 
   const writing = {
     ready: write.blocked ? ['error', 'Bloqueada'] : ['ready', 'Aguarda você'],
-    checking: ['busy', 'Conferindo destinos'], writing: ['busy', 'Copiando'], activity: ['busy', 'Ver o painel'],
-    done: ['done', 'Concluída'], occupied: ['error', 'Destino ocupado'],
+    checking: ['busy', write.hasBackup === false ? 'Conferindo destino' : 'Conferindo destinos'],
+    waiting: ['waiting', 'Em pausa'], writing: ['busy', 'Copiando'], activity: ['busy', 'Ver o painel'],
+    done: ['done', 'Concluída'], occupied: ['error', 'Destino ocupado'], error: ['error', 'Conferência interrompida'],
   }[write.state] ?? ['idle', 'Ainda fechada'];
 
   return [['read', reading], ['destinations', places], ['sheets', cards], ['write', writing]]

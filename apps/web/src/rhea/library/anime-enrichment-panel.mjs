@@ -629,7 +629,8 @@ function prepareReconstruction(plan) {
     names && counted(names, 'legenda com nome do Markdown', 'legendas com nomes do Markdown'),
   ].filter(Boolean));
   publication.prepare(reconstructionInput(plan, publications, target.id, auditTopic ?
-    { repairOfTopicId: auditTopic.id } : { useCurrentTopic, backupTopicId: localOnly ? undefined : backup.topic.id }), plan.order);
+    { repairOfTopicId: auditTopic.id } : { useCurrentTopic, backupTopicId: localOnly ? undefined : backup.topic.id }), plan.order,
+    { target: target.title, backup: backup?.topic?.title });
   setStep('review');
 }
 
@@ -1176,7 +1177,8 @@ function refreshOperation() {
       createOnly: Boolean(selection.auditTopic || selection.createOnly || selection.localOnly) },
     sheets: selection.localOnly ? { preserved: true } : run && { done: Boolean(run.done), index: run.step?.index ?? 0, total: run.step?.total ?? 0,
       failed: Boolean(run.done && (!run.result || run.result.fatal)), found: run.result?.imported.size ?? 0, works: run.works },
-    write: { state: writeState.state, blocked: writeState.state === 'ready' && sheetGate().state === 'blocked' },
+    write: { state: writeState.state, hasBackup: writeState.detail.hasBackup,
+      blocked: writeState.state === 'ready' && sheetGate().state === 'blocked' },
   });
 }
 
@@ -2051,13 +2053,13 @@ function renderWriteActions() {
   else telegram.removeAttribute('href');
   authorize.hidden = !telegram.hidden;
   authorize.disabled = state !== 'ready' || gate.state !== 'ready';
-  redo.disabled = ['checking', 'writing', 'activity'].includes(state);
+  redo.disabled = ['checking', 'waiting', 'writing', 'activity'].includes(state);
   redo.textContent = state === 'occupied' ? 'Diagnosticar e procurar operação' : 'Refazer escrita';
   const message = detail.message || (!telegram.hidden ? 'Escrita concluída e conferida.' :
     state === 'ready' ? [gate.message, detail.notice].filter(Boolean).join(' ') : '');
   hint.hidden = actions.hidden || !(state === 'checking' || state === 'activity' || message);
-  hint.dataset.tone = detail.message || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
-  hint.textContent = state === 'checking' ? 'Procurando uma execução registrada e conferindo os destinos…' :
+  hint.dataset.tone = (detail.message && state !== 'waiting') || (gate.state === 'blocked' && state === 'ready') ? 'blocked' : 'info';
+  hint.textContent = state === 'checking' ? detail.previewMessage ?? 'Conferindo os tópicos selecionados…' :
     state === 'activity' ? 'Confira a operação pendente no painel Reconstrução no Telegram.' : message;
   alert.hidden = state !== 'occupied';
   if (state === 'occupied') {
