@@ -3,7 +3,17 @@ import { titleKey, titleSortKey } from '../library/catalog.mjs';
 export const sourceLabels = Object.freeze({ archive: 'Acervo', backup: 'Espelho e backup', hosting: 'Hospedagem' });
 export const roleLabels = Object.freeze({ original: 'Originais', requests: 'Requests', organized: 'Organizados', backup: 'Espelho e backup', hosting: 'Hospedagem' });
 
-export const catalogTopicLabel = title => title.replace(/^letter\s+β(?=\s|$)/iu, 'β');
+// Display aliases only: never use these labels to resolve a Telegram topic or its role.
+export function catalogTopicLabel(title) {
+  const label = title.trim();
+  if (/^numbers\s+0-9(?:\s+\[new\])?$/i.test(label)) return '#';
+  const match = /^(?:letter|letra)\s+([a-zβ])(?:\s+\[new\])?$/iu.exec(label);
+  if (!match) return title;
+  return match[1].toLowerCase() === 'β' ? 'β' : match[1].toUpperCase();
+}
+
+const rolePriority = Object.freeze({ organized: 0, original: 1, backup: 2, hosting: 3, requests: 4 });
+const locationPriority = file => rolePriority[file.role] ?? 5;
 
 export function catalogQueries(value) {
   const query = value.trim();
@@ -35,6 +45,12 @@ export function catalogMedia(files) {
     }
   }
   for (const values of slots.values()) if (values.size > 1) for (const item of values) item.variant = true;
+  for (const entry of byMedia.values()) {
+    // Prefer the organized archive when the same media is present in several sources.
+    // Keep every verified location, and never merge distinct media versions.
+    entry.locations.sort((a, b) => locationPriority(a) - locationPriority(b));
+    entry.file = entry.locations[0];
+  }
   return [...byMedia.values()].sort((a, b) => (a.file.title || a.file.name).localeCompare(b.file.title || b.file.name,
     'pt-BR', { numeric: true, sensitivity: 'base' }));
 }
