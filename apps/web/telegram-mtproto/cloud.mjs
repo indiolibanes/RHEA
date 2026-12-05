@@ -151,9 +151,10 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, random = 
       return { state: 'cloud_folder', folder: { id, title: name } };
     },
     async savePart({ fileId, big, index, total, bytes }) {
+      const payload = Buffer.from(bytes);
       const request = big ?
-        new Api.upload.SaveBigFilePart({ fileId, filePart: index, fileTotalParts: total, bytes }) :
-        new Api.upload.SaveFilePart({ fileId, filePart: index, bytes });
+        new Api.upload.SaveBigFilePart({ fileId, filePart: index, fileTotalParts: total, bytes: payload }) :
+        new Api.upload.SaveFilePart({ fileId, filePart: index, bytes: payload });
       return (await invoke(request)) === true;
     },
     async send({ fileId, big, parts, name, mime, folder, caption, size }) {

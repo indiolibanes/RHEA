@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Api } from 'teleproto';
+import { boundedBytes } from '../src/rhea/cloud/contract.mjs';
+import { cloudSession } from './cloud.mjs';
 import { mtprotoControl } from './control.mjs';
 import { fakeForum } from '../tests/support/fake-telegram-cloud.mjs';
 
@@ -53,6 +56,27 @@ test('a Telegram flood wait pauses the cloud and tells the browser how long', as
   advance(21_000);
   await handle(request('/v1/cloud/folders'));
   assert.equal(attempts, 2);
+});
+
+test('the MTProto serializer accepts the body bytes for small and large upload parts', async () => {
+  const fixture = Buffer.from('Telegram upload fixture');
+  const body = new Request('https://mtproto.test/part', { method: 'POST', body: fixture });
+  const bytes = await boundedBytes(body, fixture.length);
+  const methods = [];
+  const cloud = cloudSession({
+    Api,
+    channel: { id: 77n, accessHash: 23n },
+    async invoke(rpc) {
+      assert.ok(rpc.getBytes().length > fixture.length);
+      assert.deepEqual(rpc.bytes, fixture);
+      methods.push(rpc.className);
+      return true;
+    },
+  });
+
+  assert.equal(await cloud.savePart({ fileId: 1n, big: false, index: 0, total: 1, bytes }), true);
+  assert.equal(await cloud.savePart({ fileId: 2n, big: true, index: 0, total: 2, bytes }), true);
+  assert.deepEqual(methods, ['upload.SaveFilePart', 'upload.SaveBigFilePart']);
 });
 
 test('provider errors never leak and an unconfigured cloud says so', async () => {
