@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CloudError } from '../src/rhea/cloud/api.mjs';
+import { cloudMaxBytes } from '../src/rhea/cloud/contract.mjs';
 import { createTransfers } from '../src/rhea/cloud/transfer.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -32,7 +33,15 @@ test('empty and oversized files fail up front with a reason', () => {
   const [empty, huge] = transfers.addUploads([file('vazio', 0), file('enorme', 3000 * 1024 * 1024)], folder);
   assert.deepEqual([empty.state, huge.state], ['failed', 'failed']);
   assert.match(empty.error, /vazios/);
-  assert.match(huge.error, /2000 MB/);
+  assert.match(huge.error, /limite de envio da conta/);
+});
+
+test('the queue accepts the advertised Premium ceiling', async () => {
+  const { transfers } = setup({ upload: async () => ({ id: 1 }) });
+  const [limit, oversized] = transfers.addUploads([file('dentro', cloudMaxBytes), file('fora', cloudMaxBytes + 1)],
+    folder, '', cloudMaxBytes);
+  await until(() => limit.state === 'done');
+  assert.equal(oversized.state, 'failed');
 });
 
 test('pausing keeps the upload session and resuming continues it', async () => {

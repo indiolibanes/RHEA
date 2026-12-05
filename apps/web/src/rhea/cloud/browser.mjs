@@ -1,7 +1,8 @@
 // The cloud page: folders (forum topics), files, and the two tabs, "Baixar" and "Enviar".
 import { host } from '../host.mjs';
 import { cloud, CloudError, cloudMessages } from './api.mjs';
-import { cloudFormatSize } from './contract.mjs';
+import { mountCatalog } from './catalog-browser.mjs';
+import { cloudFormatSize, cloudMaxBytes, cloudStandardMaxBytes } from './contract.mjs';
 import { icon } from './icons.mjs';
 import { canPickFolder, folderSink, memorySink, pickFolder, pickSink } from './sink.mjs';
 import { createTransfers } from './transfer.mjs';
@@ -17,7 +18,7 @@ const remember = () => {
 const state = {
   folders: [], folder: saved.folder ?? null, files: [], next: null, loading: false,
   q: '', scope: 'folder', kind: 'all', sort: saved.sort ?? 'recent', view: saved.view === 'grid' ? 'grid' : 'list',
-  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false, viewOnly: false,
+  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false, viewOnly: false, uploadMaxBytes: cloudStandardMaxBytes,
 };
 const canWrite = () => !state.readOnly && !state.viewOnly;
 const groups = [['all', 'Tudo'], ['image', 'Imagens'], ['video', 'Vídeos'], ['audio', 'Áudios'], ['docs', 'Documentos'], ['archive', 'Compactados'], ['other', 'Outros']];
@@ -346,7 +347,7 @@ function enqueue(files) {
   const folder = currentFolder();
   if (!folder) { toast('Escolha uma pasta antes de enviar.', 'error'); return; }
   if (!files.length) return;
-  transfers.addUploads(files, folder, $('tc-caption').value.trim());
+  transfers.addUploads(files, folder, $('tc-caption').value.trim(), state.uploadMaxBytes);
   toast(files.length === 1 ? 'Enviando “' + files[0].name + '” para ' + folder.title + '.' : 'Enviando ' + files.length + ' arquivos para ' + folder.title + '.');
 }
 $('tc-pick').addEventListener('change', event => { enqueue([...event.target.files]); event.target.value = ''; });
@@ -420,6 +421,9 @@ async function loadFolders() {
     state.folders = result.folders;
     state.readOnly = result.readOnly === true;
     state.viewOnly = result.viewOnly === true;
+    const premium = result.uploadMaxBytes === cloudMaxBytes;
+    state.uploadMaxBytes = premium ? cloudMaxBytes : cloudStandardMaxBytes;
+    $('tc-upload-hint').textContent = 'ou toque para escolher. Até ' + (premium ? '4 GB' : '2 GB') + ' por arquivo, enviado como documento.';
     if (state.readOnly) {
       state.scope = 'folder';
       $('tc-scope').checked = false;
@@ -444,5 +448,21 @@ async function loadFolders() {
     showSetup(error instanceof CloudError ? error : new CloudError('unavailable', cloudMessages.unavailable));
   }
 }
-$('tc-retry').addEventListener('click', () => { status('Conectando ao Telegram…'); void loadFolders(); });
-void loadFolders();
+$('tc-retry').addEventListener('click', () => { status('Conectando ao Telegram…'); void start(); });
+
+async function start() {
+  try {
+    const inventory = await cloud.catalog();
+    if (inventory.state !== 'cloud_catalog') return loadFolders();
+    const root = $('tc-catalog');
+    $('tc-setup').hidden = true;
+    $('tc-intro').textContent = 'Consulte acervo, backup e hospedagem. Abra os arquivos no Telegram.';
+    status('Nuvem · somente consulta');
+    mountCatalog(root, inventory, { initialQuery: new URLSearchParams(location.hash.slice(1)).get('consulta') });
+    root.hidden = false;
+  } catch (error) {
+    if (['cloud_forbidden', 'method_not_allowed', 'invalid_request'].includes(error.state)) return loadFolders();
+    showSetup(error instanceof CloudError ? error : new CloudError('unavailable', cloudMessages.unavailable));
+  }
+}
+void start();

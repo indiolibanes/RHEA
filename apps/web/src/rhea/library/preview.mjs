@@ -3,7 +3,7 @@ import { forumEnrichmentSnapshot } from './forum-panel.mjs';
 import { animeFormats, animeProviders } from './anime-lookup.mjs';
 import { catalogMetadataLink } from './catalog-import.mjs';
 import { forumCatalogSnapshot } from './live-catalog.mjs';
-import { episodeCoverage, episodeCoverageLines } from './episode-coverage.mjs';
+import { appendEpisodeAudit, catalogEpisodeReports } from './episode-audit-view.mjs';
 
 const library = document.querySelector('[data-rhea-telegram-library]');
 
@@ -80,24 +80,9 @@ function metadataCard({ season, edition, candidate }) {
 }
 
 function showEpisodeCoverage(details, entry, rows) {
-  const seasons = new Map();
-  for (const row of rows) {
-    if (row.kind !== 'episode' || !row.filename) continue;
-    const season = row.season ?? 1;
-    if (!seasons.has(season)) seasons.set(season, { title: entry.title, season, posts: [] });
-    seasons.get(season).posts.push(row);
-  }
-  const reports = episodeCoverage([...seasons.values()], { candidateFor: ({ season }) => {
-    const candidates = (entry.metadata ?? []).filter(item => !item.edition && (item.season ?? 1) === season)
-      .map(item => item.candidate);
-    return candidates.every(item => item.id === candidates[0]?.id) ? candidates[0] : undefined;
-  } });
-  if (!reports.length) return;
-  details.append(element('h3', 'Episódios no histórico lido'));
-  for (const report of reports.sort((a, b) => a.season - b.season)) {
-    const [summary, ...releases] = episodeCoverageLines(report);
-    details.append(element('p', 'Temporada ' + report.season + ' · ' + summary),
-      ...releases.map(line => element('p', line)));
+  for (const report of catalogEpisodeReports(entry, rows)) {
+    details.append(element('h3', 'Cobertura · Temporada ' + report.season));
+    appendEpisodeAudit(details, report, { complete: true, endpoint: library.dataset.animeMetadataEndpoint });
   }
 }
 

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Api } from 'teleproto';
-import { boundedBytes } from '../src/rhea/cloud/contract.mjs';
+import { boundedBytes, cloudMaxBytes, cloudPart, cloudStandardMaxBytes } from '../src/rhea/cloud/contract.mjs';
 import { cloudSession } from './cloud.mjs';
 import { mtprotoControl } from './control.mjs';
+import { telegramClient } from './telegram.mjs';
 import { fakeForum } from '../tests/support/fake-telegram-cloud.mjs';
 
 const config = { actor: 'actor', key: 'a'.repeat(43), ownerId: '1', channelId: '9', cloud: { channelId: '77', inviteHash: 'abc' } };
@@ -77,6 +78,50 @@ test('the MTProto serializer accepts the body bytes for small and large upload p
   assert.equal(await cloud.savePart({ fileId: 1n, big: false, index: 0, total: 1, bytes }), true);
   assert.equal(await cloud.savePart({ fileId: 2n, big: true, index: 0, total: 2, bytes }), true);
   assert.deepEqual(methods, ['upload.SaveFilePart', 'upload.SaveBigFilePart']);
+});
+
+test('the connected account controls the upload ceiling before any bytes reach Telegram', async () => {
+  const topic = { className: 'ForumTopic', id: 2, title: 'Fotos' };
+  const physicalParts = [];
+  const reader = premium => {
+    const withClient = telegramClient(config, () => ({
+      connect: async () => {}, destroy: async () => {}, updateManager: { stop() {} },
+      async invoke({ query }) {
+        switch (query.className) {
+          case 'users.GetUsers': return [{ id: 1n, premium }];
+          case 'messages.CheckChatInvite':
+            return { className: 'ChatInviteAlready', chat: { className: 'Channel', id: 77n,
+              accessHash: 23n, megagroup: true, forum: true } };
+          case 'messages.GetForumTopics': case 'messages.GetForumTopicsByID': return { topics: [topic] };
+          case 'upload.SaveBigFilePart':
+            physicalParts.push([query.filePart, query.fileTotalParts, query.bytes.length]);
+            return true;
+          default: assert.fail('Unexpected Telegram request: ' + query.className);
+        }
+      },
+    }));
+    return setup({ withClient: (_saved, task) => withClient(null, task) }).handle;
+  };
+  const folders = request('/v1/cloud/folders');
+  const start = size => request('/v1/cloud/uploadstart', { method: 'POST', body: { name: 'video.mkv', size, folder: 2 } });
+  const standard = reader(false);
+  assert.equal((await (await standard(folders)).json()).uploadMaxBytes, cloudStandardMaxBytes);
+  const rejected = await standard(start(cloudStandardMaxBytes + 1));
+  assert.equal(rejected.status, 413);
+  assert.equal((await rejected.json()).state, 'cloud_too_large');
+  assert.deepEqual(physicalParts, []);
+
+  const premium = reader(true);
+  assert.equal((await (await premium(folders)).json()).uploadMaxBytes, cloudMaxBytes);
+  assert.equal((await premium(start(cloudMaxBytes + 1))).status, 400);
+  const started = await (await premium(start(cloudMaxBytes))).json();
+  assert.equal(started.upload.parts, 8000);
+  const part = new Request('https://mtproto.test/v1/cloud/uploadpart?id=' + started.upload.id + '&index=7999', {
+    method: 'POST', body: Buffer.alloc(cloudPart),
+    headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor },
+  });
+  assert.equal((await premium(part)).status, 200);
+  assert.deepEqual(physicalParts, [[7999, 8000, cloudPart]]);
 });
 
 test('provider errors never leak and an unconfigured cloud says so', async () => {

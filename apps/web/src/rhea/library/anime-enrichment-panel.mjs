@@ -21,6 +21,7 @@ import { importRelations, relatedWorks } from './metadata-relations.mjs';
 import { importMetadata } from './metadata-import.mjs';
 import { crossCheck } from './infoanime-check.mjs';
 import { episodeCoverage, episodeCoverageLines } from './episode-coverage.mjs';
+import { appendEpisodeAudit } from './episode-audit-view.mjs';
 import { filterWorks, linkPublications, renderFigures, renderOperation, watchOperation } from './operation-view.mjs';
 import { apiPath } from '../host.mjs';
 
@@ -1264,6 +1265,12 @@ async function checkReverseAudit(selection, plan) {
       overall.gaps.length || overall.unnumbered || releases.some(release => release.gaps.length));
     if (episodeIssues.length) groups.push(['Episódios a conferir nas origens', episodeIssues.map(season =>
       season.title + ' · Temporada ' + season.season + ' · ' + episodeCoverageLines(season).join(' '))]);
+    const missingIds = new Set(audit.missing);
+    const absentCopies = reviewEpisodes(plan, letterMetadata).flatMap(report => report.releaseFiles.flatMap(release =>
+      release.posts.filter(post => Number.isSafeInteger(post.episode) && post.episode > 0 && missingIds.has(post.id)).map(post =>
+        report.title + ' · Temporada ' + report.season + ' · ' + (release.name || 'Fansub não identificado') +
+        ' · Episódio ' + post.episode + ' · publicação #' + post.id)));
+    if (absentCopies.length) groups.push(['Episódios de origem sinalizados pela auditoria de cópia', absentCopies]);
     get('reverse-details').replaceChildren(...groups.map(([label, entries]) => {
       const section = node('section');
       const list = reviewNameList(entries);
@@ -1851,7 +1858,7 @@ function renderLetterWorks(plan, run) {
       group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
     ].filter(Boolean).join(' · ')));
     const season = episodes.get(group);
-    if (season) row.append(...episodeCoverageLines(season).map(line => node('p', line)));
+    if (season) appendEpisodeAudit(row, season, { origin: true, complete: plan.checks?.incomplete === false && plan.checks?.unclassified === 0 && !plan.heldAlbums?.length && !plan.heldHeaders?.length && !plan.heldReplies?.length && !plan.unassignedPosts?.length, endpoint: root.dataset.animeMetadataEndpoint });
     if (names.length) {
       const details = node('details');
       details.append(node('summary', counted(names.length, 'nome do Markdown', 'nomes do Markdown')), reviewNameList(names));
