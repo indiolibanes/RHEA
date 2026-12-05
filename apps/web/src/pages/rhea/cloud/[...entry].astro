@@ -50,7 +50,7 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
         <header class="tc-hero">
           <p class="overline">Telegram como nuvem</p>
           <h1 class="rhea-branded-heading"><BrandIcon provider="telegram" />Nuvem</h1>
-          <p>Seus arquivos moram em um grupo privado do Telegram. Aqui você navega pelas pastas, baixa e envia, sem passar pelo Drive.</p>
+          <p id="tc-intro">Consulte os arquivos de um grupo privado do Telegram.</p>
           <p class="tc-status" id="tc-status" role="status" aria-live="polite">Conectando ao Telegram…</p>
         </header>
 
@@ -59,7 +59,7 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
           <p id="tc-setup-text"></p>
           <ol id="tc-setup-steps"></ol>
           <div class="tc-row">
-            <a class="tc-primary" id="tc-setup-link" href="/rhea/library">Abrir o Telegram</a>
+            <a class="tc-primary" id="tc-setup-link" href="/rhea/library">Abrir painel do Telegram</a>
             <button class="tc-btn" id="tc-retry" type="button">Tentar de novo</button>
           </div>
         </section>

@@ -8,6 +8,7 @@ export const cloudPartsPerRequest = 4;
 export const cloudChunk = 2 * 1024 * 1024;
 // Telegram's own ceiling for an account without Premium (2000 MiB).
 export const cloudMaxBytes = 2000 * 1024 * 1024;
+const cloudDownloadMaxBytes = 4 * 1024 ** 3;
 export const cloudPageSize = 40;
 export const cloudBigFile = 10 * 1024 * 1024;
 export const cloudResponseLimit = 256 * 1024;
@@ -95,7 +96,7 @@ export function cloudInput(operation, query, value) {
     case 'download': {
       if (!only(['id', 'offset', 'length'])) return null;
       const id = identifier(params.get('id'));
-      const offset = integer(params.get('offset') ?? '', cloudMaxBytes);
+      const offset = integer(params.get('offset') ?? '', cloudDownloadMaxBytes);
       const length = integer(params.get('length') ?? '', cloudChunk);
       return id && offset !== null && length && offset % 4096 === 0 && length % 4096 === 0 ? { id, offset, length } : null;
     }
@@ -170,6 +171,7 @@ export function cloudResult(state, extra = {}, operation) {
     const folders = Array.isArray(extra.folders) ? extra.folders.map(cloudFolder) : null;
     if (!folders || folders.length > 500 || folders.includes(null) || new Set(folders.map(item => item.id)).size !== folders.length) return cloudResult('unavailable');
     out.folders = folders;
+    if (extra.readOnly === true) out.readOnly = true;
   }
   if (state === 'cloud_files') {
     const files = Array.isArray(extra.files) ? extra.files.map(cloudFile) : null;
