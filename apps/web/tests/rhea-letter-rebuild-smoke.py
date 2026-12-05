@@ -284,6 +284,10 @@ def respond(route):
         if state.get('preview_unavailable'):
             route.fulfill(status=503, content_type='text/html', body='<h1>Reader unavailable</h1>')
             return
+        if state.get('preview_missing_backup'):
+            route.fulfill(status=409, json={'state': 'mirror_ineligible',
+                'issue': {'side': 'destination', 'code': 'topic_missing'}})
+            return
         if state.get('occupied'):
             route.fulfill(status=409, json={'state': 'mirror_ineligible', 'occupied': state['occupied'],
                 'issue': {'side': state['occupied'][0], 'code': 'destination_not_empty',
@@ -1197,8 +1201,15 @@ def scenario_preflight_unavailable(playwright):
         page.clock.run_for(1_100)
     expect(hint).to_contain_text('O leitor do Telegram não respondeu')
     expect(redo).to_be_enabled()
-    assert len(telegram(operation='rebuildpreview')) == 4
-    state['preview_unavailable'] = False
+    assert len(telegram(operation='rebuildpreview')) == 2
+    state.update(preview_unavailable=False, preview_missing_backup=True)
+    redo.click()
+    advance_until(page, lambda: 'o tópico não foi encontrado' in hint.inner_text())
+    expect(hint).to_contain_text('no grupo de backup')
+    expect(redo).to_be_enabled()
+    page.clock.run_for(5_000)
+    assert len(telegram(operation='rebuildpreview')) == 3
+    state['preview_missing_backup'] = False
     redo.click()
     import_done(page)
     assert copies() == [] and 'captioned' not in state, calls
