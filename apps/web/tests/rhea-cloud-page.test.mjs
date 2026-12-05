@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
-const page = await read('src/pages/rhea/nuvem/[...entry].astro');
+const page = await read('src/pages/rhea/cloud/[...entry].astro');
 const css = await read('src/rhea/cloud/cloud.css');
 const modules = Object.fromEntries(await Promise.all((await readdir(new URL('../src/rhea/cloud/', import.meta.url)))
   .filter(name => name.endsWith('.mjs')).map(async name => [name, await read('src/rhea/cloud/' + name)])));
@@ -81,7 +81,7 @@ for (const theme of ['dark', 'light']) {
 
 test('the deployment manifests and headers cover the new files', async () => {
   const headers = await read('public/_headers');
-  assert.match(headers, /\/rhea\/nuvem\n {2}Cache-Control: no-store/);
-  assert.match(headers, /\/rhea\/nuvem\/\n {2}Cache-Control: no-store/);
+  assert.match(headers, /\/rhea\/cloud\n {2}Cache-Control: no-store/);
+  assert.match(headers, /\/rhea\/cloud\/\n {2}Cache-Control: no-store/);
   for (const file of ['Dockerfile', 'Dockerfile.railway']) assert.match(await read('telegram-mtproto/deploy/' + file), /COPY src\/rhea\/cloud\/contract\.mjs \.\/src\/rhea\/cloud\//);
 });

@@ -14,9 +14,9 @@
 /rhea/mega/
   Cache-Control: no-store
 
-/rhea/nuvem
+/rhea/cloud
   Cache-Control: no-store
-/rhea/nuvem/
+/rhea/cloud/
   Cache-Control: no-store
 
 /rhea/iris
