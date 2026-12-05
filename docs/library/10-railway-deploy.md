@@ -14,7 +14,7 @@ This is an alternative deployment target for the isolated MTProto reader documen
 
 Set these non-secret variables: `RHEA_TELEGRAM_MTPROTO_MODE=sandbox`, `RHEA_TELEGRAM_SESSION_FILE=/var/lib/rhea/session.enc`, and `PORT=8789`. The Railway Dockerfile sets `RHEA_TELEGRAM_BIND_HOST=0.0.0.0` by default; do not expose this port to the public internet.
 
-Add all required Telegram identity inputs and private secrets as listed in [07-mtproto-sandbox.md](07-mtproto-sandbox.md), particularly `RHEA_TELEGRAM_API_ID`, `RHEA_TELEGRAM_API_HASH`, `RHEA_TELEGRAM_PHONE`, `RHEA_TELEGRAM_OWNER_ID`, `RHEA_TELEGRAM_CHANNEL_ID`, `RHEA_TELEGRAM_CHANNEL_INVITE`, `RHEA_TELEGRAM_ACCESS_SUB`, `RHEA_TELEGRAM_MTPROTO_KEY`, and `RHEA_TELEGRAM_SESSION_KEY`.
+Add all required Telegram identity inputs and private secrets as listed in [07-mtproto-sandbox.md](07-mtproto-sandbox.md), particularly `RHEA_TELEGRAM_API_ID`, `RHEA_TELEGRAM_API_HASH`, `RHEA_TELEGRAM_PHONE`, `RHEA_TELEGRAM_OWNER_ID`, `RHEA_TELEGRAM_CHANNEL_ID`, `RHEA_TELEGRAM_CHANNEL_INVITE`, `RHEA_TELEGRAM_ACCESS_SUB`, `RHEA_TELEGRAM_MTPROTO_KEY`, and `RHEA_TELEGRAM_SESSION_KEY`. For the file cloud, also set `RHEA_TELEGRAM_CLOUD_ID` and `RHEA_TELEGRAM_CLOUD_INVITE` ([../telegram-cloud.md](../telegram-cloud.md)).
 
 Generate independent cryptographically random 32-byte unpadded base64url keys for the bridge and session; never derive one from the other. The bridge key is shared with the protected Pages endpoint, whereas the session key never leaves the reader. Put values into Railway's private/sealed variable settings, not GitHub, chat, build arguments, logs, or the public RHEA MCP worker.
 

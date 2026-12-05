@@ -1,0 +1,152 @@
+---
+import '../../../styles/fonts.css';
+import '../../../rhea/tokens.css';
+import '../../../rhea/styles.css';
+import '../../../rhea/tones.css';
+import '../../../rhea/autoral.css';
+import '../../../rhea/lamps.css';
+import '../../../rhea/ui.css';
+import '../../../rhea/cloud/cloud.css';
+import RheaFace from '../../../rhea/RheaFace.astro';
+import BrandIcon from '../../../rhea/BrandIcon.astro';
+import { host, pageTitle } from '../../../rhea/host.mjs';
+import { rheaPages } from '../../../rhea/host-site';
+
+export function getStaticPaths() {
+  return rheaPages ? [{ params: { entry: undefined } }] : [];
+}
+
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/cloud', 'Nuvem']];
+const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' || label === 'Nuvem' ? 'telegram' : 'drive';
+---
+<!doctype html>
+<html lang="pt-BR" data-rhea-page="nuvem" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <title>{pageTitle('Nuvem')}</title>
+  <script is:inline src="/rhea-ui/settings.js"></script>
+  <script>
+    import '../../../rhea/cloud/browser.mjs';
+  </script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <div class="shell">
+    <aside class="sidebar prism-surface">
+      <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
+      <nav class="side-nav" aria-label="Navegação da RHEA">
+        {links.map(([href, label]) => <a href={href} aria-current={label === 'Nuvem' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={provider(label)} />}{label}</a>)}
+      </nav>
+    </aside>
+    <div class="workspace">
+      <header class="mobile-head prism-surface">
+        <div class="mobile-masthead"><a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a></div>
+        <nav class="section-nav" aria-label="Navegação da RHEA">{links.map(([href, label]) => <a href={href} aria-current={label === 'Nuvem' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={provider(label)} />}{label}</a>)}</nav>
+      </header>
+      <main class="tc-main" id="conteudo" tabindex="-1">
+        <header class="tc-hero">
+          <p class="overline">Telegram como nuvem</p>
+          <h1 class="rhea-branded-heading"><BrandIcon provider="telegram" />Nuvem</h1>
+          <p>Seus arquivos moram em um grupo privado do Telegram. Aqui você navega pelas pastas, baixa e envia, sem passar pelo Drive.</p>
+          <p class="tc-status" id="tc-status" role="status" aria-live="polite">Conectando ao Telegram…</p>
+        </header>
+
+        <section class="tc-card" id="tc-setup" aria-labelledby="tc-setup-title" hidden>
+          <h2 id="tc-setup-title">Nuvem indisponível</h2>
+          <p id="tc-setup-text"></p>
+          <ol id="tc-setup-steps"></ol>
+          <div class="tc-row">
+            <a class="tc-primary" id="tc-setup-link" href="/rhea/library">Abrir o Telegram</a>
+            <button class="tc-btn" id="tc-retry" type="button">Tentar de novo</button>
+          </div>
+        </section>
+
+        <div class="tc-app" id="tc-app" hidden>
+          <div class="tc-tabs" id="tc-tabs" role="tablist" aria-label="Baixar ou enviar arquivos">
+            <button class="tc-tab" id="tc-tab-down" role="tab" type="button" aria-selected="true" aria-controls="tc-panel-down"><span data-icon="download"></span>Baixar<span class="tc-badge" id="tc-badge-down" hidden>0</span></button>
+            <button class="tc-tab" id="tc-tab-up" role="tab" type="button" aria-selected="false" aria-controls="tc-panel-up" tabindex="-1"><span data-icon="upload"></span>Enviar<span class="tc-badge" id="tc-badge-up" hidden>0</span></button>
+            <span class="tc-tab-ink" aria-hidden="true"></span>
+          </div>
+
+          <div class="tc-layout">
+            <aside class="tc-folders" aria-labelledby="tc-folders-title">
+              <div class="tc-folders-head">
+                <h2 id="tc-folders-title">Pastas</h2>
+                <button class="tc-icon-btn" id="tc-new" type="button" aria-label="Nova pasta" title="Nova pasta"><span data-icon="plus"></span></button>
+              </div>
+              <ul class="tc-folder-list" id="tc-folder-list"></ul>
+              <p class="tc-hint" id="tc-folder-empty" hidden>Nenhuma pasta ainda. Cada pasta é um tópico do grupo.</p>
+            </aside>
+
+            <section class="tc-panel" id="tc-panel-down" role="tabpanel" aria-labelledby="tc-tab-down">
+              <div class="tc-toolbar">
+                <label class="tc-search"><span class="tc-sr">Buscar arquivos</span><span data-icon="search"></span><input id="tc-search" type="search" placeholder="Buscar nesta pasta" autocomplete="off" enterkeyhint="search" spellcheck="false"></label>
+                <label class="tc-switch" id="tc-scope-wrap" hidden><input id="tc-scope" type="checkbox"><span>Em todas as pastas</span></label>
+                <label class="tc-select"><span class="tc-sr">Ordenar</span>
+                  <select id="tc-sort">
+                    <option value="recent">Mais recentes</option><option value="old">Mais antigos</option>
+                    <option value="name">Nome</option><option value="size">Tamanho</option>
+                  </select>
+                </label>
+                <div class="tc-seg" role="group" aria-label="Modo de exibição">
+                  <button id="tc-view-list" type="button" aria-pressed="true" aria-label="Lista" title="Lista"><span data-icon="list"></span></button>
+                  <button id="tc-view-grid" type="button" aria-pressed="false" aria-label="Grade" title="Grade"><span data-icon="grid"></span></button>
+                </div>
+                <button class="tc-icon-btn" id="tc-refresh" type="button" aria-label="Atualizar" title="Atualizar"><span data-icon="refresh"></span></button>
+              </div>
+              <div class="tc-chips" id="tc-chips" role="group" aria-label="Filtrar por tipo"></div>
+
+              <div class="tc-bulk" id="tc-bulk" hidden>
+                <span id="tc-bulk-text" role="status"></span>
+                <button class="tc-btn" id="tc-bulk-all" type="button">Selecionar tudo</button>
+                <button class="tc-primary" id="tc-bulk-download" type="button"><span data-icon="download"></span>Baixar selecionados</button>
+                <button class="tc-btn tc-danger-btn" id="tc-bulk-remove" type="button"><span data-icon="trash"></span>Apagar</button>
+                <button class="tc-quiet" id="tc-bulk-clear" type="button">Limpar</button>
+              </div>
+
+              <ul class="tc-files" id="tc-files" data-view="list" aria-label="Arquivos"></ul>
+              <p class="tc-empty" id="tc-empty" hidden></p>
+              <button class="tc-btn tc-more" id="tc-more" type="button" hidden>Carregar mais</button>
+
+              <section class="tc-queue" id="tc-queue-down" aria-labelledby="tc-queue-down-title" hidden>
+                <div class="tc-queue-head"><h2 id="tc-queue-down-title">Downloads</h2><button class="tc-quiet" id="tc-clear-down" type="button">Limpar concluídos</button></div>
+                <ul class="tc-transfers" id="tc-list-down"></ul>
+              </section>
+            </section>
+
+            <section class="tc-panel" id="tc-panel-up" role="tabpanel" aria-labelledby="tc-tab-up" hidden>
+              <p class="tc-dest" id="tc-dest" role="status"></p>
+              <label class="tc-drop" id="tc-drop" for="tc-pick">
+                <span class="tc-drop-art" aria-hidden="true"><span data-icon="cloud"></span><span data-icon="upload"></span></span>
+                <strong>Solte os arquivos aqui</strong>
+                <span>ou toque para escolher. Até 2000 MB por arquivo, em partes de 512 KB.</span>
+                <input id="tc-pick" type="file" multiple>
+              </label>
+              <label class="tc-caption-field"><span>Legenda opcional para este envio</span><input id="tc-caption" type="text" maxlength="400" autocomplete="off" placeholder="Aparece abaixo do arquivo no Telegram"></label>
+              <section class="tc-queue" id="tc-queue-up" aria-labelledby="tc-queue-up-title">
+                <div class="tc-queue-head"><h2 id="tc-queue-up-title">Envios</h2><button class="tc-quiet" id="tc-clear-up" type="button">Limpar concluídos</button></div>
+                <ul class="tc-transfers" id="tc-list-up"></ul>
+                <p class="tc-empty" id="tc-up-empty">Nada na fila. Os arquivos que você enviar aparecem aqui com velocidade e tempo restante.</p>
+              </section>
+            </section>
+          </div>
+        </div>
+
+        <p class="tc-toast" id="tc-toast" role="status" aria-live="polite" hidden></p>
+        <dialog class="tc-dialog" id="tc-dialog" aria-labelledby="tc-dialog-title">
+          <form method="dialog" id="tc-dialog-form">
+            <h2 id="tc-dialog-title"></h2>
+            <p id="tc-dialog-text"></p>
+            <label class="tc-dialog-field" id="tc-dialog-field" hidden><span id="tc-dialog-label"></span><input id="tc-dialog-input" type="text" maxlength="100" autocomplete="off"></label>
+            <div class="tc-row"><button class="tc-btn" value="cancel" type="submit" formnovalidate>Cancelar</button><button class="tc-primary" id="tc-dialog-ok" value="ok" type="submit"></button></div>
+          </form>
+        </dialog>
+        <noscript><p>Ative o JavaScript para usar a nuvem.</p></noscript>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
