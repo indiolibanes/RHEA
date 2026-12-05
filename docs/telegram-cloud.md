@@ -18,6 +18,8 @@ Sem um grupo dedicado, a Nuvem abre o fórum já configurado para o acervo em mo
 
 Uma configuração dedicada incompleta ou inválida desabilita as escritas da Nuvem. O leitor continua funcionando e pode apresentar o acervo em modo somente leitura.
 
+Para usar a interface só para consulta, defina `RHEA_TELEGRAM_CLOUD_VIEW_ONLY=true` no leitor. A Nuvem lista tópicos e metadados de arquivos, mas rejeita downloads, envios, exclusões e criação de tópicos pela API. Use o Telegram para criar tópicos e transferir arquivos. A Biblioteca e as reconstruções continuam com suas próprias permissões.
+
 ## Limites
 
 | Item | Valor |

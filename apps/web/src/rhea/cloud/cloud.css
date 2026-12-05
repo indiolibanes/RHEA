@@ -147,6 +147,8 @@
 .tc-files[data-view='grid'] .tc-check { grid-area: check; } .tc-files[data-view='grid'] .tc-ring { grid-area: ring; justify-self: end; }
 .tc-files[data-view='grid'] .tc-tile { grid-area: tile; inline-size: 100%; block-size: 4.6rem; } .tc-files[data-view='grid'] .tc-tile svg { inline-size: 2.2rem; block-size: 2.2rem; }
 .tc-files[data-view='grid'] .tc-file-text { grid-area: text; } .tc-files[data-view='grid'] .tc-actions { grid-area: actions; justify-self: end; }
+.tc-files[data-view-only='true'][data-view='list'] .tc-file { grid-template-columns: auto minmax(0, 1fr); }
+.tc-files[data-view-only='true'][data-view='grid'] .tc-file { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'tile' 'text'; }
 .tc-empty { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: 0; padding: 1.4rem; border: 1px dashed var(--color-outline-variant); border-radius: 1rem; color: var(--color-text-muted); }
 .tc-more { justify-self: center; }
 

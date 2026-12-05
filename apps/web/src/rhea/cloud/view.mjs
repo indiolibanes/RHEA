@@ -40,11 +40,9 @@ export function folderItem(folder, { current, count }) {
   return item;
 }
 
-export function fileItem(file, { selected, folderTitle, index, readOnly = false }) {
+export function fileItem(file, { selected, folderTitle, index, readOnly = false, viewOnly = false }) {
   const item = el('li', 'tc-file', undefined, { 'data-id': String(file.id), 'data-kind': file.kind });
   item.style.setProperty('--i', String(Math.min(index, 14)));
-  const check = el('input', 'tc-check', undefined, { type: 'checkbox', 'aria-label': 'Selecionar ' + file.name });
-  check.checked = selected;
   const tile = el('span', 'tc-tile');
   tile.append(icon(file.kind));
   const text = el('div', 'tc-file-text');
@@ -53,6 +51,12 @@ export function fileItem(file, { selected, folderTitle, index, readOnly = false 
   if (folderTitle) meta.push(folderTitle);
   text.append(el('span', 'tc-meta', meta.filter(Boolean).join(' · ')));
   if (file.caption) text.append(el('span', 'tc-caption', file.caption));
+  if (viewOnly) {
+    item.append(tile, text);
+    return item;
+  }
+  const check = el('input', 'tc-check', undefined, { type: 'checkbox', 'aria-label': 'Selecionar ' + file.name });
+  check.checked = selected;
   const actions = el('div', 'tc-actions');
   const download = button('Baixar ' + file.name, 'download', 'tc-icon-btn tc-accent', { 'data-action': 'download' });
   actions.append(download);

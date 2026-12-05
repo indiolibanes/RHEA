@@ -28,6 +28,35 @@ test('folders are the forum topics, without the General topic', async () => {
   assert.deepEqual(body.folders.map(item => item.title), ['Fotos', 'Documentos']);
 });
 
+test('consultation mode lists dedicated folders and metadata but never transfers bytes or writes', async () => {
+  const forum = fakeForum();
+  const id = forum.add({ folder: 3, name: 'arquivo.txt', bytes: Buffer.from('fixture') });
+  for (const readOnly of [false, true]) {
+    const route = cloudControl({ cloud: { ...config.cloud, readOnly }, cloudViewOnly: true }, {
+      saved: async () => 'saved', withClient: async (_, run) => run({ cloud: async () => forum.session({ readOnly }) }),
+      exclusive: async (_, run) => run(),
+    });
+    const call = request => route(request, new URL(request.url));
+    const folders = await (await call(get('folders'))).json();
+    assert.equal(folders.viewOnly, true);
+    assert.equal(folders.readOnly, readOnly || undefined);
+    if (!readOnly) {
+      assert.deepEqual(folders.folders.map(folder => folder.title), ['Fotos', 'Documentos']);
+      const files = await (await call(get('files', '?folder=3'))).json();
+      assert.deepEqual(files.files.map(file => [file.id, file.name]), [[id, 'arquivo.txt']]);
+    }
+
+    const before = forum.state.log.length;
+    const download = await call(get('download', `?id=${id}&offset=0&length=4096`));
+    assert.equal((await download.json()).state, 'cloud_forbidden');
+    for (const operation of ['newfolder', 'remove', 'uploadstart', 'uploadpart', 'uploadfinish', 'uploadcancel']) {
+      const response = await call(jsonRequest(operation, {}));
+      assert.equal((await response.json()).state, 'cloud_forbidden');
+    }
+    assert.equal(forum.state.log.length, before);
+  }
+});
+
 test('the library fallback lists only organized topics and cannot write or download protected or unlisted files', async () => {
   const forum = fakeForum({ topics: [[2, 'Letter C [NEW]'], [3, 'Letter C'], [4, 'Letter C [NEW] [REPAIR 2]']] });
   const file = forum.add({ folder: 2, name: 'episode.mkv', bytes: Buffer.from('episode') });

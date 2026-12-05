@@ -202,6 +202,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
     const operation = /^\/v1\/cloud\/([a-z]+)$/.exec(url.pathname)?.[1];
     if (!operation || cloudOperations[operation] !== request.method) return cloudResult('invalid_request');
     if (!config.cloud) return cloudResult('cloud_disabled');
+    if (config.cloudViewOnly && operation !== 'folders' && operation !== 'files') return cloudResult('cloud_forbidden');
     if (config.cloud.readOnly && request.method !== 'GET') return cloudResult('cloud_forbidden');
     let value;
     let bytes;
@@ -220,7 +221,9 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
       return cloudResult('cloud_cancelled', {}, operation);
     }
     let outcome;
-    if (operation === 'folders') outcome = await session(['read'], async cloud => ({ ...await cloud.folders(), readOnly: config.cloud.readOnly }));
+    if (operation === 'folders') outcome = await session(['read'], async cloud => ({
+      ...await cloud.folders(), readOnly: config.cloud.readOnly, viewOnly: config.cloudViewOnly,
+    }));
     else if (operation === 'files') outcome = await session(['read'], cloud => cloud.files(input));
     else if (operation === 'newfolder') outcome = await session(['read', 'write'], cloud => cloud.createFolder(input));
     else if (operation === 'remove') outcome = await session(['read', 'write'], cloud => cloud.remove(input));

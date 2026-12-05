@@ -17,8 +17,9 @@ const remember = () => {
 const state = {
   folders: [], folder: saved.folder ?? null, files: [], next: null, loading: false,
   q: '', scope: 'folder', kind: 'all', sort: saved.sort ?? 'recent', view: saved.view === 'grid' ? 'grid' : 'list',
-  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false,
+  tab: saved.tab === 'up' ? 'up' : 'down', selected: new Set(), readOnly: false, viewOnly: false,
 };
+const canWrite = () => !state.readOnly && !state.viewOnly;
 const groups = [['all', 'Tudo'], ['image', 'Imagens'], ['video', 'Vídeos'], ['audio', 'Áudios'], ['docs', 'Documentos'], ['archive', 'Compactados'], ['other', 'Outros']];
 const groupOf = kind => ['pdf', 'book', 'document', 'text', 'code'].includes(kind) ? 'docs' : ['image', 'video', 'audio', 'archive'].includes(kind) ? kind : 'other';
 const folderTitle = id => state.folders.find(folder => folder.id === id)?.title ?? 'Pasta ' + id;
@@ -132,7 +133,7 @@ function renderFolders() {
   list.replaceChildren(...state.folders.map(folder => folderItem(folder, { current: folder.id === state.folder })));
   $('tc-folder-empty').hidden = state.folders.length > 0;
   renderDestination();
-  const source = state.readOnly ? 'Acervo · somente leitura' : 'Conectado';
+  const source = state.readOnly ? 'Acervo · somente leitura' : state.viewOnly ? 'Nuvem · somente consulta' : 'Conectado';
   status(source + ' · ' + (state.folders.length ? state.folders.length + (state.folders.length === 1 ? ' pasta' : ' pastas') : 'nenhuma pasta disponível'));
 }
 
@@ -157,7 +158,7 @@ $('tc-folder-list').addEventListener('click', event => {
 });
 
 $('tc-new').addEventListener('click', async () => {
-  if (state.readOnly) return;
+  if (!canWrite()) return;
   const name = await ask({ title: 'Nova pasta', text: 'Cria um tópico no grupo da nuvem. O nome aparece no Telegram.', ok: 'Criar pasta', field: { label: 'Nome da pasta' } });
   if (!name) return;
   try {
@@ -197,7 +198,8 @@ function renderFiles() {
   const list = $('tc-files');
   const shown = visibleFiles();
   list.dataset.view = state.view;
-  list.replaceChildren(...shown.map((file, index) => fileItem(file, { selected: state.selected.has(file.id), index, readOnly: state.readOnly,
+  list.dataset.viewOnly = String(state.viewOnly);
+  list.replaceChildren(...shown.map((file, index) => fileItem(file, { selected: state.selected.has(file.id), index, readOnly: state.readOnly, viewOnly: state.viewOnly,
     folderTitle: searching() && state.scope === 'all' ? folderTitle(file.folder) : undefined })));
   for (const item of transfers.items('down')) syncRing(item);
   renderChips();
@@ -206,12 +208,13 @@ function renderFiles() {
   empty.replaceChildren();
   let message;
   if (!state.folders.length) message = state.readOnly ? ['Nenhum tópico organizado do acervo está disponível.'] :
-    ['Sua nuvem ainda não tem pastas. Crie a primeira para começar.', 'Criar pasta', () => $('tc-new').click()];
+    state.viewOnly ? ['Nenhuma pasta ainda. Crie o primeiro tópico no Telegram.'] :
+      ['Sua nuvem ainda não tem pastas. Crie a primeira para começar.', 'Criar pasta', () => $('tc-new').click()];
   else if (!state.folder && !searching()) message = ['Escolha uma pasta para ver os arquivos.'];
   else if (!shown.length && state.loading) message = undefined;
   else if (!shown.length && searching()) message = ['Nenhum arquivo com “' + state.q + '”.'];
   else if (!shown.length && state.files.length) message = ['Nada neste filtro.', 'Mostrar tudo', () => { state.kind = 'all'; renderFiles(); }];
-  else if (!shown.length) message = state.readOnly ? ['Esta pasta está vazia.'] : ['Esta pasta está vazia.', 'Enviar arquivos', () => selectTab('up')];
+  else if (!shown.length) message = canWrite() ? ['Esta pasta está vazia.', 'Enviar arquivos', () => selectTab('up')] : ['Esta pasta está vazia.'];
   empty.hidden = !message;
   if (message) {
     empty.append(el('span', undefined, message[0]));
@@ -274,7 +277,7 @@ $('tc-scope').addEventListener('change', event => { state.scope = event.target.c
 // ---- selection, download and delete --------------------------------------------------------------------------
 function renderBulk() {
   const chosen = state.files.filter(file => state.selected.has(file.id));
-  $('tc-bulk').hidden = chosen.length === 0;
+  $('tc-bulk').hidden = state.viewOnly || chosen.length === 0;
   $('tc-bulk-text').textContent = chosen.length + (chosen.length === 1 ? ' arquivo' : ' arquivos') + ' · ' + cloudFormatSize(chosen.reduce((sum, file) => sum + file.size, 0));
 }
 
@@ -289,6 +292,7 @@ $('tc-bulk-all').addEventListener('click', () => { for (const file of visibleFil
 $('tc-bulk-clear').addEventListener('click', () => { state.selected.clear(); renderFiles(); });
 
 async function download(files) {
+  if (state.viewOnly) return;
   try {
     if (files.length === 1) {
       const sink = await pickSink(files[0]);
@@ -303,7 +307,7 @@ async function download(files) {
 }
 
 async function remove(files) {
-  if (state.readOnly || !files.length) return;
+  if (!canWrite() || !files.length) return;
   const many = files.length > 1;
   const confirmed = await ask({
     title: many ? 'Apagar ' + files.length + ' arquivos?' : 'Apagar este arquivo?',
@@ -338,7 +342,7 @@ $('tc-bulk-remove').addEventListener('click', () => { void remove(state.files.fi
 
 // ---- upload ---------------------------------------------------------------------------------------------------
 function enqueue(files) {
-  if (state.readOnly) return;
+  if (!canWrite()) return;
   const folder = currentFolder();
   if (!folder) { toast('Escolha uma pasta antes de enviar.', 'error'); return; }
   if (!files.length) return;
@@ -369,7 +373,7 @@ function placeInk() {
   ink.style.setProperty('--ink-w', active.offsetWidth + 'px');
 }
 function selectTab(name) {
-  if (state.readOnly) name = 'down';
+  if (!canWrite()) name = 'down';
   state.tab = name;
   for (const tab of ['down', 'up']) {
     const selected = tab === name;
@@ -382,7 +386,7 @@ function selectTab(name) {
 }
 $('tc-tabs').addEventListener('click', event => { const tab = event.target.closest('[role="tab"]'); if (tab) selectTab(tab.id === 'tc-tab-up' ? 'up' : 'down'); });
 $('tc-tabs').addEventListener('keydown', event => {
-  if (state.readOnly || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  if (!canWrite() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
   const next = event.key === 'Home' ? 'down' : event.key === 'End' ? 'up' : state.tab === 'down' ? 'up' : 'down';
   selectTab(next);
@@ -415,12 +419,16 @@ async function loadFolders() {
     const result = await cloud.folders();
     state.folders = result.folders;
     state.readOnly = result.readOnly === true;
+    state.viewOnly = result.viewOnly === true;
     if (state.readOnly) {
       state.scope = 'folder';
       $('tc-scope').checked = false;
     }
-    for (const id of ['tc-tab-up', 'tc-new', 'tc-bulk-remove']) $(id).hidden = state.readOnly;
-    $('tc-intro').textContent = state.readOnly ?
+    for (const id of ['tc-tab-up', 'tc-new', 'tc-bulk-remove']) $(id).hidden = !canWrite();
+    $('tc-tab-down-icon').hidden = state.viewOnly;
+    $('tc-tab-down-label').textContent = state.viewOnly ? 'Consultar' : 'Baixar';
+    $('tc-tabs').setAttribute('aria-label', state.viewOnly ? 'Consulta da Nuvem' : 'Baixar ou enviar arquivos');
+    $('tc-intro').textContent = state.viewOnly ? 'Consulte pastas, nomes e legendas. Faça as transferências no Telegram.' : state.readOnly ?
       'Consulte as pastas organizadas do acervo e baixe os arquivos disponíveis. O envio de arquivos usa um grupo dedicado.' :
       'Navegue pelas pastas do seu grupo privado no Telegram, baixe e envie arquivos.';
     sortFolders();

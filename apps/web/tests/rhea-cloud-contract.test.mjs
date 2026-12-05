@@ -49,6 +49,8 @@ test('every operation validates its own input and nothing else', () => {
 test('responses are rebuilt field by field and pinned to the route that may produce them', async () => {
   const folders = cloudResult('cloud_folders', { folders: [{ id: 2, title: 'Fotos', closed: true, extra: 'x' }], leak: 1 }, 'folders');
   assert.deepEqual(await folders.json(), { state: 'cloud_folders', folders: [{ id: 2, title: 'Fotos', closed: true }] });
+  const consultation = cloudResult('cloud_folders', { folders: [], viewOnly: true }, 'folders');
+  assert.deepEqual(await consultation.json(), { state: 'cloud_folders', folders: [], viewOnly: true });
   assert.equal(cloudResult('cloud_folders', { folders: [] }, 'files').status, 503);
   assert.equal(cloudResult('cloud_files', { files: [], next: 'x' }, 'files').status, 503);
   assert.equal(cloudResult('cloud_files', { files: [{ id: 1, folder: 2, name: 'a', size: -1 }], next: null }, 'files').status, 503);
