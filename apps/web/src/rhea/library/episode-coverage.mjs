@@ -23,7 +23,7 @@ function coverage(posts, { first: lower, last: upper } = {}) {
   const last = episodes.at(-1);
   const unnumbered = posts.filter(post => !Number.isFinite(post.episode)).length;
   return { count: episodes.length, first, last, unnumbered,
-    gaps: episodes.length ? gaps(episodes, lower ?? first, upper ?? last) : [] };
+    gaps: episodes.length ? gaps(episodes, lower ?? first, upper ?? last) : lower != null && upper != null ? [[lower, upper]] : [] };
 }
 
 // The copy plan keeps original and incoming blocks separate. The inventory check combines matching seasons,
@@ -40,7 +40,7 @@ export function episodeCoverage(groups, { candidateFor = () => undefined, refere
     const entry = seasons.get(key);
     if (candidate) entry.candidates.push(candidate);
     for (const post of group.posts) {
-      if (auxiliaryFile.test(post.filename ?? post.referenceName)) continue;
+      if (auxiliaryFile.test(post.filename ?? post.referenceName) || (post.kind && post.kind !== 'episode' && post.kind !== 'document')) continue;
       entry.posts.push(post);
       const name = group.release ?? releaseFansub(post.referenceName ?? post.filename, reference) ?? '';
       const release = titleKey(name).replace(/[ ._-]+/gu, '');
@@ -52,15 +52,17 @@ export function episodeCoverage(groups, { candidateFor = () => undefined, refere
     if (!posts.length || (!posts.some(numbered) && !candidates.some(entry => ordinaryFormats.has(entry.format)))) return [];
     // A catalog total is usable only for a finished season and compatible numbering. An airing show's total
     // can include unaired episodes, and absolute numbering can exceed the current season's own total.
-    const [candidate] = candidates;
-    const total = candidate?.provider === 'mal' && candidate.status === 'finished_airing' &&
+    const [firstCandidate] = candidates;
+    const candidate = candidates.every(c => c.id === firstCandidate?.id && c.provider === firstCandidate?.provider && c.episodes === firstCandidate?.episodes && c.format === firstCandidate?.format && c.status === firstCandidate?.status && reliableMatches.has(c.match)) ? firstCandidate : undefined;
+    const total = season === 1 && candidate?.provider === 'mal' && candidate.status === 'finished_airing' &&
       ordinaryFormats.has(candidate.format) && reliableMatches.has(candidate.match) &&
       Number.isSafeInteger(candidate.episodes) && candidate.episodes > 0 &&
       candidates.every(entry => entry.id === candidate.id && entry.episodes === candidate.episodes) &&
       posts.every(post => !numbered(post) || post.episode <= candidate.episodes) ? candidate.episodes : undefined;
     const bounds = total ? { first: 1, last: total } : undefined;
     const overall = coverage(posts, bounds);
-    return [{ title, season, group, total, overall,
+    return [{ title, season, group, total, overall, candidate, posts, numbering: group.numbering,
+      releaseFiles: [...releases.values()].map(release => ({ ...release, uncertain: releases.has('') })),
       releases: [...releases.values()].filter(release => release.name).map(({ name, posts: files }) => ({
         name, ...coverage(files, bounds ?? overall), uncertain: releases.has(''),
       })) }];
@@ -72,7 +74,7 @@ const range = (first, last) => first === last ? number(first) : number(first) + 
 
 export function episodeCoverageLines({ total, overall, releases }) {
   const describe = ({ count, first, last, gaps, unnumbered, uncertain }) => {
-    if (!count) return 'Sem episódios numerados para conferir.';
+    if (!count && !gaps.length) return 'Sem episódios numerados para conferir.';
     if (gaps.length) return (unnumbered || uncertain ? 'Possíveis episódios faltantes: ' : 'Episódios faltantes: ') +
       gaps.map(([start, end]) => range(start, end)).join(', ') + '.';
     return total ? count + ' de ' + total + ' episódios presentes.' :
