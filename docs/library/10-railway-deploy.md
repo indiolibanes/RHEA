@@ -36,6 +36,18 @@ Configure an Access **Service Auth** policy restricted to a dedicated short-live
 
 The browser uses the same-origin protected Pages API, not the Railway private address directly.
 
+## Pilot library interface
+
+The `/rhea/acervo` page on a protected RHEA host uses the same Pages endpoint and Railway reader.
+It calls only `forumtopics` and `forumpage` for organized `[NEW]` topics. Covers and files open at their original
+Telegram posts, and the index uses Telegram captions and filenames. Google Drive and MyAnimeList credentials
+are unnecessary for this page.
+
+The existing Private host can publish this page with its current variables. If the library moves to a separate
+Pages project, configure Cloudflare Access for the library hostname and install the four Telegram bridge variables
+listed above in that project's server environment. The library host must forward the verified account subject,
+which must match the authorized actor configured in the reader. The Telegram session stays in Railway.
+
 ## Verification and safety
 
 1. Build using `Dockerfile.railway`; confirm the container starts and the private health check succeeds. A successful image build is not a working MTProto connection.
