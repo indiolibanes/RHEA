@@ -40,7 +40,7 @@ export function folderItem(folder, { current, count }) {
   return item;
 }
 
-export function fileItem(file, { selected, folderTitle, index }) {
+export function fileItem(file, { selected, folderTitle, index, readOnly = false }) {
   const item = el('li', 'tc-file', undefined, { 'data-id': String(file.id), 'data-kind': file.kind });
   item.style.setProperty('--i', String(Math.min(index, 14)));
   const check = el('input', 'tc-check', undefined, { type: 'checkbox', 'aria-label': 'Selecionar ' + file.name });
@@ -55,8 +55,8 @@ export function fileItem(file, { selected, folderTitle, index }) {
   if (file.caption) text.append(el('span', 'tc-caption', file.caption));
   const actions = el('div', 'tc-actions');
   const download = button('Baixar ' + file.name, 'download', 'tc-icon-btn tc-accent', { 'data-action': 'download' });
-  const remove = button('Apagar ' + file.name, 'trash', 'tc-icon-btn tc-danger', { 'data-action': 'remove' });
-  actions.append(download, remove);
+  actions.append(download);
+  if (!readOnly) actions.append(button('Apagar ' + file.name, 'trash', 'tc-icon-btn tc-danger', { 'data-action': 'remove' }));
   const ring = el('span', 'tc-ring', undefined, { hidden: '', role: 'progressbar', 'aria-label': 'Progresso de ' + file.name, 'aria-valuemin': '0', 'aria-valuemax': '100' });
   item.append(check, tile, text, ring, actions);
   return item;

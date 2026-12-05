@@ -10,11 +10,13 @@ Página independente da RHEA em que o Telegram é apenas o armazenamento. Não u
 
 ## Configuração
 
-1. Crie o grupo privado, ative Tópicos e adicione a conta MTProto já conectada da RHEA (a mesma da biblioteca) como **dona** ou administradora com os direitos de gerenciar tópicos, enviar mensagens e apagar mensagens.
-2. No conector (Railway), defina `RHEA_TELEGRAM_CLOUD_ID` (id do supergrupo, `-100…`) e `RHEA_TELEGRAM_CLOUD_INVITE` (hash do convite privado). Os dois **devem ser diferentes** de qualquer outro canal, fórum ou convite configurado; do contrário o conector recusa iniciar com "Invalid MTProto cloud configuration."
-3. Reimplante o conector. Nenhuma variável nova é necessária no Pages: a função `/api/rhea/telegram-cloud` usa as mesmas de `telegram-mtproto`.
+Sem um grupo dedicado, a Nuvem abre o fórum já configurado para o acervo em modo somente leitura. Nesse modo, ela expõe apenas os tópicos `[NEW]` e permite baixar arquivos de publicações sem proteção contra cópia.
 
-Sem a configuração, a página mostra um cartão de preparo em vez de erro.
+1. Para habilitar envios, crie um supergrupo privado separado, ative Tópicos e dê à conta MTProto da RHEA os direitos necessários para cada operação.
+2. No serviço do leitor no Railway, defina `RHEA_TELEGRAM_CLOUD_ID` com o ID do supergrupo e `RHEA_TELEGRAM_CLOUD_INVITE` com seu convite privado. O ID pode ter o prefixo `-100` e o convite pode ser informado como link ou hash. Use um grupo diferente de todas as origens e destinos já configurados.
+3. Reimplante o leitor. A função do Pages usa as mesmas variáveis de `telegram-mtproto`.
+
+Uma configuração dedicada incompleta ou inválida desabilita as escritas da Nuvem. O leitor continua funcionando e pode apresentar o acervo em modo somente leitura.
 
 ## Limites
 
