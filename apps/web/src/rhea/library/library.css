@@ -780,15 +780,6 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .op .library-note { border: 0; border-radius: .9rem; background: var(--color-surface); }
 .library .op .library-wait-box { margin: 0; border-color: var(--op-wait); border-radius: 1rem; }
 
-/* Letter cards: an avatar like a Telegram chat, lifting under the pointer. */
-.library .library-letter-plans { gap: .65rem; }
-.library .library-letter-plans li { position: relative; grid-template-columns: auto minmax(0, 1fr); align-content: start; column-gap: .85rem; padding: 1rem; border: 1px solid transparent; border-radius: 1.25rem; background: var(--color-surface-container); }
-.library .library-letter-plans li::before { content: attr(data-letter) / ''; grid-row: span 4; display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 50%; background: linear-gradient(180deg, var(--tg-blue), var(--tg-blue-deep)); color: #fff; font: 700 1.35rem/1 var(--font-ui, system-ui, sans-serif); }
-.library .library-letter-plans li > * { grid-column: 2; min-inline-size: 0; }
-.library .library-letter-plans li > button { grid-column: 1 / -1; justify-self: stretch; margin-block-start: .65rem; border-radius: 999px; }
-.library .library-letter-plans li:is(:hover, :focus-within) { border-color: var(--tg-blue); background: var(--op-tonal); }
-.library .library-letter-plans li:has([aria-current="true"]) { border-color: var(--color-accent); }
-
 .library .editorial-action, .library .op-stages button { position: relative; overflow: hidden; }
 .library .op-ripple { position: absolute; inline-size: 1rem; aspect-ratio: 1; margin: -.5rem; border-radius: 50%; background: currentColor; opacity: 0; pointer-events: none; }
 
@@ -803,7 +794,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 
 @media (prefers-reduced-motion: no-preference) {
   .library .op-stages button, .library .library-letter-plans li, .library .op-filters button, .library .op .library-review-block { transition: background-color 200ms var(--op-ease), border-color 200ms var(--op-ease), translate 200ms var(--op-ease), box-shadow 200ms var(--op-ease); }
-  .library .library-letter-plans li:hover, .library .op-stages button:hover { translate: 0 -2px; }
+  .library .op-stages button:hover { translate: 0 -2px; }
   .library .op-stages button:active { translate: 0; }
   .library .op-stages li[data-state="busy"] .op-dot { animation: op-spin 900ms linear infinite; }
   .library .op-stages li[data-state="ready"] .op-dot, .library .op[data-state="busy"] .op-state::before, .library .op[data-state="ready"] .op-state::before { animation: op-pulse 1.8s var(--op-ease) infinite; }
@@ -817,7 +808,7 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
   .library .op-figures ul + ul li:nth-child(1) { animation-delay: 120ms; }
   .library .op-figures ul + ul li:nth-child(2) { animation-delay: 180ms; }
   .library .op-figures ul + ul li:nth-child(3) { animation-delay: 240ms; }
-  .library .library-letter-plans li, .library .op #enrich-plan-notes li, .library .op .library-review-grid .library-review-list > li { animation: op-rise 350ms var(--op-ease) both; }
+  .library .op #enrich-plan-notes li, .library .op .library-review-grid .library-review-list > li { animation: op-rise 350ms var(--op-ease) both; }
   .library .op[data-state="ready"] #enrich-write-authorize:not(:disabled) { animation: op-call 2s var(--op-ease) infinite; }
   .library .op-ripple { animation: op-ripple 600ms var(--op-ease); }
   .library .library-activity:is([data-phase="running"], [data-phase="verifying"]) .library-activity-targets li::before { content: ''; position: absolute; inset: auto auto .4rem 0; block-size: .22rem; inline-size: calc(var(--done) * 1%); border-radius: 999px; background: linear-gradient(90deg, transparent, #fff, transparent) no-repeat 0 0 / 35% 100%; z-index: 1; animation: op-sweep 1.8s linear infinite; }
@@ -849,3 +840,83 @@ body.library .library .library-letter-plans .editorial-action:is(:hover, :focus-
 .library .library-card > .library-note { max-inline-size: none; }
 .library .library-activity[data-dashboard] { border-radius: 1.75rem; }
 .library .library-activity[data-dashboard] .library-activity-actions .editorial-action { border-radius: 999px; }
+
+/* Design pass: restraint.
+   What made the page read as generated: one saturated blue on everything, the same large radius on cards inside cards
+   inside cards, numbered circles with a glow, an avatar for every letter, two equal full-width pills per card, an
+   accent stripe on every note and a grid that leaves one card alone. Here the page has one ground, one signal colour
+   that marks only what can be pressed or is current, a short radius scale (controls .5rem, panels .75rem) and rows
+   where the content is a list. */
+.library { --lib-control: .5rem; --lib-panel: .75rem; --lib-rule: var(--color-outline-variant); }
+
+/* Steps: a hairline and a plain numeral replace the glowing badge. */
+.library-step { padding-block-start: clamp(1.1rem, 3vw, 1.6rem); border-block-start: 1px solid var(--lib-rule); }
+.library-step-head { grid-template-columns: minmax(2.4rem, auto) minmax(0, 1fr); gap: .1rem 1.1rem; }
+body.library .library-step-num {
+  inline-size: auto; aspect-ratio: auto; border-radius: 0; background: none; color: var(--color-accent);
+  font: 400 clamp(2.4rem, 6vw, 3.4rem)/.9 var(--font-heading, Georgia, serif); font-variant-numeric: lining-nums tabular-nums; place-items: start;
+}
+.library-step-kicker { font-size: .75rem; letter-spacing: .1em; }
+.library .library-step-title { text-wrap: balance; letter-spacing: -.01em; }
+.library-step-lead { max-inline-size: 60ch; text-wrap: pretty; }
+
+/* The flow bar: tabs with an underline, not pills with circles. */
+.library-flow ol { gap: 0; border-block-end: 1px solid var(--lib-rule); }
+.library .library-flow ol button { border: 0; border-radius: 0; background: transparent; border-block-end: 2px solid transparent; margin-block-end: -1px; }
+.library .library-flow li[data-state='current'] button { border-block-end-color: var(--color-accent); color: var(--color-text-primary); }
+.library-flow-num { border: 0; border-radius: 0; inline-size: auto; block-size: auto; font: 400 1.25rem/1 var(--font-heading, Georgia, serif); font-variant-numeric: lining-nums tabular-nums; }
+body.library .library-flow li[data-state='current'] .library-flow-num { background: none; color: var(--color-accent); }
+.library-flow li[data-state='done'] .library-flow-num { color: var(--color-text-muted); }
+
+/* Panels: one level of surface. A card inside a card loses its box and keeps a rule. */
+.library-card { border-radius: var(--lib-panel); }
+.library-card-main { box-shadow: none; border-color: var(--color-outline); background: var(--color-surface-container); }
+.library-card .library-card, .library-card .library-note { border: 0; border-radius: 0; background: none; box-shadow: none; padding-inline: 0; }
+.library .library-note { border-inline-start: 0; padding: 0; background: none; color: var(--color-text-muted); }
+.library-card-quiet { border-style: solid; border-color: var(--lib-rule); background: transparent; }
+
+/* Buttons: two tiers and one small radius. The primary action is filled; everything else is a quiet outline. */
+.library .editorial-action, .library .op .op-write .library-write-actions .editorial-action, .library .op-filters button { border-radius: var(--lib-control); }
+.library .op .op-write .library-write-actions .editorial-action { min-block-size: 3rem; }
+.library .op-toolbar input { border-radius: var(--lib-control); }
+
+/* Letters: a ruled list. The big serif letter is the index; the primary action sits at the end of its row. */
+.library ul.library-letter-plans { display: block; margin: .5rem 0 0; padding: 0; border-block-start: 1px solid var(--lib-rule); }
+.library .library-letter-plans li {
+  display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) max-content; align-items: center; gap: .1rem .75rem;
+  padding: .85rem .25rem; border: 0; border-block-end: 1px solid var(--lib-rule); border-radius: 0; background: transparent; translate: none;
+}
+.library .library-letter-plans li::before {
+  content: attr(data-letter) / ''; grid-column: 1; grid-row: 1 / span 4; align-self: center; justify-self: start; display: block;
+  inline-size: auto; block-size: auto; border-radius: 0; background: none; color: var(--color-accent);
+  font: 400 2.4rem/1 var(--font-heading, Georgia, serif);
+}
+.library .library-letter-plans li > * { grid-column: 2; min-inline-size: 0; }
+.library .library-letter-plans li > strong { font: 700 1rem/1.3 var(--font-ui, system-ui, sans-serif); color: var(--color-text-heading); }
+.library .library-letter-plans li > span { font-size: .9375rem; line-height: 1.4; }
+.library .library-letter-plans li > span + span { color: var(--color-text-muted); }
+.library .library-letter-plans li > button { grid-column: 3; align-self: center; justify-self: stretch; margin: 0; min-inline-size: max-content; white-space: nowrap; }
+.library .library-letter-plans li > button[data-organize-letter] { grid-row: 1; }
+.library .library-letter-plans li > button:not([data-organize-letter]) { grid-row: 2; }
+.library .library-letter-plans li:is(:hover, :focus-within) { background: color-mix(in srgb, var(--color-accent) 6%, transparent); }
+.library .library-letter-plans li:has([aria-current='true']) { background: color-mix(in srgb, var(--color-accent) 10%, transparent); box-shadow: inset 0 -1px 0 var(--color-accent); }
+body.library .library .library-letter-plans li > button:not([data-organize-letter]):not(:disabled) { background: transparent; border-color: var(--color-outline); color: var(--color-text-primary); }
+body.library .library .library-letter-plans li > button:not([data-organize-letter]):not(:disabled):is(:hover, :focus-visible) { background: var(--color-surface-container-high); border-color: var(--color-accent); color: var(--color-text-primary); }
+@media (max-width: 42rem) {
+  .library .library-letter-plans li { grid-template-columns: 2.4rem minmax(0, 1fr); column-gap: .6rem; padding-block: 1rem; }
+  .library .library-letter-plans li::before { grid-row: 1 / span 3; font-size: 2rem; }
+  .library .library-letter-plans li > button, .library .library-letter-plans li > button[data-organize-letter], .library .library-letter-plans li > button:not([data-organize-letter]) { grid-column: 1 / -1; grid-row: auto; min-inline-size: 0; white-space: normal; justify-self: stretch; margin-block-start: .6rem; }
+  .library .library-letter-plans li > button[data-organize-letter] { order: 1; }
+}
+
+/* Design pass, second layer: the Operation layer above set larger radii and glows with higher specificity. */
+body.library .library .library-step-num { box-shadow: none; background: none; }
+body.library .library .library-step-kicker::before { display: none; }
+body.library .library .library-flow li[data-state='current'] .library-flow-num { box-shadow: none; }
+body.library .library .library-flow li button::after { block-size: 2px; }
+body.library .library :is(.library-card, .op, .op .library-review-block, .op .library-rebuild-order, .op .library-wait-box, .library-activity[data-dashboard], .op-figures li) { border-radius: var(--lib-panel); box-shadow: none; }
+body.library .library .library-card-main { border-color: var(--color-outline); }
+body.library .library .op-mark { border-radius: var(--lib-control); background: var(--color-accent-container); color: var(--color-on-accent-container); box-shadow: none; }
+/* A panel that holds nothing yet is not drawn. */
+body.library .library .library-card:not(:has(*:not([hidden]))) { display: none; }
+@media (max-width: 42rem) { body.library .library .op { border-radius: var(--lib-panel); } }
