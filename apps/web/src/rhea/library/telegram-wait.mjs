@@ -75,3 +75,28 @@ export function telegramPause({ now = Date.now, setTimer = setTimeout, clearTime
 }
 
 export const sharedTelegramPause = telegramPause();
+
+/* Connector contention is not a Telegram FloodWait. Retry only read-only requests,
+   with bounded backoff, keeping the original cursor and respecting a real pause. */
+function readerDelay(ms, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) return resolve();
+    const finish = () => { clearTimeout(timer); signal?.removeEventListener('abort', finish); resolve(); };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+export async function retryBusyRead(task, { signal, onWait, pause = sharedTelegramPause,
+  sleep = readerDelay, delays = [1000, 2000, 4000, 6000, 8000, 10000, 10000, 10000] } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) return undefined;
+    const remaining = pause.remaining();
+    if (remaining) return { ok: false, result: { state: 'rate_limited', retryAfter: remaining } };
+    const value = await task();
+    if (signal?.aborted) return undefined;
+    if (value.ok || value.result?.state !== 'busy' || attempt >= delays.length) return value;
+    onWait?.(attempt + 1, delays.length, delays[attempt]);
+    await sleep(delays[attempt], signal);
+  }
+}
