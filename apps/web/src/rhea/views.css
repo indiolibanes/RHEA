@@ -28,9 +28,9 @@ html[data-rhea-page='telegram']:not([data-tone='marfim']) {
   --rhea-glow: rgb(42 171 238 / 45%);
   --view-sky-a: rgb(42 171 238 / 46%);
   --view-sky-b: rgb(34 158 217 / 22%);
-  --telegram-fill: #fff;
-  --telegram-fill-hover: #dff3fd;
-  --telegram-on-fill: #07486b;
+  --telegram-fill: #3bb7f5;
+  --telegram-fill-hover: #6bcbf8;
+  --telegram-on-fill: #032334;
 }
 
 html[data-rhea-page='telegram'][data-tone='marfim'] {

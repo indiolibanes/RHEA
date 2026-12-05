@@ -1,0 +1,64 @@
+/* Themed combobox (see combo.js). Every colour comes from the page's own tokens, so each page and tone gets its own
+   popup of its own. Motion is a short fade and rise that stops for readers who prefer still pages. */
+.rhea-combo { position: relative; display: block; min-inline-size: 0; max-inline-size: 100%; }
+.rhea-combo-native {
+  position: absolute !important; inset: 0 auto auto 0; inline-size: 1px; block-size: 1px; min-block-size: 0 !important;
+  margin: 0; padding: 0; border: 0; opacity: 0; overflow: hidden; pointer-events: none;
+}
+.rhea-combo .rhea-combo-trigger {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  inline-size: 100%; box-sizing: border-box; min-block-size: var(--control-min, 44px); padding: .45rem .8rem;
+  border: 1px solid var(--control-outline, var(--color-outline)); border-radius: var(--radius-control, .7rem);
+  background: var(--color-surface); color: var(--color-text-primary); font: 1rem/1.35 var(--font-ui, inherit); text-align: start;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.rhea-combo .rhea-combo-trigger:hover:not(:disabled) { background: var(--color-surface-container-high, var(--color-surface-container)); border-color: var(--color-accent); }
+.rhea-combo .rhea-combo-trigger:focus-visible { outline: 0; border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 32%, transparent); }
+.rhea-combo[data-open='true'] .rhea-combo-trigger { border-color: var(--color-accent); background: var(--color-surface-container-high, var(--color-surface-container)); }
+.rhea-combo .rhea-combo-trigger:disabled { opacity: .55; cursor: not-allowed; }
+.rhea-combo .rhea-combo-trigger[aria-invalid='true'] { border-color: var(--color-danger, #ffb4a4); }
+.rhea-combo-value { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rhea-combo-value[data-empty='true'] { color: var(--color-text-muted); }
+.rhea-combo-chevron {
+  flex: none; inline-size: .5rem; block-size: .5rem; margin-block-end: .2rem; border: solid currentColor; border-width: 0 2px 2px 0;
+  rotate: 45deg; transition: rotate 180ms cubic-bezier(.2, 0, 0, 1), margin 180ms cubic-bezier(.2, 0, 0, 1);
+}
+.rhea-combo[data-open='true'] .rhea-combo-chevron { rotate: 225deg; margin-block: .25rem 0; }
+/* The label's own chevron (fx-select) would double ours. */
+.fx-select:has(.rhea-combo)::after { display: none; }
+
+.rhea-combo-list {
+  position: fixed; margin: 0; padding: .35rem; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border: 1px solid var(--color-outline-variant, var(--color-outline)); border-radius: 1rem;
+  background: var(--color-surface-container-high, var(--color-surface-container)); color: var(--color-text-primary);
+  box-shadow: 0 1.1rem 2.4rem -.9rem rgb(0 0 0 / 55%), 0 .2rem .6rem rgb(0 0 0 / 22%);
+  list-style: none; z-index: 2147483000; font: 1rem/1.35 var(--font-ui, inherit);
+}
+.rhea-combo-list[hidden] { display: none; }
+.rhea-combo-list:popover-open { animation: rhea-combo-in 150ms cubic-bezier(.2, 0, 0, 1) both; transform-origin: top center; }
+.rhea-combo-list[data-side='up']:popover-open { transform-origin: bottom center; }
+.rhea-combo-groupitems { margin: 0; padding: 0; list-style: none; }
+.rhea-combo-heading { display: block; padding: .5rem .75rem .25rem; color: var(--color-text-muted); font: 700 .75rem/1.2 var(--font-ui, inherit); letter-spacing: .03em; }
+.rhea-combo-option {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  min-block-size: 2.75rem; padding: .5rem .75rem; border-radius: .7rem; overflow-wrap: anywhere; cursor: pointer;
+  transition: background-color 110ms ease;
+}
+.rhea-combo-option[data-active='true'] { background: color-mix(in srgb, var(--color-accent) 18%, transparent); }
+.rhea-combo-option[aria-selected='true'] { background: var(--color-accent-container, var(--color-surface-container)); color: var(--color-on-accent-container, var(--color-text-primary)); font-weight: 700; }
+.rhea-combo-option[aria-selected='true'][data-active='true'] { background: color-mix(in srgb, var(--color-accent) 14%, var(--color-accent-container, var(--color-surface-container))); }
+.rhea-combo-option[aria-selected='true']::after {
+  content: ''; flex: none; inline-size: .35rem; block-size: .7rem; margin-inline-end: .2rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.1rem;
+}
+.rhea-combo-option[aria-disabled='true'] { color: var(--color-text-muted); opacity: .6; cursor: not-allowed; }
+.rhea-combo-empty { padding: .75rem; color: var(--color-text-muted); }
+@keyframes rhea-combo-in { from { opacity: 0; scale: 1 .94; translate: 0 -.25rem; } to { opacity: 1; scale: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .rhea-combo-list:popover-open { animation: none; }
+  .rhea-combo .rhea-combo-trigger, .rhea-combo-chevron, .rhea-combo-option { transition: none; }
+}
+@media (forced-colors: active) {
+  .rhea-combo .rhea-combo-trigger, .rhea-combo-list { border-color: CanvasText; }
+  .rhea-combo-option[data-active='true'], .rhea-combo-option[aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
