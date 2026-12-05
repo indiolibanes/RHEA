@@ -59,7 +59,9 @@ one-destination pilot. Install the matching protected web bridge before the adap
 
 Review both topic names and the original publication order in the preview. The owner approves once for both
 destinations and separately starts copying. The adapter publishes in the organized topic and verifies each
-mapping before it starts the backup topic. Both sets of receipts are visible separately. Recovery stops a run
+mapping before it starts the backup topic. Both sets of receipts are visible separately. New dual-pilot
+approvals reserve the organized topic on the adapter volume, even when another run proposes a different
+backup. Reservations survive restarts. Use a fresh organized topic for another pilot. Recovery stops a run
 with an unknown send receipt and prevents a blind resend. The test remains capped at 20 source posts and
 requires both destinations to be empty at approval. The original posts remain accessible.
 
@@ -67,7 +69,7 @@ The dual adapter passes the existing Telegram photo and file references to `send
 The file limit is 4 GiB (4,294,967,296 bytes). A compressed archive is copied as one file. Railway, or another
 trusted MTProto host, submits API requests and stores the checkpoint. The browser and adapter do not upload,
 download, decompress or recompress media in this mode. Verification compares destination message IDs,
-order, replies, album membership, captions and media metadata, including the identity and reported byte size
+order, replies, album membership, captions, caption placement and media metadata, including the identity and reported byte size
 of each document. A result in the protected panel represents Telegram-side verification. Open a large
 authorized synthetic file in the Telegram app from both destinations before treating the real-size test as passed.
 

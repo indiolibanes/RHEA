@@ -10,7 +10,7 @@ import { rebuildIntakeScan, rebuildLetterPageLimit, rebuildLimit } from './organ
 import { forumLetters, forumPageSize, letterTopicTitle } from './forum-contract.mjs';
 import { discoveredRebuildPair } from './destination-check.mjs';
 import { privateMessageLink, titleSortKey } from './catalog.mjs';
-import { forumEnrichmentSnapshot, forumReadMessage, readSourcePage, referenceStatus } from './forum-panel.mjs';
+import { forumEnrichmentSnapshot, forumReadMessage, readSourcePage, referenceStatus, rememberSeriesTopic } from './forum-panel.mjs';
 import { organizationPublication } from './organization-panel.mjs';
 import { mirrorLimit } from './mirror-contract.mjs';
 import { formatSize } from './sizes.mjs';
@@ -728,6 +728,7 @@ async function readCurrentLetter(selection, signal, onPage, { sample = false } =
     }
     for (const post of forum.posts) read.posts.set(post.id, post);
     read.pages++;
+    rememberSeriesTopic(channelId, current.id, read.posts);
     if (forum.next === null) {
       read.complete = true;
       read.cursor = null;

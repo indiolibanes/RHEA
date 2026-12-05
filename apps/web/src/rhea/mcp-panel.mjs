@@ -1,4 +1,5 @@
 import { json, request } from './tools.mjs';
+import { host } from './host.mjs';
 
 // The Private keeps `relay:*` grants and `relay_*` actions; RHEA uses `rhea:*`. Match the name after the prefix.
 const hasScope = (item, scope) => item.scope.split(' ').some(value => value === 'rhea:' + scope || value === 'relay:' + scope);
@@ -35,6 +36,8 @@ export function mountMcpPanel() {
   const planList = byId('mcp-proposal-list');
   const planStatus = byId('mcp-proposal-status');
   let planGeneration = 0;
+  const labelKey = id => host.storage + '-mcp-label:' + id;
+  const localLabel = id => { try { return localStorage.getItem(labelKey(id)) || ''; } catch { return ''; } };
 
   const names = { gpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini' };
   const modes = { private: 'Privado', invite: 'Convite', 'multi-user': 'Multiusuário' };
@@ -255,24 +258,77 @@ export function mountMcpPanel() {
         byId('mcp-revoke-all').hidden = byId('mcp-revoke-global').hidden = true;
       } else renderSecurity(result);
       entries.replaceChildren();
+      const totals = new Map();
       for (const grant of grants) {
+        const providerName = names[grant.provider] || grant.client || 'Assistente';
+        const number = (totals.get(providerName) || 0) + 1;
+        totals.set(providerName, number);
+        const fallback = providerName + ' · conexão ' + number;
         const row = document.createElement('li');
-        row.className = 'rhea-controls';
-        const label = document.createElement('span');
-        label.textContent = [grant.label, grant.client, names[grant.provider], grant.scope,
-          grant.active ? (grant.persistent ? 'Drive persistente' : 'Até ' + date(grant.expires)) : 'Inativa',
-          grant.lastActivity ? 'Última atividade ' + date(grant.lastActivity) : 'Sem uso registrado'].filter(Boolean).join(' · ');
+        row.className = 'mcp-connection';
+        const heading = document.createElement('strong');
+        const displayName = () => localLabel(grant.id) || grant.label || fallback;
+        heading.textContent = displayName();
+        const details = document.createElement('p');
+        details.className = 'meta';
+        const permissions = hasScope(grant, 'organize') ? 'Leitura e organização' : hasScope(grant, 'propose') ?
+          'Leitura e propostas' : hasScope(grant, 'read') ? 'Somente leitura' : 'Permissões indisponíveis';
+        details.textContent = [providerName, permissions,
+          grant.active ? (grant.persistent ? 'Drive conectado' : 'Até ' + date(grant.expires)) : 'Inativa',
+          grant.lastActivity ? 'Última atividade: ' + date(grant.lastActivity) : null].filter(Boolean).join(' · ');
+        const form = document.createElement('form');
+        form.className = 'mcp-connection-edit';
+        form.hidden = true;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 60;
+        input.placeholder = 'Ex.: Celular ou Chrome do computador';
+        input.setAttribute('aria-label', 'Nome desta conexão');
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'editorial-action';
+        save.textContent = 'Salvar';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'editorial-action';
+        cancel.textContent = 'Cancelar';
+        cancel.addEventListener('click', () => { form.hidden = true; rename.focus(); });
+        form.append(input, save, cancel);
+        const actions = document.createElement('div');
+        actions.className = 'rhea-controls';
+        const rename = document.createElement('button');
+        rename.type = 'button';
+        rename.className = 'editorial-action';
+        rename.textContent = 'Renomear';
+        rename.setAttribute('aria-label', 'Renomear ' + displayName());
+        rename.addEventListener('click', () => { input.value = localLabel(grant.id) || grant.label || ''; form.hidden = false; input.focus(); });
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          try {
+            const value = input.value.trim();
+            if (value) localStorage.setItem(labelKey(grant.id), value);
+            else localStorage.removeItem(labelKey(grant.id));
+            heading.textContent = displayName();
+            rename.setAttribute('aria-label', 'Renomear ' + displayName());
+            revoke.setAttribute('aria-label', 'Revogar ' + displayName());
+            form.hidden = true;
+            rename.focus();
+          } catch { notice.textContent = 'Não foi possível salvar o nome neste navegador.'; }
+        });
         const revoke = document.createElement('button');
         revoke.className = 'editorial-action';
         revoke.type = 'button';
         revoke.textContent = 'Revogar';
-        revoke.setAttribute('aria-label', 'Revogar ' + grant.client);
+        revoke.setAttribute('aria-label', 'Revogar ' + displayName());
         revoke.addEventListener('click', async () => {
           revoke.disabled = true;
-          try { await json('mcp-unlink', body({ id: grant.id })); await refresh(); }
+          try { await json('mcp-unlink', body({ id: grant.id }));
+            try { localStorage.removeItem(labelKey(grant.id)); } catch { /* Revocation already succeeded. */ }
+            await refresh(); }
           catch (error) { notice.textContent = error.message; revoke.disabled = false; }
         });
-        row.append(label, revoke);
+        actions.append(rename, revoke);
+        row.append(heading, details, actions, form);
         entries.append(row);
       }
       if (!id) return;

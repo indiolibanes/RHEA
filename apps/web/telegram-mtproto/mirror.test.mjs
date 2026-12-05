@@ -7,7 +7,7 @@ import { Api } from 'teleproto';
 import { mtprotoPage } from '../functions/api/rhea/telegram-mtproto.js';
 import { mtprotoControl } from './control.mjs';
 import { mirrorControl } from './mirror.mjs';
-import { MirrorPreflightError, openMirror, topicSnapshot } from './mirror-messages.mjs';
+import { MirrorPreflightError, mirrorUnits, openMirror, topicSnapshot } from './mirror-messages.mjs';
 import { configuration } from './server.mjs';
 
 const source = { channelId: '11111', inviteHash: 'fixtureSourceInvite', topicId: 10 };
@@ -487,4 +487,44 @@ test('dual transport serializes 4 GiB file references for both topics without do
   assert.deepEqual(targets, [[source.channelId, organized.topicId], [destination.channelId, destination.topicId]]);
   media.document.size += 1n;
   await assert.rejects(transport.readSource(), { issue: { side: 'source', code: 'unsupported_post', postId: 11, detail: 'large_file_size' } });
+});
+test('an organized topic stays reserved while another backup configuration is unresolved', async t => {
+  const f = await harness(t, { dual: true });
+  await f.approve();
+  const other = mirrorControl({ ...f.settings, mirror: { ...f.settings.mirror,
+    destination: { channelId: '33333', inviteHash: 'fixtureOtherInvite', topicId: 50 } } }, () => 1000);
+  const reserved = { state: 'mirror_ineligible', issue: { side: 'local', code: 'destination_in_use' } };
+  assert.deepEqual(await other.handle('mirrorpreview', {}, f.client), reserved);
+  assert.equal((await other.handle('mirrorapprove', { approval: 'x'.repeat(43), confirm: true }, f.client)).state, 'mirror_changed');
+  assert.equal((await other.handle('mirrornext', {}, f.client)).state, 'mirror_idle');
+  assert.equal((await readdir(f.cache)).filter(name => name.endsWith('.jsonl')).length, 1);
+  f.restart();
+  assert.equal((await f.call('mirrornext')).state, 'mirror_progress');
+});
+
+test('source captions above the media keep their layout and cannot mix inside an album', async () => {
+  const channels = [source, destination].map(scope => ({ id: BigInt(scope.channelId), accessHash: 100n,
+    title: scope.channelId, creator: true, forum: true, megagroup: true }));
+  const privateChat = async scope => channels.find(channel => channel.id.toString() === scope.channelId);
+  const peerFor = channel => new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
+  const posts = fixtures();
+  posts[0].invertMedia = true;
+  const seen = [];
+  const invoke = async rpc => {
+    if (rpc instanceof Api.messages.GetForumTopicsByID) return { topics: [{ className: 'ForumTopic', id: rpc.topics[0], title: 'RHEA Mirror Test' }] };
+    if (rpc instanceof Api.messages.GetReplies) return getReplies(source, posts);
+    seen.push(rpc);
+    const ids = rpc.multiMedia?.map(media => media.randomId) ?? [rpc.randomId];
+    return { updates: ids.map((randomId, i) => ({ className: 'UpdateMessageID', randomId, id: 31 + i })) };
+  };
+  const mirror = await openMirror(config.mirror, privateChat, peerFor, invoke);
+  const inventory = await mirror.readSource();
+  assert.equal(inventory[0].contents.invertMedia, true);
+  assert.equal('invertMedia' in inventory[1].contents, false);
+  await mirror.copy(inventory.slice(0, 1), [1n], null);
+  await mirror.copy(inventory.slice(2), [2n, 3n], null);
+  assert.equal(seen[0].invertMedia, true);
+  assert.notEqual(seen[1].invertMedia, true);
+  posts[3].invertMedia = true;
+  assert.equal(mirrorUnits(await mirror.readSource()), null);
 });

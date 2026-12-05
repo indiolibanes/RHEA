@@ -215,7 +215,7 @@ Rhea is the face of the project, and she is not drawn: she is **lit**. A disc of
 
 In the web workspace, the lamps can blink, respond to the pointer or touch and emit a subtle ripple. Reduced-motion preferences and the serious mode keep them still.
 
-The assets are in [`docs/brand`](docs/brand):
+See the [visual identity guide](docs/brand/IDENTITY.md) for the palette, typography and motion rules. The assets are in [`docs/brand`](docs/brand):
 
 | Asset | Intended use |
 | --- | --- |

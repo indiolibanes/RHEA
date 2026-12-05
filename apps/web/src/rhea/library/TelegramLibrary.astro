@@ -101,6 +101,32 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
       <li><button type="button" data-flow-go="4"><span class="library-flow-num" aria-hidden="true">4</span><span class="library-flow-label"><strong>Escrita</strong><small>Revisar e autorizar</small></span></button></li>
     </ol>
   </nav>
+  <div class="library-actions series-library-entry">
+    <button class="editorial-action" id="series-library-open" type="button">Biblioteca de séries</button>
+  </div>
+  <dialog class="series-library" id="series-library" aria-labelledby="series-library-title">
+    <header>
+      <h2 id="series-library-title">Biblioteca de séries</h2>
+      <form method="dialog"><button class="editorial-action">Fechar</button></form>
+    </header>
+    <div class="library-form">
+      <label>Buscar série ou arquivo<input id="series-library-search" type="search" maxlength="120" autofocus></label>
+      <label>Disponibilidade<select id="series-library-filter">
+        <option value="all">Todos os arquivos cadastrados</option>
+        <option value="linked">Com link no Telegram</option>
+        <option value="written">Com escrita confirmada</option>
+      </select></label>
+    </div>
+    <div class="library-actions">
+      <button class="editorial-action" id="series-library-load" type="button">Ler Markdown do Drive</button>
+      <button class="editorial-action" id="series-library-verify" type="button">Conferir última escrita</button>
+      <button class="editorial-action rhea-primary" id="series-library-export" type="button" disabled>Baixar Markdown atualizado</button>
+    </div>
+    <p id="series-library-status" role="status"></p>
+    <p id="series-library-feedback" role="status"></p>
+    <div id="series-library-items" class="library-catalog"></div>
+    <button class="editorial-action" id="series-library-more" type="button" hidden>Mostrar mais séries</button>
+  </dialog>
   <section class="library-step" id="library-step-history" data-flow-step="1" aria-labelledby="flow-title-1">
     <header class="library-step-head">
       <span class="library-step-num" aria-hidden="true">1</span>
@@ -278,14 +304,21 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
           <button class="editorial-action rhea-primary" id="mirror-continue" type="button" hidden>Continuar cópia</button>
           <button class="editorial-action" id="mirror-pause" type="button" hidden>Pausar após o lote atual</button>
         </div>
-        <details id="mirror-receipts" hidden><summary>IDs conferidos</summary><ol id="mirror-mapping"></ol></details>
+        <details id="mirror-receipts" hidden>
+          <summary>IDs conferidos</summary>
+          <h4 id="mirror-local-heading" hidden>Organizado</h4>
+          <ol id="mirror-local-mapping" hidden></ol>
+          <h4 id="mirror-backup-heading" hidden>Backup</h4>
+          <ol id="mirror-mapping"></ol>
+        </details>
       </details>
       <dialog id="mirror-dialog" aria-labelledby="mirror-title">
         <h2 id="mirror-title">Aprovar cópia do tópico de teste</h2>
         <p>Origem · <strong id="mirror-source"></strong></p>
-        <p>Destino · <strong id="mirror-destination"></strong></p>
+        <p id="mirror-local-row" hidden>Organizado · <strong id="mirror-local"></strong></p>
+        <p><span id="mirror-destination-label">Destino</span> · <strong id="mirror-destination"></strong></p>
         <ol id="mirror-posts" class="library-order"></ol>
-        <p>A aprovação vale por cinco minutos. Os posts no destino terão novos IDs e links.</p>
+        <p>A aprovação vale por cinco minutos e nada é publicado até você tocar em Continuar cópia. Os posts no destino terão novos IDs e links.</p>
         <div class="library-actions">
           <form method="dialog"><button class="editorial-action" autofocus>Voltar</button></form>
           <button class="editorial-action rhea-primary" id="mirror-approve" type="button">Aprovar cópia</button>
@@ -358,6 +391,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
   import './preview.mjs';
   import './mtproto-panel.mjs';
   import './forum-panel.mjs';
+  import './series-library-panel.mjs';
   import './mirror-panel.mjs';
   import './anime-metadata-panel.mjs';
   import './catalog-import-panel.mjs';

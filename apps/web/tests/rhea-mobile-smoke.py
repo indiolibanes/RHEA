@@ -370,7 +370,11 @@ with sync_playwright() as playwright:
     expect(page.locator('#assistant-mcp-state')).to_contain_text('leitura e organização')
     expect(page.locator('#mcp-notice')).to_contain_text('versão anterior')
     expect(page.locator('#mcp-provision')).to_be_hidden()
-    expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
+    expect(page.get_by_role('button', name='Revogar ChatGPT · conexão 1')).to_be_visible()
+    page.get_by_role('button', name='Renomear ChatGPT · conexão 1').click()
+    page.get_by_role('textbox', name='Nome desta conexão').fill('Celular')
+    page.get_by_role('button', name='Salvar', exact=True).click()
+    expect(page.get_by_role('button', name='Revogar Celular')).to_be_visible()
     mcp_legacy = False
     page.get_by_role('button', name='Atualizar conexões').click()
     expect(page.locator('#mcp-endpoint')).to_have_value('https://mcp.example.test/mcp')
@@ -381,8 +385,8 @@ with sync_playwright() as playwright:
     page.locator('#mcp-provision').get_by_role('button', name='Preparar conexão').click()
     expect(page.locator('#mcp-notice')).to_contain_text('Conexão preparada')
     page.reload()
-    expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
-    page.get_by_role('button', name='Revogar ChatGPT').click()
+    expect(page.get_by_role('button', name='Revogar Celular')).to_be_visible()
+    page.get_by_role('button', name='Revogar Celular').click()
     expect(page.locator('#mcp-notice')).to_contain_text('Nenhum assistente autorizado')
     expect(page.locator('#drive-status')).to_contain_text('Conta conectada automaticamente')
     for name, provider in [('ChatGPT', 'gpt'), ('Claude', 'claude'), ('Gemini CLI', 'gemini')]:
@@ -457,7 +461,17 @@ with sync_playwright() as playwright:
     for navigation in ['.section-nav', '.side-nav']:
         expect(page.locator(navigation + ' a[href="#explorador"]')).to_have_count(1)
         expect(page.locator(navigation + ' a[href="#enviar"], ' + navigation + ' a[href="#armazenamento"]')).to_have_count(0)
+    def drive_not_configured(route):
+        route.fulfill(status=503, json={'configured': False, 'error': 'Unconfigured'})
+
+    cloud_endpoint = re.compile(re.escape(API) + r'/mobile-drive\?')
+    page.route(cloud_endpoint, drive_not_configured)
     page.locator('#cloud-browser summary').click()
+    expect(page.locator('#cloud-status')).to_contain_text('precisa ser configurado')
+    expect(page.locator('#cloud-connect')).to_be_hidden()
+    page.unroute(cloud_endpoint, drive_not_configured)
+    page.locator('#cloud-retry').click()
+    expect(page.locator('#cloud-connect')).to_be_visible()
     expect(page.locator('#cloud-connect')).to_have_attribute('href', API + '/mobile-drive-connect?from=web')
     cloud_connected = True
     page.goto(base + '/rhea/arquivos/?cloud-drive=connected#explorador')

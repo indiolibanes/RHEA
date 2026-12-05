@@ -43,9 +43,9 @@ function blend(top, bottom, alpha) {
 
 const pages = blocks();
 
-test('both pages define a dark and a light tone', () => {
-  assert.deepEqual([...pages.keys()].length, 6);
-  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega|iris)'/);
+test('every page defines a dark and a light tone', () => {
+  assert.deepEqual([...pages.keys()].length, 8);
+  for (const selector of pages.keys()) assert.match(selector, /data-rhea-page='(telegram|mega|iris|gdrive)'/);
 });
 
 for (const [selector, tokens] of blocks()) {
@@ -90,7 +90,7 @@ for (const [selector, tokens] of blocks()) {
   });
 }
 
-test('the translucent glass of the RHEA is kept on both pages', () => {
+test('the translucent glass of the RHEA is kept on every page', () => {
   assert.match(css, /color-mix\(in srgb, var\(--color-surface\) 74%, transparent\)/);
   assert.match(css, /backdrop-filter: blur\(10px\)/);
   assert.match(css, /prefers-reduced-transparency: reduce/);
@@ -99,3 +99,19 @@ test('the translucent glass of the RHEA is kept on both pages', () => {
 test('no text size below the 12px floor is declared', () => {
   for (const [, size] of css.matchAll(/font-size:\s*([\d.]+)rem/g)) assert.ok(Number(size) >= 0.75, size);
 });
+
+// The Drive page keeps the three colours of the logo as fills, and a readable ink for each on both tones.
+for (const [selector, tokens] of pages) {
+  if (!selector.includes('gdrive')) continue;
+  test(`${selector}: the logo colours are exact and their inks stay readable`, () => {
+    assert.deepEqual([tokens['--gd-blue'], tokens['--gd-green'], tokens['--gd-yellow']], ['#4285f4', '#34a853', '#fbbc04']);
+    const bg = rgb(tokens['--color-bg']);
+    const surface = rgb(tokens['--color-surface']);
+    for (const name of ['--gd-blue-ink', '--gd-green-ink', '--gd-yellow-ink']) {
+      for (const ground of [bg, surface, blend(surface, bg, 0.74), rgb(tokens['--color-surface-container-high'])]) {
+        const value = ratio(rgb(tokens[name]), ground);
+        assert.ok(value >= 4.5, `${name}: ${value.toFixed(2)}`);
+      }
+    }
+  });
+}

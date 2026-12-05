@@ -7,7 +7,7 @@ const issueCodes = new Set(['account_unverified', 'group_unavailable', 'group_no
   'group_not_owned', 'group_protected', 'topic_missing', 'topic_name', 'dual_topic_name', 'topic_closed',
   'history_unverified', 'history_limit', 'unsupported_post', 'album_or_reply', 'insertion_splits_album', 'cover_order',
   'receipt_unconfirmed', 'checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending', 'source_empty',
-  'destination_not_empty', 'destination_changed', 'selection_changed', 'backup_unconfigured']);
+  'destination_not_empty', 'destination_in_use', 'destination_changed', 'selection_changed', 'backup_unconfigured']);
 
 const postDetails = new Set(['service_event', 'reply', 'protected_or_temporary', 'forwarded_or_bot',
   'text_format', 'text_length', 'text_bounds', 'text_mention', 'text_entity',
@@ -46,6 +46,7 @@ export function mirrorIssue(issue) {
       ...(issue.detail === 'inserted_cover' && { detail: issue.detail }) };
   }
   if (!issueCodes.has(issue?.code)) return undefined;
+  if (issue.code === 'destination_in_use') return issue.side === 'local' ? { side: 'local', code: issue.code } : undefined;
   if (issue.code === 'account_unverified') return issue.side === 'account' ? { side: 'account', code: issue.code } : undefined;
   if (['checkpoint_invalid', 'checkpoint_write_failed', 'rebuild_pending'].includes(issue.code)) {
     return issue.side === 'journal' ? { side: 'journal', code: issue.code } : undefined;

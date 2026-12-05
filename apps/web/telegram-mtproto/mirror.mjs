@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, copyFile, link, open, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { constants, copyFile, link, open, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { FloodWaitError, RPCError, SlowModeWaitError } from 'teleproto/errors';
 import { forumId } from '../src/rhea/library/forum-contract.mjs';
@@ -448,6 +448,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
   const journal = rebuild ? recoveryPath ?? rebuildJournalPath(config.file) :
     join(dirname(config.file), ordered ? 'organization-pilot.jsonl' : 'mirror-' + targetScope(destination) + '.jsonl');
   const archive = scope => join(dirname(journal), 'letter-rebuild-' + scope + '.jsonl');
+  const reservation = !ordered && local && join(dirname(journal), 'mirror-local-' + targetScope(local) + '.lock');
   let pending;
   let active = false;
   // In-process memory only; a restart reads everything again from Telegram and the journal.
@@ -539,7 +540,33 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
     await syncJournalDirectory(journal);
   }
 
+  async function checkReservation() {
+    if (!reservation) return;
+    const owner = await readFile(reservation, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (owner !== null && owner !== scope) throw new MirrorPreflightError('local', 'destination_in_use');
+  }
+
+  async function reserveLocal() {
+    if (!reservation) return;
+    const file = await open(reservation, 'wx', 0o600).catch(error => {
+      if (error.code === 'EEXIST') return null;
+      throw error;
+    });
+    if (!file) return checkReservation();
+    try {
+      await file.writeFile(scope);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await syncJournalDirectory(reservation);
+  }
+
   async function approve(preview, plan) {
+    await reserveLocal();
     let file;
     const temporary = rebuild ? journal + '.pending' : undefined;
     try {
@@ -904,6 +931,7 @@ export function mirrorControl(config, now = Date.now, recoveryPath) {
       pending = undefined;
       if (operation === 'mirrorapprove' && (!approval || input.confirm !== true ||
           approval.approval !== input.approval || (!approval.authorized && approval.expiresAt <= now()))) return { state: 'mirror_changed' };
+      await checkReservation();
       if (operation === 'mirrorapprove' && rebuild?.order) approval.authorized = true;
       const reused = emptied ?? (operation === 'mirrorapprove' && rebuild?.order ? reusablePlan(client, approvalReuseMs) : undefined);
       const plan = reused ?? await inspect(client);
