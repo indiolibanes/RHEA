@@ -374,7 +374,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#assistant-mcp-state')).to_contain_text('somente leitura')
     expect(page.locator('#mcp-policy')).to_contain_text('Modo Privado')
     page.locator('#mcp-provision input').fill('Conta de teste')
-    page.locator('#mcp-provision button').click()
+    page.locator('#mcp-provision').get_by_role('button', name='Preparar conexão').click()
     expect(page.locator('#mcp-notice')).to_contain_text('Conexão preparada')
     page.reload()
     expect(page.get_by_role('button', name='Revogar ChatGPT')).to_be_visible()
