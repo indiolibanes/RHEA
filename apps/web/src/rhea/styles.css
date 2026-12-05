@@ -227,6 +227,11 @@ footer { border-top: var(--rule); padding: .65rem clamp(1.1rem, 4vw, 4rem); colo
 .assistant-modes { display: grid; gap: 1rem; }
 .assistant-modes textarea { display: block; width: 100%; box-sizing: border-box; }
 .assistant-modes .editorial-action, #mcp-review .editorial-action, #mcp-proposals .editorial-action { min-block-size: 44px; }
+.mcp-connection { padding: 1rem; margin-block: .6rem; border: var(--rule); border-radius: .75rem; overflow-wrap: anywhere; }
+.mcp-connection strong { display: block; font-size: 1.08rem; }
+.mcp-connection p { margin-block: .3rem .6rem; }
+.mcp-connection-edit:not([hidden]) { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .65rem; }
+.mcp-connection-edit input { flex: 1 1 14rem; min-width: 0; }
 
 /* The session stays visible while the three Rhea work areas load independently. */
 main > .intro { margin-block-start: clamp(.8rem, 2.5vw, 1.5rem); }

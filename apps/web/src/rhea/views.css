@@ -108,6 +108,65 @@ html[data-rhea-page='mega'][data-tone='marfim'] {
   --view-sky-b: rgb(255 255 255 / 70%);
 }
 
+/* Meu Drive: the three colours of the Drive logo (blue, green, yellow) on a deep blue page. Never the RHEA greens. */
+html[data-rhea-page='gdrive']:not([data-tone='marfim']) {
+  color-scheme: dark;
+  --color-bg: #0b1a33;
+  --color-surface: #11264a;
+  --color-surface-container: #163058;
+  --color-surface-container-high: #1c3a6a;
+  --color-surface-container-highest: #234679;
+  --color-text-primary: #fff;
+  --color-text-heading: #fff;
+  --color-text-muted: #cfe0ff;
+  --color-accent: #fff;
+  --color-accent-hover: #e3edff;
+  --color-on-accent: #0b1a33;
+  --color-outline: #8db1f5;
+  --color-outline-variant: #35568f;
+  --color-accent-container: #1f4c9f;
+  --color-on-accent-container: #fff;
+  --gd-blue: #4285f4;
+  --gd-green: #34a853;
+  --gd-yellow: #fbbc04;
+  --gd-blue-ink: #a9c7ff;
+  --gd-green-ink: #8fe0a5;
+  --gd-yellow-ink: #ffd75e;
+  --rhea-band: #4285f4;
+  --rhea-glow: rgb(66 133 244 / 34%);
+  --view-sky-a: rgb(66 133 244 / 34%);
+  --view-sky-b: rgb(251 188 4 / 14%);
+}
+
+html[data-rhea-page='gdrive'][data-tone='marfim'] {
+  color-scheme: light;
+  --color-bg: #eaf2ff;
+  --color-surface: #fff;
+  --color-surface-container: #f3f7ff;
+  --color-surface-container-high: #dde9ff;
+  --color-surface-container-highest: #cddfff;
+  --color-text-primary: #0e234a;
+  --color-text-heading: #0b1a33;
+  --color-text-muted: #3b5280;
+  --color-accent: #1a56c4;
+  --color-accent-hover: #123f94;
+  --color-on-accent: #fff;
+  --color-outline: #4f6fae;
+  --color-outline-variant: #b9cdf0;
+  --color-accent-container: #d6e4ff;
+  --color-on-accent-container: #0b1a33;
+  --gd-blue: #4285f4;
+  --gd-green: #34a853;
+  --gd-yellow: #fbbc04;
+  --gd-blue-ink: #1a56c4;
+  --gd-green-ink: #0b6b2b;
+  --gd-yellow-ink: #7a5300;
+  --rhea-band: #4285f4;
+  --rhea-glow: rgb(66 133 244 / 22%);
+  --view-sky-a: rgb(66 133 244 / 26%);
+  --view-sky-b: rgb(255 255 255 / 70%);
+}
+
 html[data-rhea-page='iris']:not([data-tone='marfim']) {
   color-scheme: dark;
   --color-bg: #30204f;
@@ -163,17 +222,17 @@ html[data-rhea-page][data-glass='on'] body {
   background-attachment: fixed;
 }
 
-html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .library-letter-plans li) {
+html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .gd-card, .library-letter-plans li) {
   background-color: color-mix(in srgb, var(--color-surface) 74%, transparent);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel) { backdrop-filter: blur(10px); }
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .gd-card) { backdrop-filter: blur(10px); }
 }
 
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
   html[data-rhea-page][data-glass='on'] body { background: var(--color-bg); }
-  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .library-letter-plans li) {
+  html[data-rhea-page][data-glass='on'] :is(.library-card, .library-flow, .mega-panel, .iris-panel, .gd-card, .library-letter-plans li) {
     background-color: var(--color-surface);
     backdrop-filter: none;
   }

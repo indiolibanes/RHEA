@@ -62,6 +62,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
         <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
         <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
         <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
+        <a href="/rhea/gdrive"><BrandIcon provider="drive" />Meu Drive</a>
       </nav>
       <div class="side-bottom">
         <p class="overline">Aparência</p>
@@ -83,6 +84,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
           <a href="/rhea/mega"><BrandIcon provider="mega" />MEGA</a>
           <a href="/rhea/iris"><BrandIcon provider="iris" />Íris</a>
           <a href="/rhea/library"><BrandIcon provider="telegram" />Telegram</a>
+        <a href="/rhea/gdrive"><BrandIcon provider="drive" />Meu Drive</a>
         </nav>
       </header>
       <main id="conteudo" tabindex="-1">
@@ -137,6 +139,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
               </div>
               <a id="cloud-connect" class="editorial-action rhea-primary" href={apiPath('mobile-drive-connect') + '?from=web'} hidden>Autorizar acesso ao Drive completo</a>
             </div>
+            <button id="cloud-retry" class="editorial-action" type="button" hidden>Verificar conexão novamente</button>
             <div id="cloud-explorer" hidden>
               <div class="fx-commandbar">
                 <form id="cloud-search" class="fx-searchform">
@@ -269,6 +272,7 @@ Astro.csp?.insertDirective("media-src 'self' blob:");
                 <button class="editorial-action" id="mcp-deny" type="button">Recusar</button>
               </div>
             </div>
+            <p class="meta">O assistente não informa o dispositivo. Você pode nomear cada conexão; o nome fica salvo somente neste navegador.</p>
             <ul id="mcp-grants" class="file-list" aria-label="Conexões autorizadas"></ul>
             <div class="rhea-controls">
               <button class="editorial-action" id="mcp-revoke-all" type="button" hidden>Revogar minhas autorizações</button>
