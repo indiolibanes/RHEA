@@ -1,4 +1,4 @@
-# Nuvem Telegram (`/rhea/nuvem`)
+# Nuvem Telegram (`/rhea/cloud`)
 
 Página independente da RHEA em que o Telegram é apenas o armazenamento. Não usa o Google Drive nem a biblioteca de animes. Há duas abas: **Baixar** (navegar, buscar, filtrar e baixar) e **Enviar** (soltar arquivos, fila com pausa/retomada).
 
