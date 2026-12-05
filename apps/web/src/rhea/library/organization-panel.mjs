@@ -44,6 +44,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     backup: { bar: get('progress-backup'), text: get('progress-backup-text') },
   };
   let selection;
+  let checkId;
+  let retryCheck = false;
+  let checkObserver;
+  let checkObserverTimer;
   let destinations;
   let rebuild;
   let reconstructionIds;
@@ -143,6 +147,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   function clear() {
     active?.abort();
     active = selection = destinations = approval = approvalExpiresAt = reconstructionIds = undefined;
+    checkId = undefined;
+    retryCheck = false;
     rebuild = false;
     recovery = undefined;
     queued = previewDeferred = approveAfterPreview = false;
@@ -303,6 +309,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
 
   function restore() {
     const queue = activity.start();
+    observeCheck();
     if (selection) return;
     const saved = savedCopy();
     if (!saved) {
@@ -333,6 +340,81 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       body: JSON.stringify({ ...selection, ...confirmation }),
     });
     return publicationResponse(response);
+  }
+
+  async function checkRequest(signal, body) {
+    const response = await fetch(endpoint + '?op=' + (body ? 'rebuildcheck' : 'rebuildcheckstatus'), {
+      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body ? 40_000 : 12_000)]),
+      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+    return publicationResponse(response);
+  }
+
+  function renderCheck(result) {
+    const panel = get('check');
+    if (result.state === 'rebuild_check_idle') panel.hidden = true;
+    if (!result.check) return;
+    const { letter, phase, retryAt, reason } = result.check;
+    const topicProblem = {
+      topic_missing: 'O leitor não encontrou um dos tópicos previstos.',
+      topic_closed: 'Um dos tópicos previstos está fechado ou oculto.',
+      topic_name: 'O nome de um dos tópicos mudou.',
+      destination_not_empty: 'Um dos destinos já contém publicações.',
+    }[reason?.code];
+    const messages = {
+      queued: 'Na fila do leitor. Você pode fechar esta aba.',
+      checking: 'Em andamento no leitor. Você pode fechar esta aba.',
+      waiting: 'O Telegram pediu uma pausa. O leitor retoma sozinho a partir de ' +
+        new Date(retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.',
+      ready: 'Conferência concluída. Selecione esta letra para revisar o resultado.',
+      blocked: (topicProblem ?? 'A conferência parou.') + ' Selecione esta letra para ver os detalhes.',
+    };
+    const summary = 'Letra ' + letter + ' · ' + messages[phase];
+    if (get('check-status').textContent !== summary) get('check-status').textContent = summary;
+    panel.hidden = false;
+  }
+
+  function stopCheckObservation() {
+    clearTimeout(checkObserverTimer);
+    checkObserver?.abort();
+    checkObserver = undefined;
+  }
+
+  function observeCheck() {
+    stopCheckObservation();
+    const observer = new AbortController();
+    checkObserver = observer;
+    const refresh = async () => {
+      const result = await checkRequest(observer.signal).catch(() => ({ state: 'unavailable' }));
+      if (observer.signal.aborted) return;
+      renderCheck(result);
+      // With a selected letter the review polls for its own check.
+      if (!checkId && ['queued', 'checking', 'waiting'].includes(result.check?.phase)) {
+        checkObserverTimer = setTimeout(refresh, 5000);
+      }
+    };
+    void refresh();
+  }
+
+  async function requestPreview(signal) {
+    if (!isAutomaticRebuild()) return request('preview', signal);
+    if (checkId) {
+      const result = await checkRequest(signal);
+      if (result.state === 'rebuild_check_status') {
+        renderCheck(result);
+        if (result.check?.id !== checkId) return { ...result, state: 'rebuild_check_conflict' };
+        if (['queued', 'checking', 'waiting'].includes(result.check.phase)) return { ...result, state: 'rebuild_check' };
+      } else if (result.state !== 'rebuild_check_idle') {
+        return result.state === 'unavailable' ? { state: 'busy' } : result;
+      }
+    }
+    const result = await checkRequest(signal, { selection, ...(retryCheck && { retry: true }) });
+    if (signal.aborted) return result;
+    if (['rebuild_check', 'rebuild_check_conflict'].includes(result.state)) renderCheck(result);
+    if (result.state === 'rebuild_check') checkId = result.check.id;
+    if (result.state !== 'busy') retryCheck = false;
+    return result;
   }
 
   function renderProgress(details, state) {
@@ -453,7 +535,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       unconfigured: 'A interface ainda não tem uma conexão com o leitor do Telegram. Confira a configuração do ambiente.',
       endpoint_missing: 'Esta interface não encontrou a rota do leitor do Telegram. Confira a versão implantada.',
       invalid_request: 'A interface e o leitor não aceitaram os dados da reconstrução. Recarregue o inventário e confira as versões implantadas se o erro persistir.',
-      unavailable: 'O leitor do Telegram não respondeu à conferência. Toque em Refazer escrita para tentar novamente.',
+      unavailable: checkId ? 'Não foi possível consultar o resultado. Confira a situação no painel Conferência dos destinos ou use Refazer escrita.' :
+        'O leitor do Telegram não respondeu à conferência. Toque em Refazer escrita para tentar novamente.',
+      rebuild_check_conflict: 'O leitor está acompanhando outra conferência. Confira a letra no painel Conferência dos destinos.',
       busy: 'Outra leitura do Telegram está em andamento. Aguarde alguns instantes e tente novamente.',
       rate_limited: 'O Telegram pediu uma pausa. Aguarde antes de retomar.',
     };
@@ -481,8 +565,13 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     review.disabled = run.disabled = true;
     const { signal } = controller;
     let nextAction;
+    let nextDelay;
+    let nextPreviewRetries = 0;
     const retryPreview = result => {
-      if (previewRetries < previewRetryLimit) nextAction = 'preview';
+      if (previewRetries < previewRetryLimit) {
+        nextPreviewRetries = previewRetries + 1;
+        nextAction = 'preview';
+      }
       else {
         approveAfterPreview = false;
         display(result);
@@ -540,9 +629,17 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
           ' antes de solicitar a escrita…' : 'Conferindo as publicações e os destinos…';
         status.textContent = action === 'preview' ? previewMessage : 'Registrando sua autorização…';
         if (isAutomaticRebuild()) notify(checking ? 'checking' : 'writing', checking ? { previewMessage, hasBackup: hasBackup() } : {});
-        const result = await request(action, signal, action === 'approve' ? { approval, confirm: true } : undefined);
+        const result = await (action === 'preview' ? requestPreview(signal) : request(action, signal, { approval, confirm: true }));
         if (signal.aborted) return;
-        if (action === 'preview' && result.state === 'mirror_preview') {
+        if (action === 'preview' && result.state === 'rebuild_check') {
+          const waiting = result.check.phase === 'waiting';
+          const message = waiting ? 'O Telegram pediu uma pausa. O leitor retoma a conferência sozinho. Você pode fechar esta aba.' :
+            previewMessage + ' A conferência continua no leitor se você fechar esta aba.';
+          status.textContent = message;
+          notify(waiting ? 'waiting' : 'checking', { hasBackup: hasBackup(), ...(waiting ? { message } : { previewMessage: message }) });
+          nextAction = 'preview';
+          nextDelay = waiting ? 5000 : 2500;
+        } else if (action === 'preview' && result.state === 'mirror_preview') {
           if (rebuild && activity.blocks) {
             updateActivity();
             return;
@@ -591,7 +688,10 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         } else if (isAutomaticRebuild() && action === 'preview' && result.state === 'busy') {
           retryPreview(result);
         } else {
-          if (isAutomaticRebuild() && result.queued === true) queued = true;
+          if (isAutomaticRebuild() && result.queued === true) {
+            queued = true;
+            get('check').hidden = true;
+          }
           if (!['busy', 'unavailable'].includes(result.state) || !isAutomaticRebuild()) display(result);
           if (isAutomaticRebuild()) {
             if (['mirror_done', 'mirror_recovery', 'mirror_changed'].includes(result.state)) removeSavedCopy();
@@ -625,8 +725,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     } catch {
       if (!signal.aborted) {
         if (isAutomaticRebuild() && action === 'preview') {
-          approveAfterPreview = approved = false;
-          display({ state: 'unavailable' });
+          if (checkId) retryPreview({ state: 'unavailable' });
+          else {
+            observeCheck();
+            approveAfterPreview = approved = false;
+            display({ state: 'unavailable' });
+          }
         }
         else if (isAutomaticRebuild()) nextAction = action === 'approve' ? 'status' : action;
         else display({ state: 'unavailable' });
@@ -639,9 +743,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
         if (!nextAction && !automatic && !dialog.open && !run.hidden && !run.disabled) run.focus();
       }
     }
-    if (nextAction && !signal.aborted) pollTimer = setTimeout(() => void handle(nextAction, true,
-      action === 'preview' && nextAction === 'preview' ? previewRetries + 1 : 0),
-      nextAction === 'status' ? 2000 : 1000);
+    if (nextAction && !signal.aborted) pollTimer = setTimeout(() => void handle(nextAction, true, nextPreviewRetries),
+      nextDelay ?? (nextAction === 'status' ? 2000 : 1000));
   }
 
   // Closing the dialog returns focus to the control that opened it, or to the next action after approval.
@@ -672,6 +775,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     removeSavedCopy();
     clear();
     configure(value, ids, topics);
+    retryCheck = true;
     void handle('preview', true);
   }
 
@@ -704,5 +808,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     }
     saveCopy(true);
   });
-  return { clear, prepare, restore, authorize, redo, stopActivity: activity.stop, get state() { return writeState; } };
+  function stopActivity() {
+    stopCheckObservation();
+    activity.stop();
+  }
+  return { clear, prepare, restore, authorize, redo, stopActivity, get state() { return writeState; } };
 }

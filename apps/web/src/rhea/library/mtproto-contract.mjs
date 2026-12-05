@@ -13,6 +13,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
   rebuilddestinations: 'POST', rebuildcleanuppreview: 'POST', rebuildcleanup: 'POST',
   rebuildaudit: 'POST', rebuildpromote: 'POST',
+  rebuildcheck: 'POST', rebuildcheckstatus: 'GET',
   rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
@@ -28,6 +29,7 @@ const statusCodes = {
   rebuild_cleanup_preview: 200, rebuild_cleanup_done: 200, rebuild_cleanup_partial: 409, rebuild_cleanup_blocked: 409,
   rebuild_cancel_requested: 202, rebuild_cancel_conflict: 409,
   rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
+  rebuild_check: 202, rebuild_check_status: 200, rebuild_check_conflict: 409, rebuild_check_idle: 200,
   rebuild_audit: 200, rebuild_promoted: 200, rebuild_promote_blocked: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
@@ -39,9 +41,11 @@ export function operationAllowed(operation, method) {
 export const isRebuildMaintenance = operation =>
   ['rebuilddestinations', 'rebuildcleanuppreview', 'rebuildcleanup', 'rebuildpromote'].includes(operation);
 
+export const isRebuildCheck = operation => operation === 'rebuildcheck' || operation === 'rebuildcheckstatus';
+
 export function acceptsInput(operation) {
   return isRebuildMaintenance(operation) || isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
+    ['rebuildcheck', 'code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -49,6 +53,11 @@ const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$
 const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 export function inputFor(operation, value) {
+  if (operation === 'rebuildcheck') {
+    if (!value || Object.keys(value).length !== (value.retry === true ? 2 : 1)) return null;
+    const selection = organizationInput('rebuildpreview', value.selection);
+    return selection?.order ? { selection, ...(value.retry === true && { retry: true }) } : null;
+  }
   if (operation === 'rebuilddestinations') {
     if (value?.target === 'repair') return forumLetter(value.letter) && forumId(value.repairOfTopicId) &&
       value.repairOfTopicId > 1 && Object.keys(value).length === 3 ?
@@ -158,6 +167,21 @@ export function mtprotoResult(state, extra = {}, operation) {
   const status = Object.hasOwn(statusCodes, state) ? statusCodes[state] : null;
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
+  if (state.startsWith('rebuild_check')) {
+    const lookup = operation === 'rebuildcheckstatus';
+    if (!isRebuildCheck(operation) || lookup !== ['rebuild_check_idle', 'rebuild_check_status'].includes(state)) {
+      return mtprotoResult('unavailable');
+    }
+    if (state !== 'rebuild_check_idle') {
+      const { id, letter, phase, retryAt, reason } = extra.check ?? {};
+      if (!jobToken(id) || !forumLetter(letter) ||
+          !['queued', 'checking', 'waiting', 'ready', 'blocked'].includes(phase) ||
+          (phase === 'waiting' && (!Number.isSafeInteger(retryAt) || retryAt < 1))) return mtprotoResult('unavailable');
+      const issue = phase === 'blocked' ? mirrorIssue(reason) : undefined;
+      body.check = { id, letter, phase, ...(phase === 'waiting' && { retryAt }),
+        ...(issue && { reason: { side: issue.side, code: issue.code } }) };
+    }
+  }
   if (state === 'rebuild_audit') {
     const value = extra.audit;
     if (operation !== 'rebuildaudit' || !value || !['expected', 'actual', 'matched'].every(key =>
@@ -239,7 +263,7 @@ export function mtprotoResult(state, extra = {}, operation) {
   }
   if (['mirror_preview', 'mirror_progress', 'mirror_done'].includes(state) ||
       (state === 'mirror_recovery' && extra.mirror)) {
-    body.mirror = mirrorResponse(state, extra.mirror, isRebuildOperation(operation) ? rebuildPublicationLimit : undefined);
+    body.mirror = mirrorResponse(state, extra.mirror, (isRebuildOperation(operation) || operation === 'rebuildcheck') ? rebuildPublicationLimit : undefined);
     if (!body.mirror) return mtprotoResult('unavailable');
   }
   // The destinations of a letter that still hold posts: they must be emptied before it is written.
