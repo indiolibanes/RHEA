@@ -67,6 +67,13 @@ export function configuration(env) {
         destination.channelId === forumId;
     if (!invalidMirror) mirror = { source, destination, ...(dual && { local: { ...source, topicId: localTopicId } }) };
   }
+  const cloudId = env.RHEA_TELEGRAM_CLOUD_ID;
+  const cloudInvite = env.RHEA_TELEGRAM_CLOUD_INVITE;
+  if ((cloudId || cloudInvite) && (!id(cloudId) || !invite(cloudInvite) ||
+      [env.RHEA_TELEGRAM_CHANNEL_ID, stagingId, forumId, backupId, env.RHEA_TELEGRAM_MIRROR_SOURCE_ID, env.RHEA_TELEGRAM_MIRROR_DESTINATION_ID].includes(cloudId) ||
+      [inviteHash, invite(stagingInvite), invite(forumInvite), invite(backupInvite)].includes(invite(cloudInvite)))) {
+    throw new Error('Invalid MTProto cloud configuration.');
+  }
   const rebuildEnabled = Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot');
   if (rebuildEnabled && env.RAILWAY_ENVIRONMENT_ID) {
     const mount = env.RAILWAY_VOLUME_MOUNT_PATH;
@@ -85,6 +92,7 @@ export function configuration(env) {
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     rebuildEnabled,
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,
+    cloud: cloudId ? { channelId: cloudId, inviteHash: invite(cloudInvite) } : undefined,
     forum: forumId ? { channelId: forumId, inviteHash: invite(forumInvite) } : undefined,
   };
 }

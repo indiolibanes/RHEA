@@ -9,6 +9,7 @@ import { readInventory } from './inventory.mjs';
 import { forumReader, topicEmptiness } from './forum.mjs';
 import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
+import { cloudSession } from './cloud.mjs';
 
 function stagePost(post) {
   const document = post.media?.document;
@@ -36,7 +37,7 @@ const peerErrors = new Set(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'INVITE_HASH_I
   'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN', 'USER_BANNED_IN_CHANNEL']);
 const sessionErrors = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED']);
 const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', 'messages.SendMessage', 'messages.ForwardMessages', 'messages.EditMessage',
-  'messages.CreateForumTopic', 'messages.EditForumTopic', 'channels.DeleteMessages']);
+  'messages.CreateForumTopic', 'messages.EditForumTopic', 'channels.DeleteMessages', 'upload.SaveFilePart', 'upload.SaveBigFilePart']);
 
 // With keepAliveMs, one authorized connection serves consecutive operations instead of reconnecting for each
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
@@ -241,6 +242,13 @@ export function telegramClient(config, makeClient = (session, options) =>
                 update.message.action.title === title && update.message.peerId?.channelId?.toString() === forum.channelId)?.message.id;
             if (!Number.isInteger(id) || id <= 1) return blocked('unverified');
             return verifyOpen(id, title);
+          },
+          // The cloud drive: a separate private forum supergroup, verified like every other scope.
+          async cloud() {
+            if (!config.cloud || !await isOwner()) return null;
+            const channel = await privateChat(config.cloud);
+            if (!channel?.megagroup || !channel.forum || channel.broadcast) return null;
+            return cloudSession({ Api, invoke, channel });
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {

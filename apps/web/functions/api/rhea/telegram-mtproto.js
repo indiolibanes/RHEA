@@ -6,7 +6,7 @@ import { isOrganizationOperation, isRebuildOperation, rebuildDeadline, rebuildRe
 import { boundedTelegramJson } from '../../../src/rhea/library/telegram-contract.mjs';
 import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed, overviewLimit } from '../../../src/rhea/library/mtproto-contract.mjs';
 
-function connector(env) {
+export function connector(env) {
   try {
     const origin = new URL(env.RHEA_TELEGRAM_MTPROTO_ORIGIN);
     if (origin.protocol !== 'https:' || origin.origin !== env.RHEA_TELEGRAM_MTPROTO_ORIGIN ||
