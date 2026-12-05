@@ -19,6 +19,11 @@
 /rhea/gdrive/
   Cache-Control: no-store
 
+/rhea/nuvem
+  Cache-Control: no-store
+/rhea/nuvem/
+  Cache-Control: no-store
+
 /rhea/iris
   Cache-Control: no-store
 /rhea/iris/

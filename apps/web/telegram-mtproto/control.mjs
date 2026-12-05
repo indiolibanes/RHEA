@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { acceptsInput, inputFor, isRebuildMaintenance, mtprotoResult, operationAllowed } from '../src/rhea/library/mtproto-contract.mjs';
 import { stagingControl } from './staging.mjs';
+import { cloudControl } from './cloud.mjs';
 import { catalogCaptionRequestLimit } from '../src/rhea/library/catalog-caption-contract.mjs';
 import { isForumOperation } from '../src/rhea/library/forum-contract.mjs';
 import { isMirrorOperation, mirrorIssue } from '../src/rhea/library/mirror-contract.mjs';
@@ -538,10 +539,31 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: result.state };
   }
 
+  // The cloud drive shares the connector's single lane and its flood-wait bookkeeping, but not its JSON contract.
+  const cloud = cloudControl(config, {
+    saved: () => store.read(), withClient, now,
+    async exclusive(scopes, task) {
+      if (busy || cancellationRequest) return { state: 'busy' };
+      const held = waitFor(...scopes);
+      if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
+      busy = true;
+      try {
+        return await task();
+      } catch (error) {
+        const result = handleError(error, 'cloud');
+        return result.state === 'expired' ? { state: 'disconnected' } : result;
+      } finally {
+        busy = false;
+        if (cancellation) void finishCancellation();
+      }
+    },
+  });
+
   async function handle(request) {
     const url = new URL(request.url);
     if (!matchesSecret(request.headers.get('Authorization'), config.key) ||
       request.headers.get('X-Rhea-Access-Subject') !== config.actor) return mtprotoResult('not_allowed');
+    if (url.pathname.startsWith('/v1/cloud/')) return cloud(request, url);
     const operation = /^\/v1\/([a-z]+)$/.exec(url.pathname)?.[1];
     if (url.search || !operationAllowed(operation, request.method)) return mtprotoResult('invalid_request');
     const acceptsBody = acceptsInput(operation);
