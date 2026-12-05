@@ -20,6 +20,7 @@ import { publicationPlan } from './rebuild-publications.mjs';
 import { importRelations, relatedWorks } from './metadata-relations.mjs';
 import { importMetadata } from './metadata-import.mjs';
 import { crossCheck } from './infoanime-check.mjs';
+import { episodeCoverage, episodeCoverageLines } from './episode-coverage.mjs';
 import { filterWorks, linkPublications, renderFigures, renderOperation, watchOperation } from './operation-view.mjs';
 import { apiPath } from '../host.mjs';
 
@@ -367,6 +368,10 @@ function show(candidate, manual = false) {
   if (choice.missingEpisode) warnings.push('Há arquivos sem número de episódio.');
   if (choice.albumReview) warnings.push('Confira a associação e a ordem dos álbuns antes de usá-los.');
   if (choice.posts.some(post => post.protected)) warnings.push('Há arquivos com proteção de conteúdo.');
+  if (source.complete && !plan.editionReview) {
+    const [season] = episodeCoverage([choice], { candidateFor: () => ({ ...candidate, match: 'selected' }), reference: source.reference });
+    if (season) warnings.push(...episodeCoverageLines(season));
+  }
   if (!source.complete) warnings.push('A prévia cobre só as páginas carregadas.');
   get('review').textContent = warnings.join(' ');
   const caption = plan.caption.find(x => x.value)?.value;
@@ -1255,6 +1260,10 @@ async function checkReverseAudit(selection, plan) {
       [label, ids.map(id => '#' + id)]);
     if (unresolved.length) groups.push(['Obras sem ficha recuperada do catálogo', unresolved]);
     if (missingArtwork.length) groups.push(['Obras sem capa disponível no MyAnimeList', missingArtwork]);
+    const episodeIssues = reviewEpisodes(plan, letterMetadata).filter(({ overall, releases }) =>
+      overall.gaps.length || overall.unnumbered || releases.some(release => release.gaps.length));
+    if (episodeIssues.length) groups.push(['Episódios a conferir nas origens', episodeIssues.map(season =>
+      season.title + ' · Temporada ' + season.season + ' · ' + episodeCoverageLines(season).join(' '))]);
     get('reverse-details').replaceChildren(...groups.map(([label, entries]) => {
       const section = node('section');
       const list = reviewNameList(entries);
@@ -1276,6 +1285,7 @@ async function checkReverseAudit(selection, plan) {
       canRepair ? 'Foram encontradas diferenças. O novo tópico será conferido antes de você publicar a versão reparada.' :
       needsRepair ? 'Foram encontradas diferenças. O reparo aguarda uma importação válida do MyAnimeList.' :
       unresolved.length || missingArtwork.length ? 'As cópias conferem com o plano. Há fichas ou capas pendentes.' :
+      episodeIssues.length ? 'As cópias conferem com o plano. Há episódios a conferir nas origens.' :
       'As publicações, fichas e capas do plano conferem com o destino.');
   } catch {
     if (!selection.signal.aborted) say('reverse-status', 'A conexão caiu durante a conferência. Tente novamente.');
@@ -1818,10 +1828,16 @@ function referenceReasonText(post) {
   }[post.referenceReason] ?? 'sem correspondência';
 }
 
+function reviewEpisodes(plan, run) {
+  return episodeCoverage(plan.groups, { reference: source.reference, candidateFor: group =>
+    run.infoanime?.get(group.key)?.state === 'conflict' ? undefined : run.result?.imported.get(group.key) });
+}
+
 function renderLetterWorks(plan, run) {
   const list = get('rebuild-work-list');
   get('work-filters').hidden = Boolean(run.preserved);
   const unresolved = new Map(run.result?.unresolved.map(item => [item.group.key, item.reason]) ?? []);
+  const episodes = new Map(reviewEpisodes(plan, run).map(season => [season.group, season]));
   list.replaceChildren(...plan.groups.map(group => {
     const row = document.createElement('li');
     const names = group.posts.flatMap(post => post.referenceName ? [post.referenceName] : []);
@@ -1834,6 +1850,8 @@ function renderLetterWorks(plan, run) {
       group.posts.length ? group.posts.length + (group.posts.length === 1 ? ' arquivo' : ' arquivos') : 'capa',
       group.origin === 'current' ? rebuildSelection?.current?.title : source.title,
     ].filter(Boolean).join(' · ')));
+    const season = episodes.get(group);
+    if (season) row.append(...episodeCoverageLines(season).map(line => node('p', line)));
     if (names.length) {
       const details = node('details');
       details.append(node('summary', counted(names.length, 'nome do Markdown', 'nomes do Markdown')), reviewNameList(names));
