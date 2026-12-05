@@ -728,7 +728,7 @@ async function readCurrentLetter(selection, signal, onPage, { sample = false } =
     }
     for (const post of forum.posts) read.posts.set(post.id, post);
     read.pages++;
-    rememberSeriesTopic(channelId, current.id, read.posts);
+    rememberSeriesTopic(channelId, current.id, read.posts, forum.next === null);
     if (forum.next === null) {
       read.complete = true;
       read.cursor = null;
