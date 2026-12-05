@@ -129,9 +129,10 @@
       const wanted = Math.min(list.scrollHeight + 2, 18 * 16);
       const up = below < Math.min(wanted, 200) && above > below;
       const room = Math.max(120, up ? above : below);
-      list.style.setProperty('inline-size', Math.max(box.width, 160) + 'px');
+      const width = Math.min(Math.max(box.width, 160), innerWidth - 16);
+      list.style.setProperty('inline-size', width + 'px');
       list.style.setProperty('max-block-size', Math.min(room, 18 * 16) + 'px');
-      const left = Math.min(Math.max(8, box.left), Math.max(8, innerWidth - Math.max(box.width, 160) - 8));
+      const left = Math.min(Math.max(8, box.left), innerWidth - width - 8);
       list.style.setProperty('inset-inline-start', left + 'px');
       if (up) {
         list.style.setProperty('inset-block-start', 'auto');
