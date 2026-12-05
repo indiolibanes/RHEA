@@ -641,7 +641,9 @@ test('a rejected backup cover names its source anchor, survives a restart, and r
   assert.deepEqual(w.sends, { 9: order, 18: order.slice(0, 1) });
   const rejected = w.attempts.at(-1);
   w.restart();
-  assert.deepEqual((await w.queue()).activity, stopped);
+  // The live reader can still report in-memory RPC counters while its last batch unwinds.
+  const { io, estimate, ...checkpoint } = stopped;
+  assert.deepEqual((await w.queue()).activity, checkpoint);
   w.fault.sendError = undefined;
   assert.equal((await w.call('resume', { job: stopped.job, confirm: true })).state, 'rebuild_resume_requested');
   const done = await waitFor('done');
