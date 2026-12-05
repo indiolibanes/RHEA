@@ -61,6 +61,16 @@ has, and writes into the host:
 - `scripts/verify-rhea-mirror.mjs` — run by the host's CI. It fails when a mirrored file was
   edited in the host, is missing, or when an unknown file appears in a mirrored folder.
 
+Before opening the host's pull request, audit the stamp from RHEA:
+
+```sh
+node scripts/audit-host-mirror.mjs ../../../horologiarius/vault
+```
+
+The host verifier only compares the host with its own stamp, so a stamp assembled by hand or merged from pull
+request branches passes it. The audit reads the commit named in the stamp from the RHEA history and reports files
+that were never mirrored, files that do not exist at that commit and files of another version.
+
 Open the host's pull request with the mirrored files only. A fix needed in the host is made
 in RHEA first and mirrored again.
 

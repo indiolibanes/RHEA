@@ -63,3 +63,34 @@ test('the interface reaches the API only through host.mjs', () => {
     .filter(path => !/^src\/rhea\/(host\.mjs|access-gate\.mjs|deployment\.mjs|drive-files\.mjs|mcp\/)/.test(path));
   assert.deepEqual(offenders, []);
 });
+
+test('the RHEA-side audit catches stamps that the host verifier accepts', async () => {
+  const { auditHostMirror } = await import('../scripts/audit-host-mirror.mjs');
+  const host = mkdtempSync(join(tmpdir(), 'rhea-host-'));
+  mkdirSync(join(host, 'src/rhea'), { recursive: true });
+  writeFileSync(join(host, 'src/rhea/host.mjs'), "export const host = {};\n");
+  writeFileSync(join(host, 'src/rhea/host-site.ts'), "export const rheaPages = true;\n");
+  mirror(host);
+  assert.deepEqual(auditHostMirror(host), []);
+
+  // A file the stamp never listed (and the host never received), and a version copied from elsewhere with its
+  // hash written into the stamp: the host's own check is satisfied by both.
+  const stampPath = join(host, 'rhea-mirror.json');
+  const stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
+  delete stamp.files['src/rhea/library/collection.mjs'];
+  execFileSync('rm', [join(host, 'src/rhea/library/collection.mjs')]);
+  writeFileSync(join(host, 'src/rhea/ui.css'), '/* from a pull request branch */\n');
+  stamp.files['src/rhea/ui.css'] = execFileSync('sha256sum', [join(host, 'src/rhea/ui.css')], { encoding: 'utf8' }).split(' ')[0];
+  stamp.files['src/rhea/branch-only.mjs'] = execFileSync('sha256sum', [join(host, 'src/rhea/host.mjs')], { encoding: 'utf8' }).split(' ')[0];
+  execFileSync('cp', [join(host, 'src/rhea/host.mjs'), join(host, 'src/rhea/branch-only.mjs')]);
+  writeFileSync(stampPath, JSON.stringify(stamp));
+  assert.deepEqual(verifyMirror(host), []);
+  const commit = stamp.commit.slice(0, 7);
+  assert.deepEqual(auditHostMirror(host).sort(), [
+    'src/rhea/branch-only.mjs não existe na RHEA@' + commit + '.',
+    'src/rhea/library/collection.mjs existe na RHEA@' + commit + ' e nunca foi espelhado.',
+    'src/rhea/ui.css não corresponde à RHEA@' + commit + '.',
+  ]);
+  mirror(host);
+  assert.deepEqual(auditHostMirror(host), []);
+});
