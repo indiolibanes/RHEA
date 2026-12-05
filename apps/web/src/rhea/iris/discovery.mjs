@@ -24,12 +24,34 @@ function filename(url) {
   catch { return segment.slice(-180); }
 }
 
-function pictureSources(value) {
-  // srcset descriptors separate candidates; preserve commas inside a URL.
-  return [...(value ?? '').matchAll(/([^\s,][^\s]*?)(?:\s+(\d+(?:\.\d+)?)([wx]))?(?:\s*,\s*|\s*$)/g)]
-    .map(([, source, amount, unit]) => ({ source, width: Number(amount || 1) * (unit === 'x' ? 1024 : 1) }))
-    .sort((a, b) => b.width - a.width)
-    .map(candidate => candidate.source);
+// The HTML srcset algorithm: a URL runs to the next whitespace, so commas inside it (CDN transformations such as
+// "w_400,h_300") stay part of it; a comma right after a URL, or after its descriptors, ends the candidate.
+export function pictureSources(value) {
+  const text = typeof value === 'string' ? value : '';
+  const candidates = [];
+  let index = 0;
+  while (index < text.length) {
+    while (index < text.length && /[\s,]/.test(text[index])) index++;
+    const start = index;
+    while (index < text.length && !/\s/.test(text[index])) index++;
+    let source = text.slice(start, index);
+    let descriptor = '';
+    if (source.endsWith(',')) source = source.replace(/,+$/, '');
+    else {
+      const from = index;
+      let depth = 0;
+      while (index < text.length && (text[index] !== ',' || depth)) {
+        if (text[index] === '(') depth++;
+        else if (text[index] === ')') depth = Math.max(0, depth - 1);
+        index++;
+      }
+      descriptor = text.slice(from, index).trim();
+    }
+    if (!source) continue;
+    const size = /^(\d+(?:\.\d+)?)([wx])$/.exec(descriptor.split(/\s+/).find(part => /[wx]$/.test(part)) ?? '');
+    candidates.push({ source, width: Number(size?.[1] ?? 1) * (size?.[2] === 'x' ? 1024 : 1) });
+  }
+  return candidates.sort((a, b) => b.width - a.width).map(candidate => candidate.source);
 }
 
 function titleText(value) {

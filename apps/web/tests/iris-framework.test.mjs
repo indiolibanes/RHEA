@@ -252,3 +252,32 @@ test('native HTMLRewriter smoke on real synthetic HTML', { skip: typeof globalTh
   assert.ok(result.pictures.some(p => p.item.file === 'https://cdn.gallery.com/assets/opaque-key'));
   assert.ok(result.links.includes(root.origin + '/post/1'));
 });
+
+test('srcset keeps commas inside image CDN URLs and picks the widest whole candidate', async () => {
+  const previous = globalThis.HTMLRewriter;
+  class ReplayRewriter {
+    handlers = new Map();
+    on(selector, handler) { this.handlers.set(selector, handler); return this; }
+    transform(response) {
+      const event = (selector, attrs) => this.handlers.get(selector).element({ getAttribute: name => attrs[name] ?? null, onEndTag() {} });
+      event('main img, article img, [role="main"] img, figure img', { alt: 'Transformed work', src: '/placeholder-thumb.png',
+        srcset: 'https://cdn.gallery.com/image/upload/w_400,h_300,c_fill/work.jpg 400w, https://cdn.gallery.com/image/upload/w_1600,h_1200,c_fill/work.jpg 1600w' });
+      event('main picture source[srcset], article picture source[srcset], figure picture source[srcset], [role="main"] picture source[srcset]',
+        { srcset: 'https://cdn.gallery.com/f_auto,q_80/other.webp 1x,https://cdn.gallery.com/f_auto,q_90/other@2x.webp 2x' });
+      event('main img, article img, [role="main"] img, figure img', { alt: 'Plain', srcset: '/plain-small.png, /plain-large.png 2x' });
+      return response;
+    }
+  }
+  globalThis.HTMLRewriter = ReplayRewriter;
+  try {
+    const result = await inspectPage(new Blob(['synthetic']), root, { url: webUrl });
+    assert.deepEqual(result.pictures.map(p => p.item.file).sort(), [
+      'https://cdn.gallery.com/f_auto,q_90/other@2x.webp',
+      'https://cdn.gallery.com/image/upload/w_1600,h_1200,c_fill/work.jpg',
+      root.origin + '/plain-large.png',
+    ]);
+  } finally {
+    if (previous === undefined) delete globalThis.HTMLRewriter;
+    else globalThis.HTMLRewriter = previous;
+  }
+});
