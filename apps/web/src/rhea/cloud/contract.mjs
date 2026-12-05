@@ -172,6 +172,7 @@ export function cloudResult(state, extra = {}, operation) {
     if (!folders || folders.length > 500 || folders.includes(null) || new Set(folders.map(item => item.id)).size !== folders.length) return cloudResult('unavailable');
     out.folders = folders;
     if (extra.readOnly === true) out.readOnly = true;
+    if (extra.viewOnly === true) out.viewOnly = true;
   }
   if (state === 'cloud_files') {
     const files = Array.isArray(extra.files) ? extra.files.map(cloudFile) : null;

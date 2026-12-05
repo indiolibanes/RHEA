@@ -100,6 +100,9 @@ test('the cloud forum must be its own private supergroup', async () => {
   const cloud = { RHEA_TELEGRAM_CLOUD_ID: '5551234567', RHEA_TELEGRAM_CLOUD_INVITE: 'https://t.me/+CloudInviteHash12' };
   assert.equal(configuration(env).cloud, undefined);
   assert.deepEqual(configuration({ ...env, ...cloud }).cloud, { channelId: '5551234567', inviteHash: 'CloudInviteHash12' });
+  const consultation = configuration({ ...env, ...cloud, RHEA_TELEGRAM_CLOUD_VIEW_ONLY: 'true' });
+  assert.equal(consultation.cloudViewOnly, true);
+  assert.deepEqual(consultation.cloud, configuration({ ...env, ...cloud }).cloud);
   assert.deepEqual(configuration({ ...env, RHEA_TELEGRAM_CLOUD_ID: '-1005551234567',
     RHEA_TELEGRAM_CLOUD_INVITE: 'CloudInviteHash12' }).cloud, configuration({ ...env, ...cloud }).cloud);
   assert.equal(configuration({ ...env, RHEA_TELEGRAM_CLOUD_ID: cloud.RHEA_TELEGRAM_CLOUD_ID }).invalidCloud, true);

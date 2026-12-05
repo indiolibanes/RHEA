@@ -95,7 +95,7 @@ export function configuration(env) {
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     rebuildEnabled,
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,
-    cloud, invalidCloud, forum,
+    cloud, invalidCloud, cloudViewOnly: env.RHEA_TELEGRAM_CLOUD_VIEW_ONLY === 'true', forum,
   };
 }
 
