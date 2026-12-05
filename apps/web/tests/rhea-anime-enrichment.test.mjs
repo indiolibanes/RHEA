@@ -2,9 +2,48 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alphabeticDestination, groupTopicDocuments, proposeAnimePreview } from '../src/rhea/library/anime-enrichment.mjs';
 import { filenameReference } from '../src/rhea/library/forum-names.mjs';
+import { episodeCoverage, episodeCoverageLines } from '../src/rhea/library/episode-coverage.mjs';
 
 const candidate = { titles: ['Re:Zero'], format: 'TV', year: 2026, episodes: 12, studios: ['Fixture studio'] };
 const document = (id, filename, extra = {}) => ({ id, kind: 'document', filename, ...extra });
+
+test('combines both topics but shows missing episodes for each fansub of a completed season', () => {
+  const make = (fansub, ...numbers) => numbers.map(episode => ({ episode, filename: `[${fansub}] Example S01E${episode}.mkv` }));
+  const current = { title: 'Example', season: 1, posts: make('First', 1, 1, 3) };
+  const incoming = { title: 'Example', posts: [...make('first', 2), ...make('Second', 1, 2, 3, 4, 5)] };
+  const candidate = { id: 1, provider: 'mal', status: 'finished_airing', format: 'TV', match: 'exact', episodes: 5 };
+  const [combined] = episodeCoverage([current, incoming], { candidateFor: () => candidate });
+  assert.deepEqual(combined.overall.gaps, []);
+  assert.deepEqual(combined.releases.map(release => [release.name, release.count, release.gaps]),
+    [['First', 3, [[4, 5]]], ['Second', 5, []]]);
+  assert.match(episodeCoverageLines(combined).join('\n'), /First · Episódios faltantes: 04–05/);
+});
+
+test('checks only observed numbering for an airing or absolute-numbered season and ignores films and subtitles', () => {
+  const group = { title: 'Example', season: 2, posts: [
+    { episode: 25, filename: '[First] example.mkv' }, { episode: 27, filename: '[Second] example.mkv' },
+    { episode: 26, filename: 'episode 26.ass' }, { episode: 25.5, filename: '[First] extra.mkv' },
+  ] };
+  const film = { ...group, film: true };
+  const ova = { ...group, edition: 'OVA' };
+  const candidate = { id: 3, provider: 'mal', status: 'currently_airing', format: 'TV', match: 'exact', episodes: 30 };
+  const [airing, extra] = episodeCoverage([group, film, ova], { candidateFor: () => candidate });
+  assert.equal(extra, undefined);
+  assert.equal(airing.total, undefined);
+  assert.deepEqual(airing.overall.gaps, [[26, 26]]);
+  assert.deepEqual(airing.releases.map(release => release.gaps), [[[26, 27]], [[25, 26]]]);
+  const [absolute] = episodeCoverage([group], { candidateFor: () => ({ ...candidate, status: 'finished_airing', episodes: 12 }) });
+  assert.equal(absolute.total, undefined);
+  assert.deepEqual(absolute.overall.gaps, [[26, 26]]);
+});
+
+test('treats gaps as possible when an unnumbered bundle could contain episodes', () => {
+  const [coverage] = episodeCoverage([{ title: 'Example', posts: [
+    { episode: 1 }, { episode: 3 }, { filename: 'complete-batch.zip' },
+  ] }]);
+  assert.equal(coverage.overall.unnumbered, 1);
+  assert.match(episodeCoverageLines(coverage)[0], /Possíveis episódios faltantes: 02/);
+});
 
 test('uses recognizable Telegram names when a work is absent from the Markdown and reports unnamed files', async () => {
   const reference = filenameReference('## Animes\n### Other Work\n- `[Group] Other Work - 01 [1080p]`');

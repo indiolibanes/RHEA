@@ -1279,6 +1279,9 @@ def scenario_reverse_audit(playwright):
     fresh_state(execute=True, reverse_audit={'expected': 3, 'actual': 2, 'matched': 2, 'missing': [1201],
                                             'sheets': [1201], 'covers': [1201], 'order': [4000],
                                             'changed': [], 'unexpected': [], 'sources': [], 'preserve': []})
+    original = TOPICS[30]
+    TOPICS[30] = [doc(2201, '[Fixture] Kestrel Archive - 01 [1080p].mkv'),
+                  doc(2202, '[Fixture] Kestrel Archive - 03 [1080p].mkv')]
     browser, page, errors = launch(playwright)
     try:
         open_requests(page)
@@ -1290,6 +1293,8 @@ def scenario_reverse_audit(playwright):
         panel.get_by_text('Ver publicações e obras a conferir').click()
         for label in ['Arquivos ou publicações que faltam', 'Fichas técnicas que faltam', 'Capas que faltam', 'Publicações fora de ordem']:
             expect(panel.get_by_role('heading', name=label)).to_be_visible()
+        expect(panel.get_by_role('heading', name='Episódios a conferir nas origens')).to_be_visible()
+        expect(panel.get_by_text('Kestrel Archive · Temporada 1 · Episódios faltantes: 02.')).to_be_visible()
         panel.get_by_role('button', name='Preparar reparo em ordem').click()
         approve = page.get_by_role('button', name='Autorizar escrita')
         expect(approve).to_be_enabled()
@@ -1307,6 +1312,7 @@ def scenario_reverse_audit(playwright):
         assert not errors, errors
     finally:
         browser.close()
+        TOPICS[30] = original
 
 
 def scenario_baseline(playwright):
