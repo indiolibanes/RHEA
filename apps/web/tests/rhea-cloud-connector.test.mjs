@@ -28,6 +28,34 @@ test('folders are the forum topics, without the General topic', async () => {
   assert.deepEqual(body.folders.map(item => item.title), ['Fotos', 'Documentos']);
 });
 
+test('the library fallback lists only organized topics and cannot write or download protected or unlisted files', async () => {
+  const forum = fakeForum({ topics: [[2, 'Letter C [NEW]'], [3, 'Letter C'], [4, 'Letter C [NEW] [REPAIR 2]']] });
+  const file = forum.add({ folder: 2, name: 'episode.mkv', bytes: Buffer.from('episode') });
+  const original = forum.add({ folder: 3, name: 'original.mkv', bytes: Buffer.from('original') });
+  const protectedFile = forum.add({ folder: 2, name: 'protected.mkv', bytes: Buffer.from('protected') });
+  forum.state.messages.get(protectedFile).noforwards = true;
+  const route = cloudControl({ cloud: { ...config.cloud, readOnly: true } }, { saved: async () => 'saved',
+    withClient: async (_, run) => run({ cloud: async () => forum.session({ readOnly: true }) }),
+    exclusive: async (_, run) => run() });
+  const call = request => route(request, new URL(request.url));
+  const download = id => get('download', '?id=' + id + '&offset=0&length=4096');
+  assert.deepEqual(await (await call(get('folders'))).json(), {
+    state: 'cloud_folders', readOnly: true, folders: [{ id: 2, title: 'Letter C [NEW]' }],
+  });
+  assert.deepEqual((await (await call(get('files', '?folder=2'))).json()).files.map(item => item.id), [file]);
+  assert.equal((await call(get('files', '?folder=3'))).status, 404);
+  assert.equal((await call(get('files', '?q=original'))).status, 404);
+  assert.equal((await call(download(original))).status, 404);
+  assert.equal((await call(download(protectedFile))).status, 404);
+  assert.equal(await (await call(download(file))).text(), 'episode');
+  const previous = forum.state.log.length;
+  for (const operation of ['newfolder', 'remove', 'uploadstart', 'uploadpart', 'uploadfinish', 'uploadcancel']) {
+    const result = await call(jsonRequest(operation, {}));
+    assert.equal((await result.json()).state, 'cloud_forbidden');
+  }
+  assert.equal(forum.state.log.length, previous);
+});
+
 test('a folder lists its files newest first and pages with a message cursor', async () => {
   const forum = fakeForum();
   for (let index = 0; index < 45; index++) forum.add({ folder: 2, name: 'f' + index + '.txt', bytes: Buffer.from('x'.repeat(index + 1)), mime: 'text/plain' });

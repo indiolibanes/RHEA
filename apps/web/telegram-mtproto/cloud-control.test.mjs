@@ -76,9 +76,14 @@ test('the cloud forum must be its own private supergroup', async () => {
   const cloud = { RHEA_TELEGRAM_CLOUD_ID: '5551234567', RHEA_TELEGRAM_CLOUD_INVITE: 'https://t.me/+CloudInviteHash12' };
   assert.equal(configuration(env).cloud, undefined);
   assert.deepEqual(configuration({ ...env, ...cloud }).cloud, { channelId: '5551234567', inviteHash: 'CloudInviteHash12' });
-  assert.throws(() => configuration({ ...env, RHEA_TELEGRAM_CLOUD_ID: cloud.RHEA_TELEGRAM_CLOUD_ID }), /cloud configuration/);
-  assert.throws(() => configuration({ ...env, ...cloud, RHEA_TELEGRAM_CLOUD_ID: env.RHEA_TELEGRAM_CHANNEL_ID }), /cloud configuration/);
-  assert.throws(() => configuration({ ...env, ...cloud, RHEA_TELEGRAM_CLOUD_INVITE: env.RHEA_TELEGRAM_CHANNEL_INVITE }), /cloud configuration/);
-  assert.throws(() => configuration({ ...env, ...cloud, RHEA_TELEGRAM_FORUM_ID: cloud.RHEA_TELEGRAM_CLOUD_ID,
-    RHEA_TELEGRAM_FORUM_INVITE: 'https://t.me/+AnotherForumHash1' }), /cloud configuration|forum configuration/);
+  assert.deepEqual(configuration({ ...env, RHEA_TELEGRAM_CLOUD_ID: '-1005551234567',
+    RHEA_TELEGRAM_CLOUD_INVITE: 'CloudInviteHash12' }).cloud, configuration({ ...env, ...cloud }).cloud);
+  assert.equal(configuration({ ...env, RHEA_TELEGRAM_CLOUD_ID: cloud.RHEA_TELEGRAM_CLOUD_ID }).invalidCloud, true);
+  assert.equal(configuration({ ...env, ...cloud, RHEA_TELEGRAM_CLOUD_ID: env.RHEA_TELEGRAM_CHANNEL_ID }).cloud, undefined);
+  assert.equal(configuration({ ...env, ...cloud, RHEA_TELEGRAM_CLOUD_INVITE: env.RHEA_TELEGRAM_CHANNEL_INVITE }).cloud, undefined);
+  const library = { RHEA_TELEGRAM_FORUM_ID: cloud.RHEA_TELEGRAM_CLOUD_ID, RHEA_TELEGRAM_FORUM_INVITE: 'https://t.me/+AnotherForumHash1' };
+  const expected = { channelId: cloud.RHEA_TELEGRAM_CLOUD_ID, inviteHash: 'AnotherForumHash1', readOnly: true };
+  assert.deepEqual(configuration({ ...env, ...library }).cloud, expected);
+  assert.deepEqual(configuration({ ...env, ...library, ...cloud }).cloud, expected);
+  assert.equal(configuration({ ...env, ...library, ...cloud }).invalidCloud, true);
 });

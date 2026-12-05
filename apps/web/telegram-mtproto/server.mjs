@@ -67,13 +67,16 @@ export function configuration(env) {
         destination.channelId === forumId;
     if (!invalidMirror) mirror = { source, destination, ...(dual && { local: { ...source, topicId: localTopicId } }) };
   }
-  const cloudId = env.RHEA_TELEGRAM_CLOUD_ID;
-  const cloudInvite = env.RHEA_TELEGRAM_CLOUD_INVITE;
-  if ((cloudId || cloudInvite) && (!id(cloudId) || !invite(cloudInvite) ||
+  const cloudId = env.RHEA_TELEGRAM_CLOUD_ID?.trim().replace(/^-100(?=[1-9]\d+$)/u, '');
+  const cloudInvite = env.RHEA_TELEGRAM_CLOUD_INVITE?.trim();
+  const cloudHash = /^(?:https:\/\/t\.me\/(?:\+|joinchat\/))?([A-Za-z0-9_-]{12,128})$/u.exec(cloudInvite ?? '')?.[1];
+  const invalidCloud = Boolean((cloudId || cloudInvite) && (!id(cloudId) || !cloudHash ||
       [env.RHEA_TELEGRAM_CHANNEL_ID, stagingId, forumId, backupId, env.RHEA_TELEGRAM_MIRROR_SOURCE_ID, env.RHEA_TELEGRAM_MIRROR_DESTINATION_ID].includes(cloudId) ||
-      [inviteHash, invite(stagingInvite), invite(forumInvite), invite(backupInvite)].includes(invite(cloudInvite)))) {
-    throw new Error('Invalid MTProto cloud configuration.');
-  }
+      [inviteHash, invite(stagingInvite), invite(forumInvite), invite(backupInvite),
+        invite(env.RHEA_TELEGRAM_MIRROR_SOURCE_INVITE), invite(env.RHEA_TELEGRAM_MIRROR_DESTINATION_INVITE)].includes(cloudHash)));
+  const forum = forumId ? { channelId: forumId, inviteHash: invite(forumInvite) } : undefined;
+  const cloud = cloudId && !invalidCloud ? { channelId: cloudId, inviteHash: cloudHash } :
+    forum && { ...forum, readOnly: true };
   const rebuildEnabled = Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot');
   if (rebuildEnabled && env.RAILWAY_ENVIRONMENT_ID) {
     const mount = env.RAILWAY_VOLUME_MOUNT_PATH;
@@ -92,14 +95,14 @@ export function configuration(env) {
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     rebuildEnabled,
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,
-    cloud: cloudId ? { channelId: cloudId, inviteHash: invite(cloudInvite) } : undefined,
-    forum: forumId ? { channelId: forumId, inviteHash: invite(forumInvite) } : undefined,
+    cloud, invalidCloud, forum,
   };
 }
 
 function start() {
   const config = configuration(process.env);
   if (config.invalidMirror) console.warn('Telegram mirror is disabled because its configuration is incomplete or invalid.');
+  if (config.invalidCloud) console.warn('Dedicated Telegram cloud configuration is incomplete or invalid. Cloud writes are disabled.');
   const store = sessionStore(config.file, config.encryptionKey, [config.actor, config.ownerId, config.channelId, config.apiId]);
   const handle = mtprotoControl(config, store, telegramClient(config));
   void handle.resumeRebuilds();

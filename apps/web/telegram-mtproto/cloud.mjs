@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { boundedBytes, cloudBigFile, cloudFile, cloudOperations, cloudPageSize, cloudPart, cloudPartCount,
   cloudPartsPerRequest, cloudInput, cloudResult, cloudName } from '../src/rhea/cloud/contract.mjs';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
+import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
+import { forumLetters } from '../src/rhea/library/forum-contract.mjs';
 
 const oneMiB = 1024 * 1024;
 const uploadTtl = 60 * 60_000;
@@ -14,11 +16,18 @@ const photoName = id => 'foto-' + id + '.jpg';
 const extensionOf = mime => ({ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4',
   'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'application/pdf': '.pdf' })[mime] ?? '';
 const ceil4096 = value => Math.ceil(value / 4096) * 4096;
+const photoSize = photo => (photo?.sizes ?? []).flatMap(item => {
+  const bytes = item.size ?? Math.max(0, ...(item.sizes ?? []));
+  return item.type && Number.isSafeInteger(bytes) && bytes > 0 ? [{ type: item.type, bytes }] : [];
+}).sort((a, b) => b.bytes - a.bytes)[0];
 
-export function cloudSession({ Api, invoke, channel, random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
+export function cloudSession({ Api, invoke, channel, readOnly = false, random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
   const peer = new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const inputChannel = new Api.InputChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const admin = right => Boolean(channel.creator || channel.adminRights?.[right]);
+  const visibleTopic = topic => topic.className === 'ForumTopic' && topic.id > 1 && !topic.hidden &&
+    (!readOnly || [...forumLetters].some(letter => alphabeticDestination(letter, [topic], undefined, 'replacement').topic));
+  const protectedMedia = item => Boolean(channel.noforwards || item?.noforwards);
 
   function folderOf(message) {
     const reply = message.replyTo;
@@ -27,7 +36,7 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
 
   // The file a message carries, or null for text, polls, stickers and anything the cloud does not manage.
   function project(message) {
-    if (message?.className !== 'Message' || !message.media || message.media.ttlSeconds) return null;
+    if (message?.className !== 'Message' || !message.media || message.media.ttlSeconds || protectedMedia(message)) return null;
     const document = message.media.document;
     const photo = message.media.photo;
     const folder = folderOf(message);
@@ -41,9 +50,8 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
       return cloudFile({ id: message.id, folder, name, size: Number(document.size), mime, date: message.date, caption });
     }
     if (photo?.className === 'Photo') {
-      const sizes = (photo.sizes ?? []).map(item => item.size ?? Math.max(0, ...(item.sizes ?? [])))
-        .filter(value => Number.isSafeInteger(value) && value > 0);
-      return cloudFile({ id: message.id, folder, name: photoName(photo.id), size: sizes.length ? Math.max(...sizes) : 0,
+      const size = photoSize(photo);
+      return size && cloudFile({ id: message.id, folder, name: photoName(photo.id), size: size.bytes,
         mime: 'image/jpeg', date: message.date, caption });
     }
     return null;
@@ -54,6 +62,11 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
     return result.messages?.find(item => item.id === id && item.className === 'Message') ?? null;
   }
 
+  async function topicById(id) {
+    const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [id] }));
+    return result.topics?.find(topic => topic.id === id && visibleTopic(topic));
+  }
+
   async function topics() {
     const list = [];
     let offset = { date: 0, id: 0, topic: 0 };
@@ -61,7 +74,7 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
       const result = await invoke(new Api.messages.GetForumTopics({ peer, offsetDate: offset.date, offsetId: offset.id,
         offsetTopic: offset.topic, limit: 100 }));
       const batch = (result.topics ?? []).filter(topic => topic.className === 'ForumTopic');
-      for (const topic of batch) if (topic.id > 1 && !topic.hidden && !list.some(item => item.id === topic.id)) {
+      for (const topic of batch) if (visibleTopic(topic) && !list.some(item => item.id === topic.id)) {
         list.push({ id: topic.id, title: topic.title, closed: topic.closed === true });
       }
       const last = batch.at(-1);
@@ -77,12 +90,13 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
       return { state: 'cloud_folders', folders: await topics() };
     },
     async hasFolder(id) {
-      const result = await invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [id] }));
-      return Boolean(result.topics?.some(topic => topic.className === 'ForumTopic' && topic.id === id && !topic.hidden && !topic.closed));
+      const topic = await topicById(id);
+      return Boolean(topic && !topic.closed);
     },
     async files({ folder, before, q }) {
       let result;
       try {
+        if (readOnly && (!folder || !await topicById(folder))) return { state: 'cloud_not_found' };
         result = q ? await invoke(new Api.messages.Search({ peer, q, filter: new Api.InputMessagesFilterEmpty(),
           minDate: 0, maxDate: 0, offsetId: before, addOffset: 0, limit: cloudPageSize, maxId: 0, minId: 0, hash: 0,
           ...(folder && { topMsgId: folder }) })) :
@@ -93,7 +107,8 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
         throw error;
       }
       const raw = Array.isArray(result.messages) ? result.messages : [];
-      const files = raw.map(project).filter(Boolean).filter((file, index, all) => all.findIndex(item => item.id === file.id) === index);
+      const files = raw.map(project).filter(file => file && (!folder || file.folder === folder))
+        .filter((file, index, all) => all.findIndex(item => item.id === file.id) === index);
       const last = raw.at(-1);
       return { state: 'cloud_files', files, next: raw.length >= cloudPageSize && last ? last.id : null };
     },
@@ -102,12 +117,13 @@ export function cloudSession({ Api, invoke, channel, random = () => randomBytes(
       const item = await message(id);
       const file = project(item);
       if (!file) return { state: 'cloud_not_found' };
+      if (readOnly && !await topicById(file.folder)) return { state: 'cloud_not_found' };
       const document = item.media.document;
       const photo = item.media.photo;
       const location = document ?
         new Api.InputDocumentFileLocation({ id: document.id, accessHash: document.accessHash, fileReference: document.fileReference, thumbSize: '' }) :
         new Api.InputPhotoFileLocation({ id: photo.id, accessHash: photo.accessHash, fileReference: photo.fileReference,
-          thumbSize: photo.sizes.filter(size => size.type).at(-1)?.type ?? 'y' });
+          thumbSize: photoSize(photo).type });
       const wanted = Math.max(0, Math.min(length, file.size - offset));
       const chunks = [];
       let have = 0;
@@ -185,6 +201,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
     const operation = /^\/v1\/cloud\/([a-z]+)$/.exec(url.pathname)?.[1];
     if (!operation || cloudOperations[operation] !== request.method) return cloudResult('invalid_request');
     if (!config.cloud) return cloudResult('cloud_disabled');
+    if (config.cloud.readOnly && request.method !== 'GET') return cloudResult('cloud_forbidden');
     let value;
     let bytes;
     try {
@@ -202,7 +219,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
       return cloudResult('cloud_cancelled', {}, operation);
     }
     let outcome;
-    if (operation === 'folders') outcome = await session(['read'], cloud => cloud.folders());
+    if (operation === 'folders') outcome = await session(['read'], async cloud => ({ ...await cloud.folders(), readOnly: config.cloud.readOnly }));
     else if (operation === 'files') outcome = await session(['read'], cloud => cloud.files(input));
     else if (operation === 'newfolder') outcome = await session(['read', 'write'], cloud => cloud.createFolder(input));
     else if (operation === 'remove') outcome = await session(['read', 'write'], cloud => cloud.remove(input));

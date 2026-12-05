@@ -28,8 +28,9 @@ test('every operation validates its own input and nothing else', () => {
     assert.equal(cloudInput('files', q(bad), undefined), null, bad);
   }
   assert.deepEqual(cloudInput('download', q('id=5&offset=4096&length=4096'), undefined), { id: 5, offset: 4096, length: 4096 });
+  assert.equal(cloudInput('download', q('id=5&offset=' + (cloudMaxBytes + 4096) + '&length=4096')).offset, cloudMaxBytes + 4096);
   for (const bad of ['id=5&offset=1&length=4096', 'id=5&offset=0&length=0', 'id=5&offset=0&length=' + (cloudChunk + 4096),
-    'id=0&offset=0&length=4096', 'id=5&offset=' + (cloudMaxBytes + 4096) + '&length=4096', 'id=5&offset=0&length=4096&x=1']) {
+    'id=0&offset=0&length=4096', 'id=5&offset=' + (4 * 1024 ** 3 + 4096) + '&length=4096', 'id=5&offset=0&length=4096&x=1']) {
     assert.equal(cloudInput('download', q(bad), undefined), null, bad);
   }
   const start = { name: ' a/b.bin ', size: 10, mime: 'Image/PNG', folder: 2 };

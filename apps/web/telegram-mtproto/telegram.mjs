@@ -243,12 +243,12 @@ export function telegramClient(config, makeClient = (session, options) =>
             if (!Number.isInteger(id) || id <= 1) return blocked('unverified');
             return verifyOpen(id, title);
           },
-          // The cloud drive: a separate private forum supergroup, verified like every other scope.
+          // A dedicated forum accepts writes. The library forum serves organized topics in read-only mode.
           async cloud() {
             if (!config.cloud || !await isOwner()) return null;
             const channel = await privateChat(config.cloud);
             if (!channel?.megagroup || !channel.forum || channel.broadcast) return null;
-            return cloudSession({ Api, invoke, channel });
+            return cloudSession({ Api, invoke, channel, readOnly: config.cloud.readOnly });
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {
