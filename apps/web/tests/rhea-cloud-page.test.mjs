@@ -35,6 +35,11 @@ test('the controls are labelled and the tabs follow the tabs pattern', () => {
   assert.match(css, /:focus-visible/);
 });
 
+test('no readable text drops below .75rem, the floor the Private enforces', () => {
+  const small = [...css.matchAll(/font(?:-size)?:[^;}]*?(?:^|\s)(\.\d+|0\.\d+)rem/g)].filter(match => Number(match[1]) < .75);
+  assert.deepEqual(small.map(match => match[0]), []);
+});
+
 test('names from Telegram only enter the page as text', () => {
   const view = modules['view.mjs'];
   assert.match(view, /node\.textContent = text/);
