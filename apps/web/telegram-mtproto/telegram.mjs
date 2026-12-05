@@ -10,6 +10,7 @@ import { forumReader, topicEmptiness } from './forum.mjs';
 import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
 import { cloudSession } from './cloud.mjs';
+import { cloudCatalog } from './cloud-catalog.mjs';
 
 function stagePost(post) {
   const document = post.media?.document;
@@ -96,12 +97,12 @@ export function telegramClient(config, makeClient = (session, options) =>
       }
     };
     const fresh = at => peerCacheMs > 0 && Date.now() - at < peerCacheMs;
-    const isOwner = async () => {
-      if (entry.owner && fresh(entry.owner.at)) return entry.owner.value;
+    const owner = async () => {
+      if (entry.owner && fresh(entry.owner.at)) return entry.owner;
       const [me] = await invoke(new Api.users.GetUsers({ id: [new Api.InputUserSelf()] }));
-      const value = Boolean(me && !me.bot && me.id?.toString() === config.ownerId);
-      entry.owner = { value, at: Date.now() };
-      return value;
+      entry.owner = { verified: Boolean(me && !me.bot && me.id?.toString() === config.ownerId),
+        premium: me?.premium === true, at: Date.now() };
+      return entry.owner;
     };
     const privateChat = async ({ inviteHash, channelId }, { refresh = false } = {}) => {
       const cached = entry.chats.get(inviteHash);
@@ -117,10 +118,12 @@ export function telegramClient(config, makeClient = (session, options) =>
       entry.chats.set(inviteHash, { channel, at: Date.now() });
       return channel;
     };
-    return build({ client, session, invoke, isOwner, privateChat });
+    return build({ client, session, invoke, owner, privateChat });
   }
 
-  function build({ client, session, invoke, isOwner, privateChat }) {
+  function build({ client, session, invoke, owner, privateChat }) {
+        const isOwner = async () => (await owner()).verified;
+        const catalog = cloudCatalog(config, { Api, invoke, privateChat });
         const privateChannel = async scope => {
           const channel = await privateChat(scope);
           return channel?.broadcast === true && !channel.megagroup ? channel : null;
@@ -245,10 +248,15 @@ export function telegramClient(config, makeClient = (session, options) =>
           },
           // A dedicated forum accepts writes. The library forum serves organized topics in read-only mode.
           async cloud() {
-            if (!config.cloud || !await isOwner()) return null;
+            if (!config.cloud) return null;
+            const account = await owner();
+            if (!account.verified) return null;
             const channel = await privateChat(config.cloud);
             if (!channel?.megagroup || !channel.forum || channel.broadcast) return null;
-            return cloudSession({ Api, invoke, channel, readOnly: config.cloud.readOnly });
+            return cloudSession({ Api, invoke, channel, readOnly: config.cloud.readOnly, premium: account.premium });
+          },
+          async cloudCatalog() {
+            return config.cloudViewOnly && await isOwner() ? catalog : null;
           },
           async catalogCaptions(input) {
             if (!config.rebuildEnabled || input.channelId !== config.forum?.channelId || !await isOwner()) {

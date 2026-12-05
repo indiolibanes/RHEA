@@ -64,6 +64,23 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
           </div>
         </section>
 
+        <section class="tc-card tc-catalog" id="tc-catalog" aria-label="Consulta da Nuvem" hidden>
+          <form class="tc-catalog-filters" id="tc-catalog-filters">
+            <label><span>Buscar</span><input id="tc-catalog-query" type="search" maxlength="80" placeholder="Título, arquivo, temporada ou fansub" autocomplete="off"></label>
+            <label><span>Origem</span><select id="tc-catalog-source"></select></label>
+            <label><span>Tópico</span><select id="tc-catalog-folder"></select></label>
+            <label><span>Letra</span><select id="tc-catalog-letter"><option value="">A–Z e números</option>{[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'].map(letter => <option value={letter}>{letter}</option>)}</select></label>
+            <button class="tc-primary" type="submit">Buscar</button>
+            <button class="tc-btn" type="button" id="tc-catalog-refresh">Atualizar origens</button>
+          </form>
+          <ul class="tc-catalog-origins" id="tc-catalog-origins" aria-label="Estado das origens"></ul>
+          <p class="tc-hint" id="tc-catalog-status" role="status"></p>
+          <p class="tc-hint" id="tc-catalog-coverage"></p>
+          <ul class="tc-files" id="tc-catalog-list" aria-label="Arquivos encontrados"></ul>
+          <p class="tc-empty" id="tc-catalog-empty"></p>
+          <button class="tc-btn tc-more" id="tc-catalog-more" type="button" hidden>Carregar mais</button>
+        </section>
+
         <div class="tc-app" id="tc-app" hidden>
           <div class="tc-tabs" id="tc-tabs" role="tablist" aria-label="Baixar ou enviar arquivos">
             <button class="tc-tab" id="tc-tab-down" role="tab" type="button" aria-selected="true" aria-controls="tc-panel-down"><span id="tc-tab-down-icon" data-icon="download"></span><span id="tc-tab-down-label">Baixar</span><span class="tc-badge" id="tc-badge-down" hidden>0</span></button>
@@ -122,7 +139,7 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
               <label class="tc-drop" id="tc-drop" for="tc-pick">
                 <span class="tc-drop-art" aria-hidden="true"><span data-icon="cloud"></span><span data-icon="upload"></span></span>
                 <strong>Solte os arquivos aqui</strong>
-                <span>ou toque para escolher. Até 2000 MB por arquivo, em partes de 512 KB.</span>
+                <span id="tc-upload-hint">ou toque para escolher.</span>
                 <input id="tc-pick" type="file" multiple>
               </label>
               <label class="tc-caption-field"><span>Legenda opcional para este envio</span><input id="tc-caption" type="text" maxlength="400" autocomplete="off" placeholder="Aparece abaixo do arquivo no Telegram"></label>

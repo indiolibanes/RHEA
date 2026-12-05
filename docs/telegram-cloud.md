@@ -6,6 +6,7 @@ Página independente da RHEA em que o Telegram é apenas o armazenamento. Não u
 
 - Um grupo privado do Telegram com **Tópicos** ativos (supergrupo fórum), exclusivo para a nuvem.
 - Cada tópico é uma **pasta**; cada arquivo é um documento enviado dentro do tópico. O tópico "Geral" não aparece. Não há pastas aninhadas.
+- Na Nuvem, as pastas aparecem em ordem alfabética. Os envios usam o formato de documento, inclusive para fotos e vídeos, para preservar os bytes do arquivo original.
 - O nome, a legenda e o tamanho vêm do próprio Telegram. Nada é guardado fora dele.
 
 ## Configuração
@@ -20,11 +21,17 @@ Uma configuração dedicada incompleta ou inválida desabilita as escritas da Nu
 
 Para usar a interface só para consulta, defina `RHEA_TELEGRAM_CLOUD_VIEW_ONLY=true` no leitor. A Nuvem lista tópicos e metadados de arquivos, mas rejeita downloads, envios, exclusões e criação de tópicos pela API. Use o Telegram para criar tópicos e transferir arquivos. A Biblioteca e as reconstruções continuam com suas próprias permissões.
 
+Nesse modo, a página consulta o fórum do acervo, o backup e o grupo dedicado, quando configurados. Requests, tópicos originais e tópicos organizados mantêm suas próprias localizações. Os links de publicação são destinados à conta autenticada no Private. O catálogo não publica convites e só aceita origens identificadas na configuração e verificadas pelo leitor. Itens protegidos e tópicos ocultos ficam fora da consulta. O canal de teste e os escopos de espelho usados apenas por operações especializadas permanecem nas rotas que já os autorizam.
+
+Cada pesquisa trabalha com páginas de metadados do Telegram. O conector informa quando uma origem está indisponível, protegida ou parcial. O resultado não é um inventário integral. A mesma mídia pode aparecer em várias publicações, com links individuais. Versões diferentes permanecem visíveis, e ausência de um resultado de busca não comprova que uma cópia falhou. Use a auditoria de episódios na Biblioteca para conferir calendário e fansub e a auditoria inversa para conferir cópias previstas pelo processo de reconstrução.
+
+Para uma eventual cópia seletiva, `telegram-mtproto/cloud-transfer-plan.mjs` prepara uma amostra com tópicos mapeados, preserva álbuns completos e exige confirmação no destino. O adaptador de encaminhamento fica fora da API e só usa referências já verificadas. A execução real exige autorização e uma conferência de inventário e permissões. Os originais continuam nas origens.
+
 ## Limites
 
 | Item | Valor |
 | --- | --- |
-| Tamanho máximo por arquivo | 2000 MB |
+| Tamanho máximo por arquivo | 2000 MiB em conta padrão e 4000 MiB na conta Telegram Premium conectada ao leitor |
 | Parte de envio | 512 KB, até 4 por requisição |
 | Bloco de download | 2 MiB |
 | Itens por página | 40 |

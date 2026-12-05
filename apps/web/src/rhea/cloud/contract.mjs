@@ -6,22 +6,28 @@ export const cloudPart = 512 * 1024;
 // A browser request carries up to four upload parts (2 MiB) and returns up to 2 MiB of a download.
 export const cloudPartsPerRequest = 4;
 export const cloudChunk = 2 * 1024 * 1024;
-// Telegram's own ceiling for an account without Premium (2000 MiB).
-export const cloudMaxBytes = 2000 * 1024 * 1024;
+// Telegram permits 4000 parts on standard accounts and 8000 on Premium accounts.
+export const cloudStandardMaxBytes = 4000 * cloudPart;
+export const cloudMaxBytes = 8000 * cloudPart;
 const cloudDownloadMaxBytes = 4 * 1024 ** 3;
 export const cloudPageSize = 40;
 export const cloudBigFile = 10 * 1024 * 1024;
 export const cloudResponseLimit = 256 * 1024;
+export const catalogSources = Object.freeze(['archive', 'backup', 'hosting']);
+export const catalogRoles = Object.freeze({ archive: ['original', 'requests', 'organized'], backup: ['backup'], hosting: ['hosting'] });
+export const catalogTopicLimit = 120;
 
 const GET = 'GET';
 const POST = 'POST';
 export const cloudOperations = Object.freeze({
   folders: GET, files: GET, newfolder: POST, remove: POST, download: GET,
+  catalog: GET, entries: GET,
   uploadstart: POST, uploadpart: POST, uploadfinish: POST, uploadcancel: POST,
 });
 
 const statuses = {
   unconfigured: 200, disconnected: 200, cloud_folders: 200, cloud_files: 200, cloud_folder: 200,
+  cloud_catalog: 200, cloud_entries: 200,
   cloud_upload: 200, cloud_uploaded: 200, cloud_removed: 200, cloud_cancelled: 200,
   access_required: 401, not_allowed: 403, cloud_not_found: 404, method_not_allowed: 405, invalid_request: 400,
   cloud_too_large: 413, cloud_disabled: 409, cloud_unavailable: 409, cloud_forbidden: 409, cloud_changed: 409,
@@ -85,6 +91,16 @@ export function cloudInput(operation, query, value) {
   const only = allowed => keys.every(key => allowed.includes(key)) && new Set(keys).size === keys.length;
   switch (operation) {
     case 'folders': return keys.length === 0 ? {} : null;
+    case 'catalog': return keys.length === 0 ? {} : null;
+    case 'entries': {
+      if (!only(['source', 'folder', 'before', 'q'])) return null;
+      const source = params.get('source');
+      const folder = params.has('folder') ? identifier(params.get('folder')) : null;
+      const before = params.has('before') ? integer(params.get('before'), 2_147_483_647) : 0;
+      const q = cloudName(params.get('q') ?? '', 80);
+      return catalogSources.includes(source) && (!params.has('folder') || folder) && before !== null && (folder || q) ?
+        { source, ...(folder && { folder }), before, ...(q && { q }) } : null;
+    }
     case 'files': {
       if (!only(['folder', 'before', 'q'])) return null;
       const folder = params.has('folder') ? identifier(params.get('folder')) : null;
@@ -152,9 +168,38 @@ export function cloudFolder(value) {
     ...(value.closed === true && { closed: true }) };
 }
 
+const catalogStatus = value => ['ready', 'partial', 'unavailable', 'blocked'].includes(value);
+const catalogLink = (value, id) => typeof value === 'string' &&
+  new RegExp('^https://t\\.me/c/[1-9][0-9]{1,18}/' + id + '$').test(value) ? value : undefined;
+function catalogTopic(value, source) {
+  if (!value || !cloudId(value.id) || !catalogRoles[source]?.includes(value.role) ||
+      (value.id === 1 && value.role !== 'requests')) return null;
+  const title = cloudName(value.title, 128);
+  const link = catalogLink(value.link, value.id);
+  return title && link ? { id: value.id, title, link, role: value.role, ...(value.closed === true && { closed: true }) } : null;
+}
+
+function catalogFile(value, source) {
+  const file = cloudFile(value);
+  if (!file || !catalogRoles[source]?.includes(value.role) ||
+      (file.folder === 1 && value.role !== 'requests')) return null;
+  const media = uploadToken(value.media) ? value.media : undefined;
+  const link = catalogLink(value.link, file.id);
+  const topic = cloudName(value.topic, 128);
+  if (!media || !link || !topic) return null;
+  const title = cloudName(value.title, 120);
+  const fansub = cloudName(value.fansub, 80);
+  const season = Number.isInteger(value.season) && value.season >= 0 && value.season <= 999 ? value.season : undefined;
+  const episode = Number.isSafeInteger(value.episode) && value.episode >= 0 && value.episode <= 99999 ? value.episode : undefined;
+  return { ...file, source, media, link, topic, role: value.role, ...(title && { title }), ...(fansub && { fansub }),
+    ...(uploadToken(value.album) && { album: value.album }),
+    ...(season !== undefined && { season }), ...(episode !== undefined && { episode }) };
+}
+
 // The only response bodies the browser ever sees. `operation` pins each state to the route that may produce it.
 const allowed = {
   folders: ['cloud_folders'], files: ['cloud_files'], newfolder: ['cloud_folder'], remove: ['cloud_removed'],
+  catalog: ['cloud_catalog'], entries: ['cloud_entries'],
   uploadstart: ['cloud_upload'], uploadpart: ['cloud_upload'], uploadfinish: ['cloud_uploaded'], uploadcancel: ['cloud_cancelled'],
   download: [],
 };
@@ -167,12 +212,35 @@ export function cloudResult(state, extra = {}, operation) {
   if (!status) return cloudResult('unavailable');
   if (operation && !everywhere.includes(state) && !(allowed[operation] ?? []).includes(state)) return cloudResult('unavailable');
   const out = { state };
+  if (state === 'cloud_catalog') {
+    if (!Array.isArray(extra.sources) || extra.sources.length > catalogSources.length || !long(extra.checkedAt)) return cloudResult('unavailable');
+    out.checkedAt = extra.checkedAt;
+    out.sources = [];
+    for (const source of extra.sources) {
+      if (!source || !catalogSources.includes(source.key) || !catalogStatus(source.status) ||
+          !Array.isArray(source.topics) || source.topics.length > catalogTopicLimit || out.sources.some(row => row.key === source.key)) return cloudResult('unavailable');
+      const topics = source.topics.map(topic => catalogTopic(topic, source.key));
+      if (topics.includes(null) || new Set(topics.map(topic => topic.id)).size !== topics.length) return cloudResult('unavailable');
+      out.sources.push({ key: source.key, status: source.status, topics });
+    }
+  }
+  if (state === 'cloud_entries') {
+    const { source, status: coverage, next } = extra;
+    if (!catalogSources.includes(source) || !catalogStatus(coverage) || !long(extra.checkedAt) ||
+        !(next === null || cloudId(next)) || !Array.isArray(extra.files) || extra.files.length > cloudPageSize) return cloudResult('unavailable');
+    const files = extra.files.map(file => catalogFile(file, source));
+    if (files.includes(null) || new Set(files.map(file => file.id)).size !== files.length) return cloudResult('unavailable');
+    Object.assign(out, { source, status: coverage, next, files, checkedAt: extra.checkedAt });
+  }
   if (state === 'cloud_folders') {
     const folders = Array.isArray(extra.folders) ? extra.folders.map(cloudFolder) : null;
     if (!folders || folders.length > 500 || folders.includes(null) || new Set(folders.map(item => item.id)).size !== folders.length) return cloudResult('unavailable');
     out.folders = folders;
     if (extra.readOnly === true) out.readOnly = true;
     if (extra.viewOnly === true) out.viewOnly = true;
+    if (!out.readOnly && !out.viewOnly && (extra.uploadMaxBytes === cloudStandardMaxBytes || extra.uploadMaxBytes === cloudMaxBytes)) {
+      out.uploadMaxBytes = extra.uploadMaxBytes;
+    }
   }
   if (state === 'cloud_files') {
     const files = Array.isArray(extra.files) ? extra.files.map(cloudFile) : null;

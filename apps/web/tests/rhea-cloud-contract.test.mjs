@@ -51,6 +51,10 @@ test('responses are rebuilt field by field and pinned to the route that may prod
   assert.deepEqual(await folders.json(), { state: 'cloud_folders', folders: [{ id: 2, title: 'Fotos', closed: true }] });
   const consultation = cloudResult('cloud_folders', { folders: [], viewOnly: true }, 'folders');
   assert.deepEqual(await consultation.json(), { state: 'cloud_folders', folders: [], viewOnly: true });
+  const uploadLimit = extra => cloudResult('cloud_folders', { folders: [], ...extra }, 'folders').json();
+  assert.equal((await uploadLimit({ uploadMaxBytes: cloudMaxBytes })).uploadMaxBytes, cloudMaxBytes);
+  assert.equal((await uploadLimit({ uploadMaxBytes: cloudMaxBytes + 1 })).uploadMaxBytes, undefined);
+  assert.equal((await uploadLimit({ uploadMaxBytes: cloudMaxBytes, readOnly: true })).uploadMaxBytes, undefined);
   assert.equal(cloudResult('cloud_folders', { folders: [] }, 'files').status, 503);
   assert.equal(cloudResult('cloud_files', { files: [], next: 'x' }, 'files').status, 503);
   assert.equal(cloudResult('cloud_files', { files: [{ id: 1, folder: 2, name: 'a', size: -1 }], next: null }, 'files').status, 503);

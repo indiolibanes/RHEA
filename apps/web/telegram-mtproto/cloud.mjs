@@ -2,12 +2,13 @@
 // `cloudSession` talks MTProto for one verified supergroup (the `Api` constructors are injected, so the tests need no
 // Telegram client). `cloudControl` is the HTTP surface the Pages Function reaches; it serializes with the rest of the
 // connector through `exclusive`, so a cloud request never overlaps a library batch.
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { boundedBytes, cloudBigFile, cloudFile, cloudOperations, cloudPageSize, cloudPart, cloudPartCount,
-  cloudPartsPerRequest, cloudInput, cloudResult, cloudName } from '../src/rhea/cloud/contract.mjs';
+  cloudPartsPerRequest, cloudInput, cloudMaxBytes, cloudResult, cloudName, cloudStandardMaxBytes } from '../src/rhea/cloud/contract.mjs';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { alphabeticDestination } from '../src/rhea/library/anime-enrichment.mjs';
 import { forumLetters } from '../src/rhea/library/forum-contract.mjs';
+import { belongsToGeneral } from './forum.mjs';
 
 const oneMiB = 1024 * 1024;
 const uploadTtl = 60 * 60_000;
@@ -21,17 +22,31 @@ const photoSize = photo => (photo?.sizes ?? []).flatMap(item => {
   return item.type && Number.isSafeInteger(bytes) && bytes > 0 ? [{ type: item.type, bytes }] : [];
 }).sort((a, b) => b.bytes - a.bytes)[0];
 
-export function cloudSession({ Api, invoke, channel, readOnly = false, random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
+export function cloudSession({ Api, invoke, channel, readOnly = false, premium = false, catalogKey, includeRequests = false,
+  random = () => randomBytes(8).readBigInt64LE(), now = () => Math.floor(Date.now() / 1000) }) {
   const peer = new Api.InputPeerChannel({ channelId: channel.id, accessHash: channel.accessHash });
   const inputChannel = new Api.InputChannel({ channelId: channel.id, accessHash: channel.accessHash });
+  const uploadMaxBytes = premium ? cloudMaxBytes : cloudStandardMaxBytes;
   const admin = right => Boolean(channel.creator || channel.adminRights?.[right]);
-  const visibleTopic = topic => topic.className === 'ForumTopic' && topic.id > 1 && !topic.hidden &&
+  const visibleTopic = topic => topic.className === 'ForumTopic' && !topic.hidden && (topic.id > 1 ||
+    includeRequests && topic.id === 1 && topic.title?.normalize('NFKC').trim().toLowerCase() === 'requests') &&
     (!readOnly || [...forumLetters].some(letter => alphabeticDestination(letter, [topic], undefined, 'replacement').topic));
   const protectedMedia = item => Boolean(channel.noforwards || item?.noforwards);
 
   function folderOf(message) {
+    if (catalogKey && belongsToGeneral(message)) return 1;
     const reply = message.replyTo;
     return reply ? (reply.replyToTopId ?? reply.replyToMsgId) : 1;
+  }
+
+  function indexedFile(file, media, message) {
+    if (!file || !catalogKey) return file;
+    const id = media.id?.toString();
+    if (!/^-?\d{1,20}$/.test(id ?? '')) return null;
+    const fingerprint = value => createHmac('sha256', catalogKey).update(value).digest('base64url').slice(0, 22);
+    const group = message.groupedId?.toString();
+    return { ...file, media: fingerprint(`telegram-catalog:${media.className}:${id}:${file.size}`),
+      ...(group && { album: fingerprint(`telegram-album:${channel.id}:${file.folder}:${group}`) }) };
   }
 
   // The file a message carries, or null for text, polls, stickers and anything the cloud does not manage.
@@ -47,12 +62,12 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, random = 
       if (attributes.some(item => item.className === 'DocumentAttributeSticker' || item.className === 'DocumentAttributeCustomEmoji')) return null;
       const mime = document.mimeType;
       const name = fileName || 'arquivo-' + message.id + extensionOf(mime);
-      return cloudFile({ id: message.id, folder, name, size: Number(document.size), mime, date: message.date, caption });
+      return indexedFile(cloudFile({ id: message.id, folder, name, size: Number(document.size), mime, date: message.date, caption }), document, message);
     }
     if (photo?.className === 'Photo') {
       const size = photoSize(photo);
-      return size && cloudFile({ id: message.id, folder, name: photoName(photo.id), size: size.bytes,
-        mime: 'image/jpeg', date: message.date, caption });
+      return size && indexedFile(cloudFile({ id: message.id, folder, name: photoName(photo.id), size: size.bytes,
+        mime: 'image/jpeg', date: message.date, caption }), photo, message);
     }
     return null;
   }
@@ -67,27 +82,34 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, random = 
     return result.topics?.find(topic => topic.id === id && visibleTopic(topic));
   }
 
-  async function topics() {
+  async function scanTopics(limit = Infinity, maxPages = 6) {
     const list = [];
     let offset = { date: 0, id: 0, topic: 0 };
-    for (let page = 0; page < 6; page++) {
+    for (let page = 0; page < maxPages; page++) {
       const result = await invoke(new Api.messages.GetForumTopics({ peer, offsetDate: offset.date, offsetId: offset.id,
         offsetTopic: offset.topic, limit: 100 }));
       const batch = (result.topics ?? []).filter(topic => topic.className === 'ForumTopic');
       for (const topic of batch) if (visibleTopic(topic) && !list.some(item => item.id === topic.id)) {
         list.push({ id: topic.id, title: topic.title, closed: topic.closed === true });
+        if (list.length > limit) return { topics: list.slice(0, limit), partial: true };
       }
       const last = batch.at(-1);
-      if (!last || batch.length < 100) break;
-      offset = { date: last.date, id: last.topMessage, topic: last.id };
+      if (!last || (batch.length < 100 && !(result.count > (page + 1) * 100))) return { topics: list, partial: false };
+      const date = catalogKey && !result.orderByCreateDate ? result.messages?.find(row => row.id === last.topMessage)?.date : last.date;
+      if (!Number.isInteger(date) || !Number.isInteger(last.topMessage) || last.id === offset.topic) return { topics: list, partial: true };
+      offset = { date, id: last.topMessage, topic: last.id };
     }
-    return list;
+    return { topics: list, partial: true };
   }
+  const topics = async () => (await scanTopics()).topics;
 
   return {
     topics,
+    scanTopics,
+    topicById,
+    uploadMaxBytes,
     async folders() {
-      return { state: 'cloud_folders', folders: await topics() };
+      return { state: 'cloud_folders', folders: await topics(), uploadMaxBytes };
     },
     async hasFolder(id) {
       const topic = await topicById(id);
@@ -110,7 +132,8 @@ export function cloudSession({ Api, invoke, channel, readOnly = false, random = 
       const files = raw.map(project).filter(file => file && (!folder || file.folder === folder))
         .filter((file, index, all) => all.findIndex(item => item.id === file.id) === index);
       const last = raw.at(-1);
-      return { state: 'cloud_files', files, next: raw.length >= cloudPageSize && last ? last.id : null };
+      const next = raw.length >= cloudPageSize && last && (!catalogKey || !before || last.id < before) ? last.id : null;
+      return { state: 'cloud_files', files, next, ...(catalogKey && { partial: raw.length >= cloudPageSize || raw.some(protectedMedia) }) };
     },
     // Reads [offset, offset + length) of one file in Telegram's own request sizes (1 MiB, never across a 1 MiB boundary).
     async read({ id, offset, length }) {
@@ -201,6 +224,21 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
   return async function route(request, url) {
     const operation = /^\/v1\/cloud\/([a-z]+)$/.exec(url.pathname)?.[1];
     if (!operation || cloudOperations[operation] !== request.method) return cloudResult('invalid_request');
+    if (operation === 'catalog' || operation === 'entries') {
+      if (!config.cloudViewOnly) return cloudResult('cloud_forbidden');
+      const input = cloudInput(operation, url.searchParams);
+      if (!input) return cloudResult('invalid_request');
+      const result = await exclusive(['read'], async () => {
+        const token = await saved();
+        if (!token) return { state: 'disconnected' };
+        return withClient(token, async client => {
+          const catalog = await client.cloudCatalog?.();
+          if (!catalog) return { state: 'cloud_unavailable' };
+          return operation === 'catalog' ? catalog.inventory() : catalog.entries(input);
+        });
+      });
+      return cloudResult(result?.state, result, operation);
+    }
     if (!config.cloud) return cloudResult('cloud_disabled');
     if (config.cloudViewOnly && operation !== 'folders' && operation !== 'files') return cloudResult('cloud_forbidden');
     if (config.cloud.readOnly && request.method !== 'GET') return cloudResult('cloud_forbidden');
@@ -230,6 +268,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
     else if (operation === 'download') outcome = await session(['read'], cloud => cloud.read(input));
     else if (operation === 'uploadstart') {
       outcome = await session(['read'], async cloud => {
+        if (input.size > (cloud.uploadMaxBytes ?? cloudStandardMaxBytes)) return { state: 'cloud_too_large' };
         if (!await cloud.hasFolder(input.folder)) return { state: 'cloud_not_found' };
         while (uploads.size >= maxUploads) uploads.delete(uploads.keys().next().value);
         const id = newToken();
