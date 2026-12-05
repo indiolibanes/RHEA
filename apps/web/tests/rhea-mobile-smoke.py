@@ -102,6 +102,10 @@ def mock(route):
     action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
+        if operation == 'rebuildcheckstatus':
+            assert request.method == 'GET'
+            route.fulfill(json={'state': 'rebuild_check_idle'})
+            return
         if operation == 'rebuildqueue':
             assert request.method == 'GET'
             route.fulfill(status=409, json={'state': 'mirror_disabled'})

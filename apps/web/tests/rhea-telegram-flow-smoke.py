@@ -108,8 +108,16 @@ def respond(route):
         route.fulfill(status=status, json=payload, headers={'Content-Type': 'application/json'})
         return
     operation = re.search(r'op=([a-z]+)', url).group(1)
-    calls.append(operation)
     data = request.post_data_json if request.post_data else None
+    if operation == 'rebuildcheckstatus':
+        assert request.method == 'GET'
+        route.fulfill(json={'state': 'rebuild_check_idle'})
+        return
+    if operation == 'rebuildcheck':
+        assert request.method == 'POST' and 'confirm' not in data
+        operation = 'rebuildpreview'
+        data = data['selection']
+    calls.append(operation)
     if operation == 'status':
         route.fulfill(json={'state': 'connected'})
     elif operation == 'catalogcaptions':
