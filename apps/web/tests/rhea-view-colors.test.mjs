@@ -76,7 +76,11 @@ for (const [selector, tokens] of blocks()) {
   });
 
   test(`${selector}: ${dark ? 'white' : 'deep'} details`, () => {
-    if (dark) {
+    if (dark && selector.includes("'telegram'")) {
+      // Telegram keeps one signal colour (its blue) on an ink ground instead of white details on a blue ground.
+      assert.equal(rgb(tokens['--color-accent']).join(), '91,188,240');
+      assert.equal(rgb(tokens['--color-text-heading']).join(), '255,255,255');
+    } else if (dark) {
       assert.equal(rgb(tokens['--color-accent']).join(), '255,255,255');
       assert.equal(rgb(tokens['--color-text-heading']).join(), '255,255,255');
     } else {
