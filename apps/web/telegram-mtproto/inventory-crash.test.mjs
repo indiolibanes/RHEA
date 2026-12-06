@@ -244,3 +244,22 @@ test('writer contention cannot replace a checkpoint paused immediately before re
   await until(() => owner.get(id), row => row.state === 'completed', 'committed result');
   assertCheckpoint(await stored(directory));
 });
+
+test('an uncertain directory sync fences the live instance until restart reloads the committed record', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'rhea-sync-error-'));
+  const first = reader(directory, { RHEA_CRASH_AT: 'dir_sync_error' });
+  t.after(async () => { await first.kill(); await rm(directory, { recursive: true, force: true }); });
+  await first.ready;
+  assert.equal((await first.start()).status, 503);
+  assert.equal((await first.start()).status, 503);
+  assert.equal((await stored(directory)).id, id);
+  await assert.rejects(reader(directory).ready);
+  await first.kill();
+  const recovered = reader(directory);
+  try {
+    await recovered.ready;
+    assert.equal((await recovered.get(id)).id, id);
+  } finally {
+    await recovered.stop();
+  }
+});

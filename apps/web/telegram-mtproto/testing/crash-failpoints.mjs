@@ -45,6 +45,7 @@ files.open = async function open(path, flags, mode) {
     const sync = handle.sync.bind(handle);
     const record = renamedRecord;
     handle.sync = async () => {
+      if (record && point === 'dir_sync_error') throw Object.assign(new Error('Synthetic directory sync failure'), { code: 'EIO' });
       if (record) crash('before_dir_sync');
       await sync();
     };

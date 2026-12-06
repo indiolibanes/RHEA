@@ -99,9 +99,10 @@ Assumptions, not demonstrated here:
   volume. A process kill keeps the kernel page cache; power loss or storage that acknowledges
   `fsync` early can still lose the last write. The previous checkpoint then remains readable
   unless the storage corrupts it, which the envelope authentication detects.
-- A disk-full or I/O error stops advancement: the failed write leaves the previous record,
-  the scheduler retries after 5 s and reports `inventory checkpoint unavailable`. Nothing is
-  marked complete without a successful write.
+- A filesystem write or sync error stops inventory handling with HTTP 503. A directory sync
+  can fail after rename, so the running process cannot assume either version. It retains its
+  lock. Restore available space or storage health, then restart the reader to reload the
+  checkpoint from disk. The synthetic directory-sync EIO test covers this recovery path.
 
 Unreadable records (damaged envelope, a record sealed with a rotated key, unknown format)
 are isolated at load: the other operations keep working, the file is never overwritten or
