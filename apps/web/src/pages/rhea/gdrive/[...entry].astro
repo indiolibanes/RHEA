@@ -1,4 +1,5 @@
 ---
+import OperationsCenter from "../../../rhea/operations/OperationsCenter.astro";
 import '../../../styles/fonts.css';
 import '../../../rhea/tokens.css';
 import '../../../rhea/styles.css';
@@ -209,5 +210,6 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
     </form>
   </dialog>
   <div class="gd-toasts" id="gd-toasts" role="status" aria-live="polite"></div>
+  <OperationsCenter />
 </body>
 </html>

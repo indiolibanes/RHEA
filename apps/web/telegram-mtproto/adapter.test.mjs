@@ -374,13 +374,16 @@ test('Node runtime refuses missing or reused secrets and accepts isolated config
   assert.throws(() => configuration({ ...staged, RHEA_TELEGRAM_STAGING_CHANNEL_INVITE: '' }), /Invalid/);
 });
 
-test('Railway reconstruction requires the persistent volume to contain its journal and session', () => {
+test('Railway Telegram operations require the persistent volume to contain their journals and session', () => {
   const railway = { ...runtimeEnv, RHEA_TELEGRAM_FORUM_ID: '52345', RHEA_TELEGRAM_FORUM_INVITE: 'https://t.me/+TestForumInviteXX',
     RHEA_TELEGRAM_ORGANIZE_MODE: 'approved-pilot', RAILWAY_ENVIRONMENT_ID: 'test-env',
     RHEA_TELEGRAM_SESSION_FILE: '/var/lib/rhea/session.enc' };
-  assert.throws(() => configuration(railway), /requires the session and journal on the Railway Volume/);
+  assert.throws(() => configuration(railway), /Railway Volume/);
   assert.throws(() => configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea-other' }), /Railway Volume/);
   assert.equal(configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea' }).rebuildEnabled, true);
+  const readOnly = { ...railway, RHEA_TELEGRAM_ORGANIZE_MODE: undefined };
+  assert.throws(() => configuration(readOnly), /Railway Volume/);
+  assert.equal(configuration({ ...readOnly, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea' }).rebuildEnabled, false);
 });
 
 test('a pooled reader connection serves concurrent operations with their own deadline and signal', async () => {

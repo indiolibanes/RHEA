@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,6 +172,13 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     method: 'POST', headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor },
     body: JSON.stringify(input),
   }))).json();
+  const operations = async (query, command) => (await adapter(new Request(
+    'https://adapter.example/v1/operations?' + new URLSearchParams(query), {
+      method: command ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor,
+        'Content-Type': 'application/json' },
+      ...(command && { body: JSON.stringify(command) }),
+    }))).json();
   const checkStatus = async (actor = config.actor) => (await adapter(new Request('https://adapter.example/v1/rebuildcheckstatus', {
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': actor } }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
@@ -178,7 +186,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     'https://adapter.example/v1/rebuildcancel', { method: 'POST',
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': subject },
       body: JSON.stringify({ job, confirm }) }))).json();
-  return { plan, call, queue, forum, checkStatus, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
+  return { plan, call, queue, forum, operations, checkStatus, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     attempts, journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
@@ -329,7 +337,7 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
 });
 
 test('inventory reads beside a slow background send instead of waiting for the whole batch', async t => {
-  const w = await world(t, { current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
   await w.enableQueue();
   const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
   const preview = await w.call('preview', plan);
@@ -346,6 +354,17 @@ test('inventory reads beside a slow background send instead of waiting for the w
   const page = await w.forum('forumpage', { topicId: 1, cursor: null });
   assert.equal(page.state, 'forum_page');
   assert.deepEqual(page.forum.posts.map(post => post.id), w.picked.toReversed());
+  const { operation: inventory } = await w.operations({}, {
+    action: 'start', key: randomUUID(), origin: 'primary', topicId: 1,
+  });
+  assert.equal(inventory.state, 'queued');
+  let observed;
+  do {
+    await delay(25);
+    ({ operation: observed } = await w.operations({ id: inventory.id }));
+  } while (observed.state !== 'completed' && Date.now() - started < 2500);
+  assert.equal(observed.state, 'completed');
+  assert.equal(observed.processed, w.picked.length);
   assert.ok(Date.now() - started < 2500, 'no read waited for the send');
   assert.equal((await w.call('preview', plan)).state, 'busy');
   assert.equal(w.attempts.length, 1, 'the inventory caused no extra send');
@@ -1785,4 +1804,22 @@ test('audits the original and Requests against Letter β [NEW] and promotes a ve
   const verified = await w.call('audit', { ...plan, replacementTopicId: 10 });
   assert.deepEqual(verified.audit, { expected: 4, actual: 4, matched: 4, missing: [], unexpected: [], order: [],
     changed: [], sources: [], sheets: [], covers: [], preserve: [] });
+});
+
+test('stored backup page remains durable when live membership is withdrawn', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 1, requests: 1 });
+  const { operation } = await w.operations({}, { action: 'start', key: randomUUID(), origin: 'backup' });
+  let snapshot;
+  const until = Date.now() + 5000;
+  do {
+    await delay(20);
+    ({ operation: snapshot } = await w.operations({ id: operation.id }));
+  } while (snapshot.state !== 'completed' && Date.now() < until);
+  assert.equal(snapshot.state, 'completed');
+  const query = { id: operation.id, runId: operation.runId, page: 0 };
+  assert.ok((await w.operations(query)).page);
+  w.fault.accessRevoked = true;
+  assert.deepEqual(await w.operations(query), { error: 'not_allowed' });
+  w.fault.accessRevoked = false;
+  assert.ok((await w.operations(query)).page);
 });

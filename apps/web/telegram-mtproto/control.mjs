@@ -4,6 +4,8 @@ import { acceptsInput, inputFor, isRebuildCheck, isRebuildMaintenance, mtprotoRe
 import { stagingControl } from './staging.mjs';
 import { cloudControl } from './cloud.mjs';
 import { cloudRebuildQueue } from './cloud-rebuild.mjs';
+import { inventoryOperations } from './inventory-operations.mjs';
+import { operationReply } from '../src/rhea/operations/contract.mjs';
 import { rebuildCheck } from './rebuild-check.mjs';
 import { auditRecordedCopies } from './rebuild-audit.mjs';
 import { MirrorPreflightError } from './mirror-messages.mjs';
@@ -490,7 +492,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: 'connected', authorizedSession: client.save() };
   }
 
-  async function operate(operation, input, { background = false, checkSignal } = {}) {
+  async function operate(operation, input, { background = false, checkSignal, inventorySignal } = {}) {
     checkSignal?.throwIfAborted();
     if (pending && pending.expires <= now()) clearEnrollment();
     const saved = await store.read();
@@ -595,10 +597,17 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
     // Older copies of the web interface must not edit the source before reconstruction.
     if (operation === 'catalogcaptions') return { state: 'not_allowed' };
+    if (operation === 'forumaccess') {
+      if (!saved) return { state: 'not_allowed' };
+      const scope = input.origin === 'backup' ? config.backupForum : config.forum;
+      return withClient(saved, async client => ({
+        state: scope && await client.canReadForum(scope) ? 'connected' : 'not_allowed',
+      }));
+    }
     if (isForumOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
       if (!config.forum) return { state: 'forum_disabled' };
-      return withClient(saved, client => client.forumInventory(operation, input));
+      return withClient(saved, client => client.forumInventory(operation, input), { signal: inventorySignal });
     }
     if (isMirrorOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
@@ -760,10 +769,31 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     },
   });
 
+  const operations = config.file && config.encryptionKey && inventoryOperations(config,
+    async (operation, input, signal) => (await inLane(operation, input, signal)).json(), { now });
+
   async function handle(request) {
     const url = new URL(request.url);
+    const isOperations = url.pathname === '/v1/operations';
     if (!matchesSecret(request.headers.get('Authorization'), config.key) ||
-      request.headers.get('X-Rhea-Access-Subject') !== config.actor) return mtprotoResult('not_allowed');
+      request.headers.get('X-Rhea-Access-Subject') !== config.actor) {
+      return isOperations ? operationReply({ error: 'not_allowed' }, 403) : mtprotoResult('not_allowed');
+    }
+    if (isOperations) {
+      if (!operations) return operationReply({ error: 'unavailable' }, 503);
+      if (request.method === 'GET' && url.searchParams.has('page')) {
+        // Validate the requested run and page before a live access check. No private
+        // page leaves this process until the same owner can still read this forum.
+        const result = await operations.handle(request, url);
+        if (!result.ok) return result;
+        const { operation } = await result.json();
+        const access = await inLane('forumaccess', { origin: operation.origin });
+        const { state } = await access.json();
+        if (state !== 'connected') return state === 'busy' || state === 'rate_limited' ?
+          operationReply({ error: 'rate_limited' }, 429) : operationReply({ error: 'not_allowed' }, 403);
+      }
+      return operations.handle(request, url);
+    }
     if (url.pathname.startsWith('/v1/cloud/')) return cloud(request, url);
     const operation = /^\/v1\/([a-z]+)$/.exec(url.pathname)?.[1];
     if (url.search || !operationAllowed(operation, request.method)) return mtprotoResult('invalid_request');
@@ -853,7 +883,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         return mtprotoResult('unavailable');
       }
     }
-    const inventory = isForumOperation(operation);
+    return inLane(operation, input);
+  }
+
+  async function inLane(operation, input, inventorySignal) {
+    inventorySignal?.throwIfAborted();
+    const inventory = isForumOperation(operation) || operation === 'forumaccess';
     if (inventory) {
       const held = waitFor('read');
       if (held > now()) {
@@ -867,13 +902,14 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (beside) inventoryReading = true;
     else {
       if (inventory && occupied() && !await awaitInventoryLane()) return refuse(operation);
+      inventorySignal?.throwIfAborted();
       if (occupied() || inventoryWaiter || cancellationRequest) return refuse(operation);
       take('request', operation);
     }
     if (inventory) reserveInventoryTurn();
     try {
       if (operation === 'rebuildnext') executingRebuild = input;
-      const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input);
+      const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input, { inventorySignal });
       if (operation === 'rebuildapprove' && ['mirror_progress', 'mirror_done', 'mirror_changed'].includes(result.state)) {
         const { approval, confirm, ...plan } = input;
         await check?.invalidate(plan);
@@ -902,6 +938,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
   }
 
+  handle.startInventory = () => operations?.start();
   handle.resumeRebuilds = async () => {
     queueEnabled = Boolean(config.rebuildEnabled);
     if (!queueEnabled || queueLoading) return;

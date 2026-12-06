@@ -96,10 +96,40 @@ def assert_header_motion(page, header, copy):
     page.emulate_media(reduced_motion='no-preference')
 
 
+inventory = {
+    'id': '35344850-3595-45fd-ba32-cf142dc5ab1e',
+    'runId': 'cf074478-b977-48f8-bea0-842c3087a1bd',
+    'module': 'telegram', 'kind': 'inventory', 'origin': 'primary',
+    'state': 'waiting_connector', 'coverage': 'partial', 'processed': 2, 'pages': 1,
+    'createdAt': 1777770000000, 'updatedAt': 1777770002000,
+    'version': 2, 'actions': ['pause', 'cancel'], 'reason': 'busy',
+}
+inventory_actions = []
+
+def mock_operations(route):
+    request = route.request
+    if request.method == 'POST':
+        command = request.post_data_json
+        assert command['id'] == inventory['id'] and command['runId'] == inventory['runId']
+        inventory_actions.append(command['action'])
+        if command['action'] == 'cancel':
+            inventory.update(state='cancelled', version=3, actions=['retry', 'dismiss'])
+        route.fulfill(json={'operation': inventory})
+    elif 'page=' in request.url:
+        rows = [] if inventory['pages'] == 2 and 'page=0' in request.url else [{'id': 7, 'title': 'Synthetic topic'}]
+        route.fulfill(json={'operation': inventory, 'page': {'state': 'forum_topics',
+            'forum': {'channelId': '41', 'next': None, 'topics': rows}}})
+    else:
+        route.fulfill(json={'operations': [inventory], 'next': None,
+            'active': int(inventory['state'] == 'waiting_connector')})
+
 def mock(route):
     global files, status_pending, mcp_granted, mirror_steps, workspace_ready
     request = route.request
     action = request.url.split(API + '/', 1)[1].split('?', 1)[0]
+    if action == 'operations':
+        mock_operations(route)
+        return
     if action == 'telegram-mtproto':
         operation = request.url.split('?op=', 1)[1]
         if operation == 'rebuildcheckstatus':
@@ -674,10 +704,49 @@ with sync_playwright() as playwright:
     assert mega_key not in page.url
     assert page.evaluate("Object.keys(localStorage).every(key => !key.startsWith('rhea.mega'))")
     assert_library_calls(telegram=2, lookups=3)
+    op_button = page.get_by_role('button', name='Operations (1)', exact=True)
+    expect(op_button).to_be_visible()
+    op_button.focus()
+    page.keyboard.press('Enter')
+    center = page.get_by_role('dialog', name='Operations Center')
+    expect(center).to_be_visible()
+    expect(center.get_by_text('Reconstructions and destination checks keep their own controls')).to_be_visible()
+    expect(center.get_by_role('heading', name='Primary topic inventory · Waiting connector')).to_be_visible()
+    center.get_by_text('View details').click()
+    center.get_by_role('button', name='View results').click()
+    expect(center.get_by_role('list', name='Stored inventory results')).to_contain_text('Synthetic topic')
+    expect(center.get_by_role('button', name='Scan publications in Synthetic topic')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(center).not_to_be_visible()
+    expect(op_button).to_be_focused()
+    page.reload()
+    other = context.new_page()
+    other.goto(base + '/rhea/gdrive/')
+    other.get_by_role('button', name='Operations (1)', exact=True).click()
+    other.get_by_role('button', name='Cancel', exact=True).click()
+    expect(other.get_by_role('heading', name='Primary topic inventory · Cancelled')).to_be_visible()
+    assert inventory_actions == ['cancel']
+    other.close()
+    page.get_by_role('button', name=re.compile(r'^Operations(?: \(\d+\))?$')).click()
+    expect(center.get_by_role('heading', name='Primary topic inventory · Cancelled')).to_be_visible()
+    expect(center.get_by_role('button', name='Cancel', exact=True)).to_have_count(0)
+    inventory.update(state='completed', coverage='verified', version=4, pages=2, processed=1, actions=['retry', 'dismiss'])
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    expect(center.get_by_role('heading', name='Primary topic inventory · Completed')).to_be_visible()
+    if not center.get_by_role('button', name='View results').is_visible():
+        center.get_by_text('View details').click()
+    center.get_by_role('button', name='View results').click()
+    more_results = center.get_by_role('button', name='Show more results')
+    expect(more_results).to_be_visible()
+    expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
+    more_results.click()
+    expect(center.get_by_role('list', name='Stored inventory results')).to_contain_text('Synthetic topic')
+
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert not errors, errors
     print(json.dumps({'viewport': '390x844 Chromium touch mobile', 'selected': 10, 'uploaded': 9,
                       'isolatedFailures': 1, 'indexedDBReload': 'passed', 'createFolder': 'passed',
                       'grid': 'passed', 'mcpCopyActions': 'passed', 'drive404Session': 'passed',
                       'persistentReload': 'passed', 'assistantRestorationAndRevocation': 'passed',
                       'rheaBranding': 'passed', 'telegramLibraryPreview': 'passed', 'telegramMtprotoEnrollment': 'passed',
-                      'megaSharedFolder': 'passed', 'horizontalOverflow': False, 'jsErrors': errors}))
+                      'megaSharedFolder': 'passed', 'operationsCenter': 'passed', 'horizontalOverflow': False, 'jsErrors': errors}))

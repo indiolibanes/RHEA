@@ -237,6 +237,11 @@ export function telegramClient(config, makeClient = (session, options) =>
               page: historyFor(peerFor(channel)),
             });
           },
+          async canReadForum(scope) {
+            if (!await isOwner()) return false;
+            const channel = await privateChat(scope, { refresh: true });
+            return Boolean(channel?.megagroup && channel.forum && !channel.broadcast);
+          },
           async forumInventory(operation, input) {
             const backup = operation === 'forumtopics' && input.scope === 'backup';
             const forum = backup ? config.backupForum : config.forum;
