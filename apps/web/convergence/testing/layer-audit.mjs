@@ -34,6 +34,13 @@ try {
       db.prepare("WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<?) INSERT INTO delta_item(delta_id,run_key,layer_seq,item_id,page,kind,filename,size_bytes) SELECT ?,'r',?,i+?,0,'document',?,i+? FROM ids").bind(width,id,seq,offset,label,offset),
       db.prepare("UPDATE scope SET published_seq=?").bind(seq)
     ]);
+    if(seq===64 && distinct) {
+      const meter=meteredDb(db);
+      const old=await scopePage(meter.db,scope,{after:300+width,run:'r#1'});
+      assert.equal(old.items.length,0);
+      assert.ok(meter.totals.rowsRead < 500, 'Old pins must skip later additions beyond their frontier');
+      console.log(JSON.stringify({oldPinEmptyReads:meter.totals.rowsRead}));
+    }
     if (!sample.has(seq)) continue;
     const reads=[];
     const total=oracle.size;

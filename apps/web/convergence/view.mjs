@@ -43,7 +43,7 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
       SELECT ?2, 0 UNION ALL
       SELECT (SELECT d.item_id FROM delta_item d INDEXED BY delta_item_order
         CROSS JOIN delta_layer l ON l.delta_id=d.delta_id
-        WHERE d.run_key=?1 AND d.item_id>layer_keys.item_id AND d.layer_seq<=?3 AND l.status='published'
+        WHERE d.run_key=?1 AND d.item_id>layer_keys.item_id AND d.item_id<=?5 AND d.layer_seq<=?3 AND l.status='published'
         ORDER BY d.item_id LIMIT 1), ordinal+1 FROM layer_keys WHERE ordinal<?4 AND item_id IS NOT NULL
     ), candidates AS MATERIALIZED (
       SELECT item_id FROM (SELECT item_id FROM snapshot_item WHERE run_key=?1 AND item_id>?2 ORDER BY item_id LIMIT ?4)
@@ -64,7 +64,7 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
       CASE WHEN v.winner IS NULL THEN i.reply_to_id ELSE d.reply_to_id END AS reply_to_id,
       i.item_id IS NULL AS recent FROM versions v
       LEFT JOIN snapshot_item i ON i.run_key=?1 AND i.item_id=v.item_id
-      LEFT JOIN delta_item d ON d.delta_id=v.winner AND d.item_id=v.item_id ORDER BY v.item_id`).bind(state.published_run, after, seq, pageSize + 1).all() :
+      LEFT JOIN delta_item d ON d.delta_id=v.winner AND d.item_id=v.item_id ORDER BY v.item_id`).bind(state.published_run, after, seq, pageSize + 1, layers.through).all() :
     await db.prepare(`SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, 0 AS recent FROM snapshot_item
       WHERE run_key = ? AND item_id > ? ORDER BY item_id LIMIT ?`).bind(state.published_run, after, pageSize + 1).all();
   // A concurrent full publication may already have made the original snapshot eligible

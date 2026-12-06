@@ -50,7 +50,7 @@ Local workerd, 300 repeatedly revised items with extended metadata, page size 10
 | 63 | 365,052 | 1,381 | 1,381 | 1,370 | 76 | 4,132 |
 | 64 | 377,779 | 1,382 | 1,382 | 1,371 | 77 | 4,135 |
 
-At 64 layers a one-row tail took 84 reads. On the earlier ordinary 5,000-item workload, first-page cost rose from 835 to 1,021 reads in exchange for the bounded repeated-revision behavior. Superseded/staging candidates and old pins can still increase work. Use actual usage to size a deployment. Layer 65 returns needs_full and preserves layer 64. High daily read traffic and exhaustive global search require a separate budget.
+At 64 layers a one-row tail took 84 reads. On the earlier ordinary 5,000-item workload, first-page cost rose from 835 to 1,021 reads in exchange for the bounded repeated-revision behavior. For a sequence-one token at its end, with 63 subsequent disjoint layers, bounding the candidate seek by the pinned upper frontier reduced 18,914 reads to 15. Reading all 19,500 distinct items at sequence 64 consumed 210,783 reads. Superseded or staging candidates within the frontier can still increase work. Use actual usage to size a deployment. Layer 65 returns needs_full and preserves layer 64. High daily read traffic and exhaustive global search require a separate budget.
 
 ## IX — Retention and recovery
 
@@ -70,7 +70,7 @@ Reader requires explicit every:<n>h and approved reader scope. Worker scheduling
 
 ## XIII — Migration and rollback
 
-The occupied 0001–0003 test fixture contained confirmed and staging runs, physical rows/history, identities/releases/owner links, an interrupted job, a revoked grant, a closed permit and ledger. Migration 0004 preserved all old columns in every table, defaulted previous jobs to full with sequence zero, and passed integrity and FK checks. A new schema query on 0003 failed as expected. An old reader has no layered projection. After DELTA publication, freeze the scheduler and keep a compatible reader; preserve schema, layers, ledger and authorization history. Never downgrade by dropping 0004 or silently serving a base-only catalog. Rollback of every old application write path is not certified.
+The occupied 0001–0003 test fixture contained confirmed and staging runs, physical rows/history, identities/releases/owner links, an interrupted job, a revoked grant, a closed permit and ledger. Migration 0004 preserved all old columns in every table, defaulted previous jobs to full with sequence zero, and passed integrity and FK checks. A new schema query on 0003 failed as expected. The old reader returned 500 items after the new reader published 520. Both returned 500 before DELTA publication. After DELTA publication, freeze the scheduler and keep a compatible reader; preserve schema, layers, ledger and authorization history. Never downgrade by dropping 0004 or silently serving a base-only catalog. Rollback of every old application write path is not certified.
 
 ## XIV — Independent benchmarks
 
@@ -78,7 +78,7 @@ SQLite stand-in: bases 500/5,000/20,000/50,000. Full imports changed 1,549/15,31
 
 ## XV — Resource governance
 
-Delta page admission now reserves two writes per staged item plus overhead for its ordered secondary index. Keep the 2,000-row margin and configured daily limit. Unknown outcomes retain reservations; read state before retry. Separate data/registry writes, discovery, permits, metadata queries, UI reads, retries and later FULL reconciliation. Initial FULL of 5,000 items cost 20,325 local D1 writes and cannot fit a single 3,000-row spend window. No complete remote cost forecast or approval follows from local measurements. Throughput under multiple tenants, long-term physical retention and production read mix remain open.
+Delta page admission now reserves two writes per staged item plus overhead for its ordered secondary index. Keep the 2,000-row margin and configured daily limit. Unknown outcomes retain reservations; read state before retry. Separate data/registry writes, discovery, permits, metadata queries, UI reads, retries and later FULL reconciliation. Initial FULL of 5,000 items cost 20,325 local D1 writes and cannot fit a single 3,000-row spend window. Local workerd accumulated 447/200, 2,204/800 and 5,452/1,600 reads/writes after 8, 32 and 64 one-item deltas respectively. Replacing the resulting view with a 564-item FULL consumed 6,876 reads, 623 writes and 170 statements. These importer measurements exclude external administrative work. No complete remote cost forecast or approval follows from local measurements. Throughput under multiple tenants, long-term physical retention and production read mix remain open.
 
 ## XVI — Cloud and Operations Center
 
