@@ -190,6 +190,12 @@ def respond(route):
         else:
             route.fulfill(json={'state': 'rebuild_check_idle'})
         return
+    if operation == 'rebuildcheckcancel':
+        assert request.method == 'POST' and data == {'run': state['saved_check']['run'], 'confirm': True}
+        calls.append((operation, None, None))
+        state['saved_check']['phase'] = 'cancelled'
+        route.fulfill(json={'state': 'rebuild_check_cancelled', 'check': state['saved_check']})
+        return
     if operation == 'rebuildcheck':
         assert request.method == 'POST' and 'confirm' not in data
         operation = 'rebuildpreview'
@@ -665,6 +671,31 @@ def scenario_suspend_and_inspect(playwright):
     assert not copies() and not telegram(operation='rebuilddestinations'), calls
     assert not errors, errors
     browser.close()
+
+
+def scenario_follow_and_cancel_check(playwright):
+    fresh_state(saved_check={'id': 'a' * 64, 'run': 'b' * 64, 'letter': 'K', 'phase': 'checking'},
+                fail={('inventory', None, None): (409, 'busy')})
+    browser, page, errors = launch(playwright)
+    try:
+        page.goto(base)
+        page.locator('[data-rhea-telegram-library]').dispatch_event('rhea:telegram-show')
+        reader = page.locator('section[aria-labelledby="mtproto-title"]')
+        reader.get_by_role('button', name='Ler histórico').click()
+        expect(reader.get_by_role('status')).to_contain_text('O leitor está ocupado')
+        reader.get_by_role('button', name='Acompanhar operação').click()
+        panel = page.locator('#enrich-check')
+        expect(panel.get_by_role('heading')).to_be_focused()
+        expect(panel.get_by_role('status').first).to_contain_text('Letra K')
+        panel.get_by_role('button', name='Cancelar conferência').click()
+        expect(panel.get_by_role('status').first).to_contain_text('Conferência cancelada')
+        expect(reader.get_by_role('button', name='Acompanhar operação')).to_be_hidden()
+        expect(reader.get_by_role('button', name='Desconectar Telegram')).to_be_visible()
+        assert len(telegram(operation='rebuildcheckcancel')) == 1
+        assert not telegram(operation='disconnect') and not telegram(operation='rebuildcancel') and not copies()
+        assert not errors, errors
+    finally:
+        browser.close()
 
 
 def scenario_cancel_queue(playwright, viewport, mobile, label):
@@ -1528,6 +1559,7 @@ if __name__ == '__main__':
             scenario_letter_k(playwright, {'width': 1280, 'height': 900}, False, 'desktop')
             scenario_execute(playwright)
             scenario_recover_existing(playwright)
+            scenario_follow_and_cancel_check(playwright)
             scenario_visible_queue(playwright)
             scenario_reconnect_queue(playwright)
             scenario_suspend_and_inspect(playwright)

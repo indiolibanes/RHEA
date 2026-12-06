@@ -4,6 +4,7 @@ import { watchRebuildActivity } from './rebuild-activity.mjs';
 import { letterTopicTitle, repairTopicTitle } from './forum-contract.mjs';
 
 const previewRetryLimit = 2;
+const checkInProgress = phase => ['queued', 'checking', 'waiting'].includes(phase);
 
 // Name the post that crosses the cover and what ties it to the other side, when the reader could tell.
 function coverOrderReason({ postId, detail, movedPostId, relatedPostId } = {}) {
@@ -48,6 +49,12 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   let retryCheck = false;
   let checkObserver;
   let checkObserverTimer;
+  let currentCheck;
+  let cancelledRun;
+  const checkPanel = get('check');
+  const cancelCheck = get('check-cancel');
+  const checkFeedback = get('check-feedback');
+  const operationChanged = () => checkPanel.dispatchEvent(new Event('rhea:telegram-operation', { bubbles: true }));
   let destinations;
   let rebuild;
   let reconstructionIds;
@@ -74,6 +81,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   };
 
   function updateActivity() {
+    operationChanged();
     if (!rebuild) return;
     if (activity.blocks && !approved) {
       previewDeferred = true;
@@ -342,8 +350,8 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
     return publicationResponse(response);
   }
 
-  async function checkRequest(signal, body) {
-    const response = await fetch(endpoint + '?op=' + (body ? 'rebuildcheck' : 'rebuildcheckstatus'), {
+  async function checkRequest(signal, body, operation = body ? 'rebuildcheck' : 'rebuildcheckstatus') {
+    const response = await fetch(endpoint + '?op=' + operation, {
       method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
       signal: AbortSignal.any([signal, AbortSignal.timeout(body ? 40_000 : 12_000)]),
       ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
@@ -352,10 +360,19 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   }
 
   function renderCheck(result) {
-    const panel = get('check');
-    if (result.state === 'rebuild_check_idle') panel.hidden = true;
+    if (result.state === 'rebuild_check_idle') {
+      currentCheck = undefined;
+      checkPanel.hidden = true;
+      checkFeedback.textContent = '';
+      operationChanged();
+    }
     if (!result.check) return;
-    const { letter, phase, retryAt, reason } = result.check;
+    const { letter, phase, retryAt, reason, run } = result.check;
+    if (cancelledRun === run && run && phase !== 'cancelled') return;
+    if (currentCheck?.run !== run) checkFeedback.textContent = '';
+    currentCheck = result.check;
+    checkPanel.dataset.phase = phase;
+    cancelCheck.hidden = !run || !checkInProgress(phase);
     const topicProblem = {
       topic_missing: 'O leitor não encontrou um dos tópicos previstos.',
       topic_closed: 'Um dos tópicos previstos está fechado ou oculto.',
@@ -368,12 +385,49 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       waiting: 'O Telegram pediu uma pausa. O leitor retoma sozinho a partir de ' +
         new Date(retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.',
       ready: 'Conferência concluída. Selecione esta letra para revisar o resultado.',
+      cancelled: 'Conferência cancelada. Selecione a letra e toque em Tentar novamente para refazê-la.',
       blocked: (topicProblem ?? 'A conferência parou.') + ' Selecione esta letra para ver os detalhes.',
     };
     const summary = 'Letra ' + letter + ' · ' + messages[phase];
     if (get('check-status').textContent !== summary) get('check-status').textContent = summary;
-    panel.hidden = false;
+    checkPanel.hidden = false;
+    operationChanged();
   }
+
+  cancelCheck.addEventListener('click', async () => {
+    const { run } = currentCheck ?? {};
+    if (!run || cancelCheck.disabled || cancelCheck.hidden) return;
+    cancelCheck.disabled = true;
+    checkFeedback.textContent = 'Cancelando a conferência no leitor…';
+    try {
+      const result = await checkRequest(new AbortController().signal, { run, confirm: true }, 'rebuildcheckcancel');
+      if (result.state === 'rebuild_check_cancelled' && result.check?.run === run) {
+        cancelledRun = run;
+        if (currentCheck?.run !== run) return;
+        renderCheck(result);
+        checkFeedback.textContent = '';
+        get('check-title').focus({ preventScroll: true });
+        if (checkId === result.check.id && !approved) {
+          clearTimeout(pollTimer);
+          active?.abort();
+          active = undefined;
+          approval = undefined;
+          approveAfterPreview = false;
+          review.disabled = false;
+          display(result);
+        }
+      } else {
+        checkFeedback.textContent = result.state === 'rebuild_check_cancel_conflict' ? 'A situação da conferência mudou. Consultando o leitor…' :
+          'O leitor não confirmou o cancelamento. Confira a situação antes de tentar de novo.';
+        observeCheck();
+      }
+    } catch {
+      checkFeedback.textContent = 'A conexão caiu. A RHEA vai conferir se o cancelamento foi salvo.';
+      observeCheck();
+    } finally {
+      cancelCheck.disabled = false;
+    }
+  });
 
   function stopCheckObservation() {
     clearTimeout(checkObserverTimer);
@@ -390,7 +444,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       if (observer.signal.aborted) return;
       renderCheck(result);
       // With a selected letter the review polls for its own check.
-      if (!checkId && ['queued', 'checking', 'waiting'].includes(result.check?.phase)) {
+      if (!checkId && checkInProgress(result.check?.phase)) {
         checkObserverTimer = setTimeout(refresh, 5000);
       }
     };
@@ -404,14 +458,15 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       if (result.state === 'rebuild_check_status') {
         renderCheck(result);
         if (result.check?.id !== checkId) return { ...result, state: 'rebuild_check_conflict' };
-        if (['queued', 'checking', 'waiting'].includes(result.check.phase)) return { ...result, state: 'rebuild_check' };
+        if (checkInProgress(result.check.phase)) return { ...result, state: 'rebuild_check' };
+        if (result.check.phase === 'cancelled') return { ...result, state: 'rebuild_check_cancelled' };
       } else if (result.state !== 'rebuild_check_idle') {
         return result.state === 'unavailable' ? { state: 'busy' } : result;
       }
     }
     const result = await checkRequest(signal, { selection, ...(retryCheck && { retry: true }) });
     if (signal.aborted) return result;
-    if (['rebuild_check', 'rebuild_check_conflict'].includes(result.state)) renderCheck(result);
+    if (['rebuild_check', 'rebuild_check_conflict', 'rebuild_check_cancelled'].includes(result.state)) renderCheck(result);
     if (result.state === 'rebuild_check') checkId = result.check.id;
     if (result.state !== 'busy') retryCheck = false;
     return result;
@@ -537,6 +592,7 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
       invalid_request: 'A interface e o leitor não aceitaram os dados da reconstrução. Recarregue o inventário e confira as versões implantadas se o erro persistir.',
       unavailable: checkId ? 'Não foi possível consultar o resultado. Confira a situação no painel Conferência dos destinos ou use Refazer escrita.' :
         'O leitor do Telegram não respondeu à conferência. Toque em Refazer escrita para tentar novamente.',
+      rebuild_check_cancelled: 'Conferência cancelada. Use Tentar novamente para refazê-la.',
       rebuild_check_conflict: 'O leitor está acompanhando outra conferência. Confira a letra no painel Conferência dos destinos.',
       busy: 'Outra leitura do Telegram está em andamento. Aguarde alguns instantes e tente novamente.',
       rate_limited: 'O Telegram pediu uma pausa. Aguarde antes de retomar.',
@@ -810,7 +866,9 @@ export function organizationPublication(get, endpoint, { onState = () => {} } = 
   });
   function stopActivity() {
     stopCheckObservation();
+    checkPanel.hidden = true;
     activity.stop();
+    operationChanged();
   }
   return { clear, prepare, restore, authorize, redo, stopActivity, get state() { return writeState; } };
 }

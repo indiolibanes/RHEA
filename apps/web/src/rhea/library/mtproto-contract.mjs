@@ -13,7 +13,7 @@ const routes = { status: 'GET', start: 'POST', code: 'POST', password: 'POST', c
   rebuildpreview: 'POST', rebuildapprove: 'POST', rebuildnext: 'POST', rebuildstatus: 'POST',
   rebuilddestinations: 'POST', rebuildcleanuppreview: 'POST', rebuildcleanup: 'POST',
   rebuildaudit: 'POST', rebuildinspect: 'POST', rebuildpromote: 'POST',
-  rebuildcheck: 'POST', rebuildcheckstatus: 'GET',
+  rebuildcheck: 'POST', rebuildcheckstatus: 'GET', rebuildcheckcancel: 'POST',
   rebuildqueue: 'GET', rebuildcancel: 'POST', rebuildsuspend: 'POST', rebuildresume: 'POST' };
 const statusCodes = {
   unconfigured: 200, disconnected: 200, code: 200, password: 200, connected: 200, inventory: 200,
@@ -32,6 +32,7 @@ const statusCodes = {
   rebuild_inspect: 200, rebuild_inspect_missing: 409, rebuild_inspect_unreadable: 409,
   rebuild_resume_requested: 202, rebuild_resume_conflict: 409,
   rebuild_check: 202, rebuild_check_status: 200, rebuild_check_conflict: 409, rebuild_check_idle: 200,
+  rebuild_check_cancelled: 200, rebuild_check_cancel_conflict: 409,
   rebuild_audit: 200, rebuild_promoted: 200, rebuild_promote_blocked: 409,
   mirror_idle: 200, mirror_preview: 200, mirror_progress: 200, mirror_done: 200, rebuild_queue: 200,
 };
@@ -43,11 +44,11 @@ export function operationAllowed(operation, method) {
 export const isRebuildMaintenance = operation =>
   ['rebuilddestinations', 'rebuildcleanuppreview', 'rebuildcleanup', 'rebuildpromote'].includes(operation);
 
-export const isRebuildCheck = operation => operation === 'rebuildcheck' || operation === 'rebuildcheckstatus';
+export const isRebuildCheck = operation => ['rebuildcheck', 'rebuildcheckstatus', 'rebuildcheckcancel'].includes(operation);
 
 export function acceptsInput(operation) {
   return isRebuildMaintenance(operation) || isForumOperation(operation) || isOrganizationOperation(operation) ||
-    ['rebuildinspect', 'rebuildsuspend', 'rebuildcheck', 'code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
+    ['rebuildinspect', 'rebuildsuspend', 'rebuildcheck', 'rebuildcheckcancel', 'code', 'password', 'stagecopy', 'mirrorapprove', 'rebuildcancel', 'rebuildresume', 'catalogcaptions'].includes(operation);
 }
 
 const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -55,6 +56,10 @@ const approvalToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$
 const jobToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 export function inputFor(operation, value) {
+  if (operation === 'rebuildcheckcancel') {
+    return value?.confirm === true && jobToken(value.run) && Object.keys(value).length === 2 ?
+      { run: value.run, confirm: true } : null;
+  }
   if (operation === 'rebuildcheck') {
     if (!value || Object.keys(value).length !== (value.retry === true ? 2 : 1)) return null;
     const selection = organizationInput('rebuildpreview', value.selection);
@@ -174,17 +179,20 @@ export function mtprotoResult(state, extra = {}, operation) {
   if (!status) return mtprotoResult('unavailable');
   const body = { state };
   if (state.startsWith('rebuild_check')) {
-    const lookup = operation === 'rebuildcheckstatus';
-    if (!isRebuildCheck(operation) || lookup !== ['rebuild_check_idle', 'rebuild_check_status'].includes(state)) {
-      return mtprotoResult('unavailable');
-    }
-    if (state !== 'rebuild_check_idle') {
-      const { id, letter, phase, retryAt, reason } = extra.check ?? {};
-      if (!jobToken(id) || !forumLetter(letter) ||
-          !['queued', 'checking', 'waiting', 'ready', 'blocked'].includes(phase) ||
+    const allowed = {
+      rebuildcheckstatus: ['rebuild_check_idle', 'rebuild_check_status'],
+      rebuildcheck: ['rebuild_check', 'rebuild_check_conflict', 'rebuild_check_cancelled'],
+      rebuildcheckcancel: ['rebuild_check_cancelled', 'rebuild_check_cancel_conflict'],
+    }[operation];
+    if (!allowed?.includes?.(state)) return mtprotoResult('unavailable');
+    if (state !== 'rebuild_check_idle' && state !== 'rebuild_check_cancel_conflict') {
+      const { id, run, letter, phase, retryAt, reason } = extra.check ?? {};
+      if (!jobToken(id) || (run !== undefined && !jobToken(run)) || !forumLetter(letter) ||
+          !['queued', 'checking', 'waiting', 'ready', 'blocked', 'cancelled'].includes(phase) ||
+          (state === 'rebuild_check_cancelled' && (phase !== 'cancelled' || !run)) ||
           (phase === 'waiting' && (!Number.isSafeInteger(retryAt) || retryAt < 1))) return mtprotoResult('unavailable');
       const issue = phase === 'blocked' ? mirrorIssue(reason) : undefined;
-      body.check = { id, letter, phase, ...(phase === 'waiting' && { retryAt }),
+      body.check = { id, ...(run && { run }), letter, phase, ...(phase === 'waiting' && { retryAt }),
         ...(issue && { reason: { side: issue.side, code: issue.code } }) };
     }
   }
