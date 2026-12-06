@@ -750,9 +750,13 @@ with sync_playwright() as playwright:
     # starts the results again instead of mixing pages from two results.
     inventory.update(version=5, pages=3, view='b1', storage={'status': 'ok', 'format': 2, 'baseline': 1, 'confirmed': True})
     page.evaluate("window.dispatchEvent(new Event('pageshow'))")
-    if not center.get_by_role('button', name='View results').is_visible():
+    # The new view resets the loaded results before anything is read again.
+    expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
+    view_results = center.get_by_role('button', name='View results')
+    if not view_results.is_visible():
         center.get_by_text('View details').click()
-    center.get_by_role('button', name='View results').click()
+    expect(view_results).to_be_visible()
+    view_results.click()
     expect(center.get_by_role('button', name='Show more results')).to_be_visible()
     assert 'view=b1' in operations_page_urls[-1], operations_page_urls[-1]
     inventory.update(conflictNext=True, view='b2', version=6,
