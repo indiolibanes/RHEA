@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { forumResponse } from '../src/rhea/library/forum-contract.mjs';
@@ -18,6 +18,34 @@ const scopeFor = ({ origin, topicId }) => origin + ':' + (topicId ?? 'topics');
 const elapsedStates = new Set(['running', 'cancelling']);
 const error = (code, status) => operationReply({ error: code }, status);
 
+const rowsOf = page => page.forum.posts ?? page.forum.topics;
+
+// What a stored page shows. Before an unfinished replacement traversal (`base`), pages are filtered by the last
+// completed traversal; after it, a page adds only records that the earlier pages lack. Once a replacement
+// completes, its pages are the whole result and nothing is filtered.
+function projected(record, index) {
+  const page = record.pages[index];
+  const base = record.reconciling ? record.base ?? 0 : 0;
+  const confirmed = record.confirmedIds && (!record.reconciling || index < base) && new Set(record.confirmedIds);
+  const earlier = record.reconciling && index >= base &&
+    new Set(record.pages.slice(0, base).flatMap(item => rowsOf(item).map(row => row.id)));
+  if (!confirmed && !earlier) return page;
+  const key = page.forum.posts ? 'posts' : 'topics';
+  return { ...page, forum: { ...page.forum,
+    [key]: rowsOf(page).filter(row => (!confirmed || confirmed.has(row.id)) && !(earlier && earlier.has(row.id))) } };
+}
+
+// A retry reads the scope again but keeps the current result, each record once, until its traversal completes.
+function retryPatch(record) {
+  const pages = record.pages.map((_, index) => projected(record, index)).filter(page => rowsOf(page).length);
+  const ids = pages.flatMap(page => rowsOf(page).map(row => row.id));
+  return { runId: randomUUID(), state: 'queued', dismissed: false, attempts: 0, cursor: null, seen: [], visited: [],
+    reason: undefined, ...(pages.length ?
+      { pages, ids, confirmedIds: ids, reconciling: true, base: pages.length, coverage: 'partial' } :
+      { pages: [], ids: [], confirmedIds: undefined, reconciling: false, base: undefined, channelId: undefined,
+        coverage: 'not_queried' }) };
+}
+
 function summary(record) {
   const { id, runId, origin, topicId, state, coverage, ids, pages, version, createdAt, updatedAt, waitUntil, reason } = record;
   const actions = [];
@@ -35,8 +63,29 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   const dir = join(dirname(config.file), 'inventory-operations-v1');
   const files = id => sessionStore(join(dir, id + '.enc'), config.encryptionKey,
     ['inventory-v1', config.actor, config.ownerId, id], maxRecordBytes);
+  // Single writer, verified: each process that loads the store writes a fresh token to `writer.enc`, and checks
+  // it before every write and request. A newer process (an overlapping deployment, an extra replica, a stuck
+  // old one) supersedes this one, which then stops writing and serving. No timeout is taken as proof that a
+  // writer stopped. Residual window: a write already past its check may still land (see the documentation).
+  const writer = sessionStore(join(dir, 'writer.enc'), config.encryptionKey, ['inventory-writer-v1', config.actor, config.ownerId], 256);
+  const token = randomUUID();
+  let superseded = false;
+  async function assertWriter() {
+    if (!superseded && await writer.read().catch(() => null) === token) return;
+    if (!superseded) {
+      superseded = true;
+      console.warn('[rhea-telegram] inventory writer superseded by another reader process');
+      closed = true;
+      clearTimeout(timer);
+      execution?.controller.abort(new Error('Reader superseded.'));
+    }
+    throw new Error('Inventory writer superseded.');
+  }
   const records = new Map();
   const sizes = new Map();
+  // Records that cannot be read (damaged envelope, another key, unknown format). Their IDs stay reserved and
+  // their files untouched; the other operations keep working.
+  const unreadable = new Map();
   let serial = Promise.resolve();
   let loaded = false;
   let closed = false;
@@ -65,6 +114,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         total - (sizes.get(next.id) ?? 0) + bytes > maxStoreBytes + (patch.pages ? -4096 : 0)) {
       return false;
     }
+    await assertWriter();
     await files(next.id).write(text);
     records.set(next.id, next);
     sizes.set(next.id, bytes);
@@ -72,14 +122,33 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   }
 
   async function load() {
-    if (loaded) return;
+    if (loaded) return assertWriter();
     await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writer.write(token);
     for (const filename of await readdir(dir)) {
+      // A write interrupted before its rename leaves a private temporary file; the record kept its previous state.
+      if (/^\.(?:[a-f0-9-]{36}|writer)\.enc\.[a-f0-9]{16}$/.test(filename)) {
+        await rm(join(dir, filename), { force: true });
+        continue;
+      }
       const id = filename.endsWith('.enc') && filename.slice(0, -4);
       if (!operationId(id)) continue;
-      const text = await files(id).read();
-      const record = JSON.parse(text);
-      if (record.id !== id || record.schema !== 1) throw new Error('Invalid inventory record.');
+      let text;
+      let record;
+      try {
+        text = await files(id).read();
+        record = JSON.parse(text);
+        if (record?.id !== id || record.schema !== 1) throw Object.assign(new Error('schema'), { rheaReason: 'schema' });
+      } catch (failure) {
+        const reason = failure.rheaReason ?? (failure instanceof SyntaxError ? 'format' :
+          failure.message === 'Invalid session envelope.' ? 'envelope' :
+            /authenticate/.test(failure.message ?? '') ? 'authentication' : 'io');
+        unreadable.set(id, reason);
+        sizes.set(id, await stat(join(dir, filename)).then(info => info.size, () => 0));
+        // The operation UUID and a reason only: no content, owner or key material.
+        console.warn('[rhea-telegram] inventory record unreadable', { id, reason });
+        continue;
+      }
       records.set(id, record);
       sizes.set(id, Buffer.byteLength(text));
       if (elapsedStates.has(record.state)) {
@@ -129,8 +198,9 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         reason: result.state === 'busy' ? 'busy' : 'connector_unavailable' });
     }
     if (reconciliation.has(result.state) && record.cursor && !record.reconciling) {
-      // Keep confirmed pages available while rebuilding the cursor. Only a completed traversal supersedes them.
-      return save(record, { state: 'queued', cursor: null, reconciling: true, seen: [], visited: [] });
+      // Keep confirmed pages available while rebuilding the cursor. Only a completed traversal supersedes them;
+      // `base` marks where the replacement traversal's pages start.
+      return save(record, { state: 'queued', cursor: null, reconciling: true, base: record.pages.length, seen: [], visited: [] });
     }
     const expected = record.topicId === undefined ? 'forum_topics' : 'forum_page';
     const forum = result.state === expected && forumResponse(expected, result.forum);
@@ -143,12 +213,16 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       const page = { state: expected, forum: { ...forum, next: null,
         [forum.topics ? 'topics' : 'posts']: newRows } };
       const visited = [...new Set([...record.visited, ...rows.map(row => row.id)])];
-      const ids = [...new Set([...record.ids, ...rows.map(row => row.id)])];
-      const pages = [...record.pages, page];
+      let pages = [...record.pages, page];
+      // A finished replacement traversal supersedes the pages read before the cursor failed: each record once,
+      // with its current data. An unfinished one keeps them as the best evidence.
+      const replaced = !forum.next && record.reconciling;
+      if (replaced) pages = pages.slice(record.base ?? 0);
+      const ids = replaced ? visited : [...new Set([...record.ids, ...rows.map(row => row.id)])];
       if (pages.length >= maxPages && forum.next) return save(record, { state: 'partial', reason: 'page_limit' });
       if (await save(record, {
-        channelId: forum.channelId, pages, ids, visited, cursor: forum.next, reconciling: record.reconciling,
-        seen: forum.next ? [...record.seen, forum.next] : [], attempts: 0,
+        channelId: forum.channelId, pages, ids, visited, cursor: forum.next, reconciling: replaced ? false : record.reconciling,
+        base: replaced ? undefined : record.base, seen: forum.next ? [...record.seen, forum.next] : [], attempts: 0,
         state: forum.next ? 'queued' : 'completed', coverage: forum.next ? 'partial' : visited.length ? 'verified' : 'empty',
         confirmedIds: forum.next ? undefined : visited, reason: undefined,
       })) return true;
@@ -210,14 +284,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (!allowed(record)) return error('not_found', 404);
       if (query.page === undefined) return operationReply({ operation: summary(record) });
       if (query.runId !== record.runId) return error('conflict', 409);
-      const page = record.pages[Number(query.page)];
-      if (!page) return error('not_found', 404);
-      const confirmed = record.confirmedIds && new Set(record.confirmedIds);
-      const { forum } = page;
-      const key = forum.posts ? 'posts' : 'topics';
-      return operationReply({ operation: summary(record), page: !confirmed ? page : {
-        ...page, forum: { ...forum, [key]: forum[key].filter(row => confirmed.has(row.id)) },
-      } });
+      if (!record.pages[Number(query.page)]) return error('not_found', 404);
+      return operationReply({ operation: summary(record), page: projected(record, Number(query.page)) });
     }
     const visible = [...records.values()].filter(row => allowed(row) && !row.dismissed && (!query.state || row.state === query.state))
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
@@ -230,6 +298,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   async function change(command) {
     let record;
     if (command.action === 'start') {
+      if (unreadable.has(command.key)) return error('conflict', 409);
       record = [...records.values()].find(row => row.id === command.key);
       const scope = scopeFor(command);
       if (record && (!allowed(record) || scopeFor(record) !== scope)) return error('conflict', 409);
@@ -238,7 +307,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         if (record.dismissed && !await save(record, { dismissed: false })) return error('capacity', 409);
         return operationReply({ operation: summary(records.get(record.id)) });
       }
-      if (records.size >= maxRecords) return error('capacity', 409);
+      if (records.size + unreadable.size >= maxRecords) return error('capacity', 409);
       const scopeId = channelFor(command.origin);
       if (!scopeId) return error('not_allowed', 403);
       record = { schema: 1, id: command.key, runId: randomUUID(), origin: command.origin, scopeId, topicId: command.topicId,
@@ -254,9 +323,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       const running = execution?.id === record.id;
       const patch = command.action === 'cancel' ? { state: running ? 'cancelling' : 'cancelled' } :
         command.action === 'pause' ? { state: 'paused' } : command.action === 'dismiss' ? { dismissed: true } :
-          command.action === 'retry' ? { runId: randomUUID(), state: 'queued', dismissed: false, attempts: 0,
-            cursor: null, channelId: undefined, pages: [], ids: [], visited: [], seen: [], confirmedIds: undefined,
-            reconciling: false, coverage: 'not_queried', reason: undefined } :
+          command.action === 'retry' ? retryPatch(record) :
             { state: 'queued', attempts: 0, dismissed: false, reason: undefined };
       // A manual pause/resume cannot bring forward a Telegram FloodWait.
       if (['resume', 'retry'].includes(command.action) && record.waitUntil > now()) {

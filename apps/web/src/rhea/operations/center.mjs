@@ -118,8 +118,11 @@ if (root) {
       if (command.action === 'start') startKeys.delete(command.origin);
       summary.textContent = 'Operation updated.';
     } catch (error) {
-      summary.textContent = error.message === 'conflict' ? 'Another tab updated the operation. Try again.' :
-        'The reader could not apply this action.';
+      summary.textContent = {
+        conflict: 'Another tab updated the operation. Try again.',
+        capacity: 'Operation storage is full. Stored results need a retention decision before new scans.',
+        rate_limited: 'Too many actions in a minute. Wait and try again.',
+      }[error.message] ?? 'The reader could not apply this action.';
     } finally {
       control.disabled = false;
       changing = false;

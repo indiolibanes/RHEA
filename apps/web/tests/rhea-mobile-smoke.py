@@ -709,6 +709,7 @@ with sync_playwright() as playwright:
     page.keyboard.press('Enter')
     center = page.get_by_role('dialog', name='Operations Center')
     expect(center).to_be_visible()
+    expect(center.get_by_text('Reconstructions and destination checks keep their own controls')).to_be_visible()
     expect(center.get_by_role('heading', name='Primary topic inventory · Waiting connector')).to_be_visible()
     center.get_by_text('View details').click()
     center.get_by_role('button', name='View results').click()

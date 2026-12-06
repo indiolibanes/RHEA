@@ -38,6 +38,8 @@ jobs:
           npm test
       - name: Verify the sandbox Node image and loopback access
         run: bash apps/web/telegram-mtproto/deploy/test-compose.sh
+      - name: Verify the Railway reader image, its volume and restart recovery
+        run: bash apps/web/telegram-mtproto/deploy/test-railway-image.sh
       - name: Install web dependencies
         working-directory: apps/web
         run: npm ci --no-audit --no-fund

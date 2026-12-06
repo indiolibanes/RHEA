@@ -52,3 +52,43 @@ test('Pages sends cancellation only to the verified owner endpoint and preserves
   assert.equal(result.status, 403);
   assert.deepEqual(await result.json(), { error: 'not_allowed' });
 });
+
+test('Pages ignores browser identity headers, refuses manipulated input and never trusts an odd upstream reply', async () => {
+  const url = origin + '/api/rhea/operations';
+  const never = () => assert.fail('Unexpected reader request.');
+  const get = (query, headers = {}) => new Request(url + query, { headers: { 'Sec-Fetch-Site': 'same-origin', ...headers } });
+  const post = (body, headers = { Origin: origin }) => new Request(url, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  // A forged subject header is never forwarded: the verified Access subject is.
+  const forged = await operationsPage({ request: get('?id=' + id, { 'X-Rhea-Access-Subject': 'attacker', 'CF-Access-Authenticated-User-Email': 'x@y' }), data, env },
+    async (_url, init) => {
+      assert.equal(init.headers['X-Rhea-Access-Subject'], 'synthetic-owner');
+      return Response.json({ operation });
+    });
+  assert.equal(forged.status, 200);
+  // Cross-site POST without Origin, manipulated IDs, extra fields and oversized bodies stop before the reader.
+  for (const request of [
+    post({ action: 'cancel', id, runId }, { 'Sec-Fetch-Site': 'cross-site' }),
+    post({ action: 'cancel', id, runId }, {}),
+    post({ action: 'cancel', id: '../../session', runId }),
+    post({ action: 'cancel', id, runId, owner: 'other' }),
+    post({ action: 'start', key: id, origin: 'hosting' }),
+    post('{"action":"start","key":"' + id + '","origin":"primary","pad":"' + 'x'.repeat(2048) + '"}'),
+    get('?id=' + encodeURIComponent('../' + id)),
+    get('?id=' + id + '&page=0'),
+    get('?state=deleted'),
+  ]) {
+    assert.ok([400, 403].includes((await operationsPage({ request, data, env }, never)).status));
+  }
+  // Upstream redirects, a different operation or an unexpected status are reported as unavailable.
+  for (const upstream of [
+    () => new Response(null, { status: 302, headers: { Location: 'https://elsewhere.test' } }),
+    () => Response.json({ operation: { ...operation, id: runId } }),
+    () => Response.json({ operation }, { status: 202 }),
+    () => Response.json({ error: 'debug', stack: 'private' }, { status: 500 }),
+  ]) {
+    const reply = await operationsPage({ request: get('?id=' + id), data, env }, async () => upstream());
+    assert.equal(reply.status, 503);
+    assert.deepEqual(await reply.json(), { error: 'unavailable' });
+  }
+});
