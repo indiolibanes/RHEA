@@ -91,7 +91,7 @@ JS
 # Contenders exit before opening an HTTP listener. A dead writer releases the inode lock.
 run "$tag-b"
 test "$(docker wait "$tag-b")" != 0
-docker logs "$tag-b" 2>&1 | grep -q 'Inventory volume lock unavailable'
+docker logs "$tag-b" 2>&1 | grep -F 'Inventory volume lock unavailable' >/dev/null
 docker stop "$tag-a" >/dev/null
 docker start "$tag-b" >/dev/null
 check "$tag-b" <<'JS'
