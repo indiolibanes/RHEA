@@ -114,6 +114,9 @@ function occurrence(item, source, annotation, materialized) {
     sizeBytes: ordinal(item.sizeBytes), recent: item.recent === true,
     origin: scope.origin, availability: 'last_observed',
     historyPending: row.history_run !== row.published_run || row.history_seq !== row.published_seq,
+    // Foundation IV-B: fields whose human decision the current rules would read differently (never replaced).
+    ...(Array.isArray(meta?.reevaluation) && meta.reevaluation.length && {
+      reevaluation: meta.reevaluation.filter(name => ['work', 'category', 'season', 'episode', 'absoluteEpisode', 'edition', 'release'].includes(name)) }),
     ...(isMessage && typeof item.link === 'string' && { telegram: item.link }),
   };
 }

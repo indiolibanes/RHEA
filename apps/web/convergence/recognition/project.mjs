@@ -18,7 +18,8 @@
 import { eligibleField } from '../../../../docs/contracts/foundation-iv-annotation.mjs';
 import { scopeKey } from '../importer.mjs';
 import { evidenceDigest } from './assertions.mjs';
-import { contractRecord, grantFor } from './store.mjs';
+import { contractRecord, grantFor, rejectionsFor } from './store.mjs';
+import { aliasIndexFor, catalogRevisions, gateOpen, interpretOccurrence } from './computed.mjs';
 
 export async function annotationRevision(db, key) {
   return (await db.prepare('SELECT revision FROM annotation_revision WHERE scope_key = ?').bind(key).first('revision')) ?? 0;
@@ -46,8 +47,21 @@ export async function materializePage(db, { scope, items, authorized, sources })
     digests.set(item.messageId, await evidenceDigest({ origin: scope.origin, channelId: scope.channelId, topicId: scope.topicId, messageId: item.messageId,
       kind: item.kind, filename: item.filename, sizeBytes: item.sizeBytes, albumId: item.albumId }));
   }
+  // Foundation IV-B: processing control decides which recognizer view an occurrence has. 'computed' inputs derive
+  // provisional/ambiguous fields now; any persisted recognizer head of such an occurrence is ignored (it is
+  // withdrawn by the recognizer). Human heads always come from storage.
+  const inputs = new Map((await db.prepare(`SELECT message_id, mode, evidence_digest, recognizer, rules, alias_digest, updated_at
+    FROM recognition_input WHERE scope_key = ? AND message_id IN (SELECT value FROM json_each(?))`).bind(key, JSON.stringify(messages)).all())
+    .results.map(row => [row.message_id, row]));
+  const computedMessages = messages.filter(message => gateOpen(inputs.get(message), digests.get(message)));
+  const humanFields = new Map();
   for (const row of rows.results) {
     if (row.evidence_digest !== digests.get(row.message_id)) continue;
+    if (computedMessages.includes(row.message_id) && JSON.parse(row.provenance).method !== 'human-review') continue;
+    if (JSON.parse(row.provenance).method === 'human-review') {
+      if (!humanFields.has(row.message_id)) humanFields.set(row.message_id, new Map());
+      humanFields.get(row.message_id).set(row.field, row.value);
+    }
     const provenance = JSON.parse(row.provenance);
     // Work, alias and release rest on an alias: its source must be authorized now, or the field is withheld.
     if (['work', 'alias', 'release'].includes(row.field) && provenance.alias && !sources.has(aliasSources.get(provenance.alias))) continue;
@@ -62,7 +76,44 @@ export async function materializePage(db, { scope, items, authorized, sources })
     const alias = row.field === 'work' && provenance.alias ? aliasRows.get(provenance.alias) : null;
     if (alias && alias.retired_at === null) result.get(row.message_id).alias = { value: alias.text, state: record.state };
   }
+  if (computedMessages.length) await addComputed(db, { key, scope, state, items, digests, inputs, messages: computedMessages, sources, humanFields, result });
   return result;
+}
+
+// Computed provisional/ambiguous fields of gate-open occurrences, for fields without a human decision. The contract's
+// eligibleField runs on the computed record with its deterministic recognizer decision as the (virtual) head, so
+// the same generation, reconciliation and authorization conditions hold as for stored annotations.
+async function addComputed(db, { key, scope, state, items, digests, inputs, messages, sources, humanFields, result }) {
+  const { index } = await aliasIndexFor(db, sources);
+  const rejections = await rejectionsFor(db, key, new Map(messages.map(message => [message, digests.get(message)])));
+  const byMessage = new Map(items.map(item => [item.messageId, item]));
+  for (const message of messages) {
+    const item = byMessage.get(message);
+    const occurrence = { origin: scope.origin, channelId: scope.channelId, topicId: scope.topicId, messageId: message, kind: item.kind,
+      filename: item.filename, sizeBytes: item.sizeBytes, albumId: item.albumId };
+    const computed = await interpretOccurrence({ scopeKey: key, run: state.published_run, seq: state.published_seq, occurrence, index,
+      rejected: rejections.get(message) });
+    const decided = humanFields.get(message) ?? new Map();
+    for (const [field, { head }] of computed.fields) {
+      if (decided.has(field)) {
+        // A human decision stays; a differing current interpretation is only flagged for re-evaluation.
+        if (result.get(message)?.[field] && JSON.stringify(head.assertion.value) !== decided.get(field)) result.get(message)[field].reevaluation = 'available';
+        continue;
+      }
+      const { assertion } = head;
+      const record = { schema: 1, id: head.id, scope: key, run: state.published_run, seq: state.published_seq, message, candidate: assertion.candidate,
+        field, value: assertion.value, state: assertion.state, confidence: assertion.confidence, provenance: assertion.provenance,
+        decision: { id: head.decisionId, at: inputs.get(message).updated_at, previous: null } };
+      const context = { authorized: true, scope: key, run: state.published_run, seq: state.published_seq, message, historyRun: state.history_run,
+        historySeq: state.history_seq, head: head.decisionId };
+      if (!eligibleField(record, context)) continue;
+      const alias = assertion.provenance.alias ? index.aliases.get(assertion.provenance.alias) : null;
+      if (['work', 'alias', 'release'].includes(field) && (!alias || !sources.has(alias.sourceScope))) continue;
+      if (!result.has(message)) result.set(message, {});
+      result.get(message)[field] = { value: assertion.value, state: assertion.state };
+      if (field === 'work') result.get(message).alias = { value: alias.text, state: assertion.state };
+    }
+  }
 }
 
 // The display metadata III-G's `occurrence()` accepts, from eligible fields only. An ambiguous work is labelled
@@ -83,6 +134,8 @@ export function displayMeta(fields) {
     ...(fields.edition && { edition: fields.edition.value }),
     ...(grouped && fields.release && { releaseKey: fields.release.value }),
     states: Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.state])),
+    ...(Object.values(fields).some(field => field.reevaluation) && {
+      reevaluation: Object.entries(fields).filter(([, field]) => field.reevaluation).map(([name]) => name).sort() }),
   };
 }
 
@@ -107,7 +160,12 @@ export function hierarchyKeys(meta, occurrenceKey) {
 // metadata is loaded before its items are shaped. Off unless the host passes it.
 export function annotationProvider(db, { sources }) {
   return {
-    revisions: visible => Promise.all(visible.map(source => annotationRevision(db, scopeKey(source.scope)))),
+    // Annotation revision per scope plus the catalog revisions of the authorized alias sources: an alias change
+    // alters computed interpretations, so it must end searches started before it (Foundation IV-B).
+    revisions: async visible => {
+      const catalog = await catalogRevisions(db, await sources());
+      return [...await Promise.all(visible.map(source => annotationRevision(db, scopeKey(source.scope)))), catalog];
+    },
     async forPage(source, items) {
       const fields = await materializePage(db, { scope: source.scope, items, authorized: true, sources: await sources() });
       return new Map([...fields].map(([message, value]) => [message, displayMeta(value)]));

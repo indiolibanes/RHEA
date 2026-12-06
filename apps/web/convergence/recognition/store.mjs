@@ -4,6 +4,7 @@
 // revision and the incremental bookkeeping (recognition_input, recognition_run).
 import { validateAnnotation } from '../../../../docs/contracts/foundation-iv-annotation.mjs';
 import { annotationId, contractSchema, digestOf, evidenceDigest, recognizerMethod } from './assertions.mjs';
+import { annotationRow, computedField } from './computed.mjs';
 
 export const reviewMethod = 'human-review';
 export const reviewVersion = 'review-1';
@@ -186,8 +187,18 @@ export async function decide(db, request, context) {
   if (!row || row.removed_run !== null) return finish({ error: 'not_found' });
   const evidence = await evidenceDigest({ origin: row.origin, channelId: row.channel_id, topicId: row.topic_id, messageId, kind: row.kind,
     filename: row.filename, sizeBytes: row.size_bytes, albumId: row.album_id });
-  const current = await db.prepare(`SELECT h.decision_id, a.* FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
+  let current = await db.prepare(`SELECT h.decision_id, a.* FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
     JOIN annotation a ON a.annotation_id = d.annotation_id WHERE h.scope_key = ? AND h.message_id = ? AND h.field = ?`).bind(scopeKey, messageId, field).first();
+  // Foundation IV-B: no stored head, but the reviewer saw a computed one. It is recomputed here from the stored
+  // evidence and the reviewer's authorized alias sources; it must be exactly the head the reviewer saw. It is then
+  // materialized in the decision's own batch, fenced by the processing gate and the catalog revisions.
+  let computed = null;
+  if (!current && expected !== null) {
+    computed = await computedField(db, { scopeKey, row, field, sources: context.sources, rejectionsFor, at });
+    if (computed?.head.decisionId === expected && computed.evidence === evidence) {
+      current = { decision_id: expected, ...annotationRow(computed.head, { evidence, at }) };
+    } else computed = null;
+  }
   if ((current?.decision_id ?? null) !== expected) {
     const concurrent = await lookup();
     return concurrent ? replay(concurrent) : finish({error:'conflict'});
@@ -200,6 +211,9 @@ export async function decide(db, request, context) {
   } else {
     target = await db.prepare('SELECT * FROM annotation WHERE annotation_id = ? AND scope_key = ? AND message_id = ? AND field = ?')
       .bind(request.annotationId ?? '', scopeKey, messageId, field).first();
+    // A computed alternative (an ambiguous work, for instance) of the head the reviewer saw.
+    const alternative = computed?.entries.find(entry => entry.id === request.annotationId);
+    if (!target && alternative) target = annotationRow(alternative, { evidence, at });
     if (!target) return finish({ error: 'not_found' });
     // A decision is bound to the evidence it was made on: the target must be about the occurrence as it is now.
     if (target.evidence_digest !== evidence) return finish({ error: 'evidence_changed' });
@@ -222,6 +236,7 @@ export async function decide(db, request, context) {
       AND o.message_id=? AND o.removed_run IS NULL AND o.kind IS ? AND o.filename IS ? AND o.size_bytes IS ? AND o.album_id IS ?
       AND o.last_seen_at=? AND o.last_run=?)`).bind(scopeKey,scope.published_run,scope.published_seq,messageId,row.kind,row.filename,
         row.size_bytes,row.album_id,row.last_seen_at,row.last_run),
+    ...(computed ? [...computed.fences, ...computed.materialize] : []),
     // Compare-and-swap: the head must still be what the reviewer saw.
     expected === null ?
       db.prepare('INSERT INTO lease_fence (ok) SELECT 0 WHERE EXISTS (SELECT 1 FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = ?)')

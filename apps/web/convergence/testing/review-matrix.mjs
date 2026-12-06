@@ -46,7 +46,7 @@ export async function reviewMatrix(a,b) {
     }
     return result;
   }
-  const run = (db,scope=scopes[0])=>recognizeScope({db,owner,scope,authorize:async()=>true,now:()=>200});
+  const run = (db,scope=scopes[0])=>recognizeScope({db,owner,scope,authorize:async()=>true,now:()=>200,mode:'persisted'});
   async function publish(scope,name='Fixture S01E02.mkv') {
     const g=++generation, key=scopeKey(scope);
     const observations = name ? [{origin:scope.origin,channelId:scope.channelId,topicId:scope.topicId,messageId:11,

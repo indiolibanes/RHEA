@@ -19,28 +19,18 @@ import { defaultLimits } from './normalize.mjs';
 import { parseName, rulesVersion } from './parse.mjs';
 import { rankCandidates } from './rank.mjs';
 import { approvalFence, grantFor, headsFor, inputsFor, insertMany, interpretationStatements, rejectionsFor, budgetReservation } from './store.mjs';
+import { aliasIndexFor, catalogBump, interpretOccurrence, loadCatalog } from './computed.mjs';
+
+// Foundation IV-B storage modes. 'computed' (default) writes one processing-control row per occurrence and derives
+// provisional/ambiguous assertions at read time; 'persisted' is the IV-A behaviour, kept for compatibility and for
+// the equivalence tests.
+export const recognitionModes = Object.freeze(['computed', 'persisted']);
 
 // statementsPerBatch keeps each atomic write well inside D1's per-call statement limits; one occurrence's
 // statements are never split across batches.
 export const recognitionLimits = Object.freeze({ itemsPerCall: 400, maxMillis: 20_000, statementsPerBatch: 40, ...defaultLimits });
 
-// Reference works and aliases of the given source scopes (not retired), as buildAliasIndex expects them.
-export async function loadCatalog(db, sources) {
-  const keys = [...sources];
-  if (!keys.length) return [];
-  const list = JSON.stringify(keys);
-  const works = await db.prepare('SELECT * FROM recognition_work WHERE retired_at IS NULL AND source_scope IN (SELECT value FROM json_each(?))').bind(list).all();
-  const aliases = await db.prepare('SELECT * FROM recognition_alias WHERE retired_at IS NULL AND source_scope IN (SELECT value FROM json_each(?)) ORDER BY alias_id').bind(list).all();
-  const byWork = new Map();
-  for (const alias of aliases.results) {
-    const key = alias.work_key + '\u0000' + alias.source_scope;
-    if (!byWork.has(key)) byWork.set(key, []);
-    byWork.get(key).push({ text: alias.text, kind: alias.kind });
-  }
-  return works.results.map(work => ({ workKey: work.work_key, sourceScope: work.source_scope, provenance: work.provenance,
-    ...(work.category && { category: work.category }), ...(work.year !== null && { year: work.year }), ...(work.seasons !== null && { seasons: work.seasons }),
-    titles: byWork.get(work.work_key + '\u0000' + work.source_scope) ?? [] })).filter(work => work.titles.length);
-}
+export { loadCatalog };
 
 // Stores reference works (owner catalogue or fixture) and marks the recognitions their titles can reach as stale,
 // so only those occurrences are interpreted again. Fenced by the source scope's approval.
@@ -61,7 +51,7 @@ export async function storeCatalog(db, works, { owner, now = Date.now() } = {}) 
         'ON CONFLICT (work_key, source_scope) DO UPDATE SET category = excluded.category, year = excluded.year, seasons = excluded.seasons, retired_at = NULL'),
       ...insertMany(db, 'recognition_alias', ['alias_id', 'work_key', 'source_scope', 'kind', 'text', 'folded', 'rules_version', 'created_at'],
         aliases.map(alias => [alias.aliasId, alias.workKey, alias.sourceScope, alias.kind, alias.text, alias.folded, rulesVersion, now]),
-        'ON CONFLICT (alias_id) DO UPDATE SET retired_at = NULL')];
+        'ON CONFLICT (alias_id) DO UPDATE SET retired_at = NULL'), catalogBump(db, source)];
     // Recognitions whose title shares a word with a changed alias are stale (bounded LIKE probes per token).
     const tokens = [...new Set(aliases.flatMap(alias => alias.tokens).filter(token => token.length > 2))].slice(0, 64);
     for (const token of tokens) {
@@ -79,7 +69,7 @@ export async function retireAlias(db, aliasId, { owner, now = Date.now() } = {})
   if (!alias) return { error: 'not_found' };
   const tokens = alias.folded.split(' ').filter(token => token.length > 2).slice(0, 16);
   await db.batch([approvalFence(db, alias.source_scope, owner),
-    db.prepare('UPDATE recognition_alias SET retired_at = ? WHERE alias_id = ? AND retired_at IS NULL').bind(now, aliasId),
+    db.prepare('UPDATE recognition_alias SET retired_at = ? WHERE alias_id = ? AND retired_at IS NULL').bind(now, aliasId), catalogBump(db, alias.source_scope),
     ...tokens.map(token => db.prepare(`UPDATE recognition_input SET alias_digest = 'stale' WHERE alias_digest = 'current' AND (' ' || title_key || ' ') LIKE ?`)
       .bind('% ' + token.replace(/[%_]/g, '') + ' %'))]);
   return { retired: aliasId };
@@ -89,7 +79,8 @@ export async function retireAlias(db, aliasId, { owner, now = Date.now() } = {})
 // skipped, writes, next } where outcome is 'completed', 'in_progress' (call again with `resume`), 'denied',
 // 'waiting_quota', 'not_indexed', 'unavailable' or 'changed' (the view moved: start a new recognition).
 export async function recognizeScope({ db, scope, authorize, owner, now = Date.now, limits = recognitionLimits, budget = {}, resume = null,
-  recognitionId: requested } = {}) {
+  recognitionId: requested, mode = 'computed' } = {}) {
+  if (!recognitionModes.includes(mode)) return { outcome: 'invalid_request' };
   const key = keyOf(scope);
   const authority = {owner,principal:owner,authorized:authorize};
   const grant = await grantFor(db,key,authority);
@@ -104,7 +95,7 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
     AND s.available=1 AND g.grant_id=?)`).bind(key,state.published_run,state.published_seq,grant);
   const sources = typeof authorize.sources === 'function' ? await authorize.sources() : new Set([key]);
   if (!(sources instanceof Set)) return { outcome: 'denied' };
-  const index = await buildAliasIndex(await loadCatalog(db, sources), { authorized: sources, rulesVersion });
+  const { index } = await aliasIndexFor(db, sources);
   const aliasDigest = await digestOf(['aliases-1', [...index.aliases.keys()].sort()], 24);
   const configDigest = await digestOf(['config-1', configuration, limits], 24);
   const token = viewToken(state.published_run, state.published_seq);
@@ -151,7 +142,7 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
     const todo = occurrences.filter(occurrence => {
       const input = inputs.get(occurrence.messageId);
       return !input || input.evidence_digest !== digests.get(occurrence.messageId) || input.recognizer !== recognizerVersion ||
-        input.rules !== rulesVersion || input.alias_digest !== 'current';
+        input.rules !== rulesVersion || input.alias_digest !== 'current' || (mode === 'computed' && input.mode !== 'computed');
     });
     totals.examined += occurrences.length;
     totals.skipped += occurrences.length - todo.length;
@@ -161,7 +152,35 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
     const groups = [];
     let writes = 0;
     const at = now();
-    for (const occurrence of todo) {
+    if (mode === 'computed') {
+      // One processing-control row per occurrence; nothing per assertion. Legacy recognizer heads (IV-A rows of
+      // this occurrence) are withdrawn so the computed interpretation is the only recognizer view; their
+      // annotations and decisions stay as history and the withdrawal is a causal transition (0007 trigger).
+      const rows = [];
+      const withdraw = [];
+      for (const occurrence of todo) {
+        const own = heads.get(occurrence.messageId);
+        const computed = await interpretOccurrence({ scopeKey: key, run: state.published_run, seq: state.published_seq, occurrence, index,
+          rejected: rejections.get(occurrence.messageId), limits });
+        const reevaluation = await reevaluationOf(db, own, computed);
+        rows.push([key, occurrence.messageId, computed.evidence, recognizerVersion, rulesVersion, 'current', computed.titleKey ?? null, recognitionId,
+          computed.outcome, computed.reason ?? null, at, 'computed', reevaluation]);
+        if ([...own.values()].some(head => head.human === 0)) withdraw.push(occurrence.messageId);
+      }
+      const statements = insertMany(db, 'recognition_input', ['scope_key', 'message_id', 'evidence_digest', 'recognizer', 'rules', 'alias_digest',
+        'title_key', 'recognition_id', 'outcome', 'reason', 'updated_at', 'mode', 'reevaluation'], rows,
+        `ON CONFLICT (scope_key, message_id) DO UPDATE SET evidence_digest = excluded.evidence_digest, recognizer = excluded.recognizer,
+          rules = excluded.rules, alias_digest = 'current', title_key = excluded.title_key, recognition_id = excluded.recognition_id,
+          outcome = excluded.outcome, reason = excluded.reason, updated_at = excluded.updated_at, mode = 'computed', reevaluation = excluded.reevaluation`);
+      // The withdrawal goes first: if a later batch of this page fails, the occurrence is still not marked computed
+      // and is processed again, so a legacy head can never survive under a computed input.
+      if (withdraw.length) statements.unshift(db.prepare(`DELETE FROM annotation_head WHERE scope_key = ? AND human = 0
+        AND message_id IN (SELECT value FROM json_each(?))`).bind(key, JSON.stringify(withdraw)));
+      for (const statement of statements) groups.push({ statements: [statement], writes: 0 });
+      groups.at(-1).writes = rows.length + withdraw.length;
+      writes += rows.length;
+    }
+    for (const occurrence of mode === 'computed' ? [] : todo) {
       const parsed = parseName(occurrence.filename ?? '', { limits });
       const rejected = rejections.get(occurrence.messageId);
       const generated = parsed.ok ? generateCandidates(parsed, index) : { candidates: [] };
@@ -191,7 +210,7 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
           current={statements:[],reserve:8};
         }
         current.statements.push(...group.statements);
-        current.reserve += 6*group.writes + 12;
+        current.reserve += mode === 'computed' ? 4 * group.statements.length * Math.floor(99 / 13) : 6*group.writes + 12;
       }
       if (current.statements.length) batches.push(current);
       for (const batch of batches) {
@@ -214,4 +233,23 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
     if (page.next === null) return finish('completed', 'completed');
     if (totals.examined >= limits.itemsPerCall || now() - started > limits.maxMillis) return finish('running', 'in_progress');
   }
+}
+
+// Fields whose human decision differs from what the current rules and aliases would propose. The decision stays;
+// the marker lets a reviewer look again (Foundation IV-B, re-evaluation).
+async function reevaluationOf(db, heads, computed) {
+  const human = [...heads.values()].filter(head => head.human === 1);
+  if (!human.length) return null;
+  const rows = await db.prepare(`SELECT h.field, a.value, a.method_version FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
+    JOIN annotation a ON a.annotation_id = d.annotation_id WHERE h.decision_id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(human.map(head => head.decision_id))).all();
+  const marks = [];
+  for (const row of rows.results) {
+    const proposal = computed.fields.get(row.field)?.head;
+    if (!proposal) continue;
+    const proposed = JSON.stringify(proposal.assertion.value);
+    if (proposed !== row.value) marks.push({ field: row.field, decided: JSON.parse(row.value), proposed: proposal.assertion.value,
+      proposedState: proposal.assertion.state, rules: rulesVersion, recognizer: recognizerVersion, reason: 'rules_or_aliases_disagree' });
+  }
+  return marks.length ? JSON.stringify(marks.sort((a, b) => (a.field < b.field ? -1 : 1))) : null;
 }

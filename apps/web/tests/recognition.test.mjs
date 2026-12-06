@@ -194,7 +194,8 @@ async function setup() {
   };
   let allowed = true;
   const authorize = Object.assign(async () => allowed, { sources: async () => new Set([key]) });
-  const recognize = (extra = {}) => recognizeScope({ db, scope, authorize, owner, now, ...extra });
+  // IV-A behaviour is kept as the 'persisted' compatibility mode; IV-B's computed mode is covered in foundation-iv-b.test.mjs.
+  const recognize = (extra = {}) => recognizeScope({ db, scope, authorize, owner, now, mode: 'persisted', ...extra });
   const q = sql => local.sqlite.prepare(sql).all().map(row => ({ ...row }));
   const count = table => local.sqlite.prepare('SELECT count(*) AS n FROM ' + table).get().n;
   await storeCatalog(db, works, { owner, now: 1 });

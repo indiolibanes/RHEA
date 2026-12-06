@@ -1,4 +1,4 @@
-// Exercise migration 0007 after seeding a valid legacy decision under 0006.
+// Exercise migration 0007 after seeding a valid legacy decision under 0006, then 0008 (IV-B) over that state.
 import assert from 'node:assert/strict';
 import {readdirSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -27,4 +27,11 @@ export async function reviewUpgrade(db) {
   assert.equal(legacy[0].decision,'d0');
   assert.equal(await db.prepare('SELECT count(*) AS n FROM review_transition').first('n'),0);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM review_receipt').first('n'),0);
+  // 0008 is additive: every legacy row keeps its meaning and IV-A projection (mode 'persisted').
+  const tables=['annotation','annotation_decision','annotation_head','annotation_rejection','review_legacy','review_transition'];
+  const before=await Promise.all(tables.map(t=>db.prepare('SELECT count(*) AS n FROM '+t).first('n')));
+  for (const file of readdirSync(dir).filter(x=>/^000[8-9]_.*\.sql$|^00[1-9]\d_.*\.sql$/.test(x)).sort()) await apply(file);
+  assert.deepEqual(await Promise.all(tables.map(t=>db.prepare('SELECT count(*) AS n FROM '+t).first('n'))),before);
+  assert.equal((await fieldHistory(db,'legacy',1,'episode',{owner:'fixture-owner',principal:'fixture',authorized:async()=>true}))[0].decision,'d0');
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM recognition_input WHERE mode<>'persisted'").first('n'),0);
 }
