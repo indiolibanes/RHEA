@@ -162,7 +162,8 @@ if (engine === 'phases') {
   const retry = async () => {
     const row = (await call(instance, { id })).operation;
     const reply = await call(instance, null, { id, runId: row.runId, action: 'retry' });
-    if (reply.status !== 200) throw new Error('retry ' + reply.status);
+    // A refusal (capacity) is a result: the confirmed inventory stays as it was.
+    if (reply.status !== 200) return { ...(await call(instance, { id })).operation, state: 'refused:' + reply.error };
     return until(['completed', 'partial']);
   };
   await measure('retryPinned', retry);

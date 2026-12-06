@@ -143,3 +143,54 @@ store (including preserved v1 records and orphans), 8 MiB free space kept, 2 048
 96 operations. Rows that fit per operation: about 56 000 (300-byte captions) or 25 000
 (1 KiB captions). Not measured: Railway volume latency, device-level write amplification and
 power loss.
+
+## Independent audit (PR #177, second pass)
+
+Rerun on the audited code, same environment and accounting as above. Each comparison uses the
+same committed count. v1 stops when its record reaches 4 MiB, so the equal-count rows use the
+count v1 actually committed.
+
+| Committed rows | Caption | v1 written | v2 written | Reduction | v1 / v2 retained |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 300 B | 2.55 MiB | 0.28 MiB | 89.2 % | 0.27 / 0.26 MiB |
+| 2 000 | 300 B | 36.61 MiB | 1.10 MiB | 97.0 % | 1.06 / 1.06 MiB |
+| 5 000 | 300 B | 223.44 MiB | 2.77 MiB | 98.8 % | 2.66 / 2.67 MiB |
+| 7 560 (v1 limit) | 300 B | 510.68 MiB | 4.18 MiB | 99.2 % | 3.99 / 4.02 MiB |
+| 3 240 (v1 limit) | 1 KiB | 221.05 MiB | 4.02 MiB | 98.2 % | 3.95 / 3.95 MiB |
+
+At 500 rows the reduction is 89 %, just under the 90 % target. At 2 000 rows and more it is
+97 % or better. v2 also commits the counts v1 cannot hold: 8 040 rows (4.48 MiB written),
+10 000 (5.56 MiB), 20 000 (11.23 MiB), 50 000 (28.55 MiB) with 300-byte captions, and
+5 000 rows (6.23 MiB) with 1 KiB captions. Bytes written per row stay between 576 and 599
+(linear). The p50 per-page overhead stays at 10–11 ms from 500 to 50 000 rows (it includes
+the 1 ms scheduling delay and four fsyncs on local disk; v1 grows from 8 to 36 ms). Peak RSS
+during an inventory is 55–81 MiB. Reopening takes 9–163 ms: every root is read and every file
+counted. The first page of a generation takes 4–22 ms because it opens the checkpoints; later
+pages take about 1 ms, and a middle page 2–3 ms.
+
+Retry and consolidation (`testing/inventory-benchmark.mjs phases`):
+
+| Rows | Initial | Retry keeping the confirmed result | Retry stopped halfway | Consolidating retry |
+| ---: | --- | --- | --- | --- |
+| 2 000 · 300 B | 1.10 MiB written | 1.12 MiB, disk peak 2.07 MiB | 0.57 MiB | 2.17 MiB written, disk peak 2.42 MiB |
+| 5 000 · 1 KiB | 6.23 MiB | 6.30 MiB, peak 12.07 MiB | 3.16 MiB | 12.40 MiB, peak 14.84 MiB, RSS 82 MiB |
+| 20 000 · 300 B | 11.23 MiB | 11.69 MiB, peak 21.13 MiB | 5.83 MiB | refused: capacity, nothing written |
+| 50 000 · 300 B | 28.55 MiB | stopped at 32 MiB per operation (storage_limit), result kept | refused: capacity | refused: capacity |
+
+This confirms the per-operation rule in `telegram-inventory-operations.md`: a retry needs
+twice the result, and a consolidation up to three times. Beyond that, the retry stops or is
+refused before writing, and the confirmed result stays.
+
+Migration of the largest v1 records takes 740 ms for 7 500 rows with 300-byte captions and
+397 ms for 3 240 rows with 1 KiB captions. Each writes about 4 MiB, and the disk peaks at
+twice the v1 size because v1 is kept. Peak RSS is 155–167 MiB: the v1 record is parsed whole,
+and every page is read back for verification.
+
+Deduplication departs from the original contract, which described a disk-backed bounded
+index. The IDs and cursors of a generation are persisted in its manifest nodes and
+checkpoints, which the root commits. In memory, a Set is rebuilt per open generation, and at
+most six generations are cached. At the limits (2 048 pages, 32 MiB) this stays under the
+RSS measured above. The departure is acceptable within these limits; a scope that needs more
+than 32 MiB would need an on-disk index first.
+
+Not measured: Railway volume latency, device-level I/O, financial cost and power loss.

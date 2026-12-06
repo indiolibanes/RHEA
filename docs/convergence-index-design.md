@@ -25,31 +25,94 @@ Does not provide:
 ## Consuming inventory evidence (Foundation II-E)
 
 The segmented store keeps, per operation, a confirmed generation (the baseline) and at most
-one candidate. The index reads only confirmed generations whose traversal completed, through
-an internal call of the reader (`maintenance.evidence(id)`, not exposed over HTTP):
+one candidate. The index reads only confirmed generations whose traversal completed,
+through an internal call of the reader, `maintenance.evidence(id, { page, watermark })`
+(not exposed over HTTP or MCP), one stored page per call:
 
 | Field | Meaning |
 | --- | --- |
-| `format` | `rhea-inventory-evidence-v1` |
+| `format` | `rhea-inventory-evidence-v2` |
 | `scope` | `origin`, `channelId`, and `topicId` with `kind: publications`, or `kind: directory` |
 | `watermark` | `runId` of the completed traversal, `generation`, `head` (digest of its last manifest node), `completedAt` |
 | `coverage` | `verified` or `empty` |
+| `count`, `pages`, `page`, `next` | Rows in the generation, stored pages, this page, the next page or `null` |
 | `occurrences` | Directory: `topicId`, `title`. Publications: `topicId`, `messageId`, `kind`, `filename`, `sizeBytes`, `albumId`, `replyToId` when present |
+
+A page requested with a watermark that is no longer the confirmed one answers
+`{ stale: true, watermark }`: the importer restarts that scope from page 0 instead of mixing
+two traversals. Memory per call is one stored page (at most 1 MiB sealed).
 
 Rules for the importer:
 
 - Evidence exists only for a completed traversal. A candidate, a partial or blocked run, and a
   consolidated baseline (confirmed pages merged with an unfinished run during a retry) return
-  nothing; the index keeps what it last applied for that scope.
-- Idempotent import: the per-scope watermark is the `runId` (with `generation` and `head`).
-  Re-applying the same watermark changes nothing. Applying a newer one reconciles that scope:
-  upsert every occurrence by `(origin, channel_id, topic_id, message_id)`, and mark occurrences
-  of the same scope that are absent from it as tombstones (`removed`, with the watermark that
-  observed the absence). Tombstones are never derived from partial evidence.
-- The evidence of one scope says nothing about another scope or origin; coverage roll-ups stay
-  as described below.
-- A retry keeps the earlier evidence until its own traversal completes (tested in
-  `inventory-v2.test.mjs`).
+  nothing; the index keeps what it last applied for that scope. Positive observations from a
+  partial run may be shown as such elsewhere, but never produce tombstones.
+- Idempotent import: the per-scope watermark is `(runId, generation, head)`. Re-applying the
+  same watermark changes nothing. A newer one reconciles that scope after all its pages were
+  read: upsert every occurrence by `(origin, channel_id, topic_id, message_id)`, then mark
+  occurrences of the same scope absent from it as tombstones (`removed`, with the watermark
+  that observed the absence). An occurrence never seen in any completed traversal is
+  "historically unavailable", not removed.
+- Access: before using evidence, the importer checks the scope's current access
+  (`forumaccess`, as the reader does before serving a page). Losing access stops the import
+  for that scope and creates no tombstones.
+- The evidence of one scope says nothing about another scope or origin.
+- A retry keeps the earlier evidence until its own traversal completes, except while a
+  consolidated baseline is shown (then there is no evidence and the index keeps its last).
+
+## Foundation III implementation contract
+
+For the implementation after II-E is published. Not implemented here.
+
+Database: a dedicated D1 database (for example `rhea-collection-index`), separate from
+`rhea-gateway`, `horologiarius-relay-gateway` and `praxis-*` (audited read-only on
+2026-12-06: those four exist, none holds an index), bound only to the importer and to the
+read path of the Nuvem/Library pages. Creating it is an owner decision. Cloudflare limits
+that shape the design (docs, 2026-12): 10 GB per database on Workers Paid, 100 bound
+parameters per query, 100 KB per statement, 2 MB per row, 50 MB per result, 30 s per query
+or batch, 1 000 queries per Worker invocation (a batch counts as one), single-threaded per
+database. An occurrence row is about 300 to 600 bytes; 200 000 occurrences fit in well under
+200 MB.
+
+Schema (migration `0001_collection_index.sql`):
+
+```sql
+CREATE TABLE scope_watermark (
+  origin TEXT NOT NULL, channel_id TEXT NOT NULL, topic_id INTEGER, kind TEXT NOT NULL,
+  run_id TEXT NOT NULL, generation INTEGER NOT NULL, head TEXT NOT NULL,
+  completed_at INTEGER NOT NULL, applied_at INTEGER NOT NULL, count INTEGER NOT NULL,
+  PRIMARY KEY (origin, channel_id, topic_id)
+);
+CREATE TABLE occurrence (
+  origin TEXT NOT NULL, channel_id TEXT NOT NULL, topic_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+  kind TEXT, filename TEXT, size_bytes INTEGER, album_id TEXT, reply_to_id INTEGER,
+  first_run TEXT NOT NULL, last_run TEXT NOT NULL, removed_run TEXT,
+  PRIMARY KEY (origin, channel_id, topic_id, message_id)
+);
+CREATE INDEX occurrence_scope_live ON occurrence (origin, channel_id, topic_id, removed_run);
+CREATE TABLE import_page (
+  origin TEXT NOT NULL, channel_id TEXT NOT NULL, topic_id INTEGER, run_id TEXT NOT NULL,
+  page INTEGER NOT NULL, PRIMARY KEY (origin, channel_id, topic_id, run_id, page)
+);
+```
+
+Import of one scope (one Worker invocation per evidence page, idempotent at every step):
+
+1. Read `scope_watermark`. If equal to the evidence watermark, stop (already applied).
+2. For each evidence page: one `db.batch()` of upserts (at most 9 bound columns per row,
+   so up to 11 rows per statement, about 6 statements for a 60-row page), setting
+   `last_run` and clearing `removed_run`, plus the `import_page` row. A repeated page is a
+   no-op beyond rewriting the same values.
+3. On `stale`: delete that run's `import_page` rows and restart at page 0.
+4. When every page of the run is recorded: in one batch, mark `removed_run = run_id` on
+   live occurrences of the scope whose `last_run` is not this run, write the new
+   `scope_watermark`, and delete the run's `import_page` rows.
+
+Tests required before publication: replaying every page twice; a stale watermark in the
+middle; access lost in the middle; a partial run producing no tombstones; two scopes and
+both origins; group A as primary, group B as backup, group C optional and never required for
+completeness; Telegram remains the physical store and Nuvem the organized interface.
 
 ## Two layers
 

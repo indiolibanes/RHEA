@@ -113,18 +113,41 @@ points exactly past its rows, no temporary file remains, every byte is reachable
 an orphan, and the finished inventory holds each record once. The v1 file is byte-identical
 after every migration case.
 
+Uncertain writes stop the writer. A failure at or after any rename in a page transaction
+(segment, manifest node, checkpoint or root), or at the directory sync that follows, leaves
+a state this process cannot establish: the writer answers 503 until a restart reloads the
+committed root. A failure before any rename (ENOSPC or EIO writing or syncing a temporary
+file) changed nothing: the run stops as Partial (`storage_limit`) and the writer continues.
+Both are tested with injected failures in real processes.
+
 Assumptions, not demonstrated here: as before, `rename` within one directory is atomic and
 `fsync` reaches stable storage on the Railway volume; power loss or storage that acknowledges
 `fsync` early is not exercised. A failed root write or root-directory sync stops the writer
-(HTTP 503) until a restart reloads the committed root. A failed page write before the root
-(ENOSPC, EIO) commits nothing and stops the run as Partial (`storage_limit`).
+(HTTP 503) until a restart reloads the committed root.
 
 Integrity failures are isolated per operation: an unreadable root reserves its UUID and is
 never written; a page, manifest or checkpoint that fails its digest or authentication makes
 that operation `integrity_failed` (read-only, no actions, its other pages still served), while
-the other operations keep working. Logs carry the operation UUID and a reason only. A root
-replaced with an older valid root of the same operation (a whole-operation rollback by someone
-with write access to the volume and the key) is not detectable without an external anchor.
+the other operations keep working. Logs carry the operation UUID and a reason only.
+
+Replay of an older root. Authenticated encryption proves that a file was written by this
+reader for this place; it does not prove that it is the latest. Cases:
+
+| Case | Effect | Detected |
+| --- | --- | --- |
+| Accidental corruption, truncation, missing file | Integrity failure, operation read-only | Yes |
+| Older root whose generations were since retired | Its pages are missing: integrity failure | Yes, on first read |
+| Older root of the same generations (fewer pages) | The operation shows an earlier committed state; the run re-reads from that cursor | No |
+| Whole-volume restore from a backup or snapshot | Every operation at that earlier state, consistently | No (and it is a legitimate recovery) |
+| Rollback of the application | v2 files untouched; v1 reader ignores them | Not applicable |
+
+Exploiting the undetected case needs write access to the volume and the inventory key,
+which is control of the reader itself; it affects one owner's inventory state, never
+Telegram content, credentials or another owner. It is outside the threat model and does
+not block publication. A monotonic anchor outside the volume (for example in the index
+database) would detect it; it is deliberately not a dependency. Operationally: restoring a
+volume snapshot is a supported recovery that re-reads from the restored cursors, and the
+reader logs every root it cannot read.
 
 ## Single writer
 
@@ -136,50 +159,127 @@ the lock. Kernel descriptor teardown releases it on process death. Contenders re
 The directory inode must remain stable on a filesystem supporting coherent cross-process flock.
 Never unlink, replace or remount that directory under a live reader. Drain older binaries
 that do not honor the lock before upgrading or rolling back. Legacy writer.enc is inert.
+
+The v1 and v2 readers take the same lock on the same directory (`inventory-operations-v1/`),
+so a v1 and a v2 reader, or two v2 readers, never write at the same time. Readers released
+before Foundation II have no durable inventory and nothing to conflict with. Demonstrated:
+in-process v1/v2 exclusion; real processes for v2/v2, a suspended (SIGSTOP) holder, a killed
+holder (the lock is released with the process), and three rivals while a migration or a
+consolidation is suspended; the Railway image test exercises the reader on a volume. Not
+demonstrated here: the Railway volume's own flock semantics (Railway documents that a
+service with a volume runs one deployment at a time, which is the guarantee relied on).
+Export, preflight, evidence and pruning run inside the holder's serialized work.
 A response committed before shutdown can still be delivered later by the network.
 
 ## Capacity and retention
 
-Limits (v2), from the measurements in `foundation-ii-e.md` and the 128 MB volume, which also
-holds the Telegram session: 96 operations; 2 048 pages per operation (baseline plus
-candidate); 32 MiB per operation (about 56 000 publications with 300-byte captions or 25 000
-with 1 KiB captions); 64 MiB for the whole store, including preserved v1 records and orphans;
-and 8 MiB of free space kept on the volume (`statfs`) so roots and state transitions can
-always be written. A page that would cross a limit is not written: the run stops as Partial
-(`storage_limit`) with its pages kept. New starts return `capacity` when the store is full.
+Limits (v2): 96 operations; 2 048 pages per operation (baseline plus candidate); 32 MiB per
+operation; 64 MiB for the whole store, counting preserved v1 records, earlier exports,
+orphans, unreadable operations and temporaries; and 8 MiB of free space kept on the volume
+(`statfs`) so roots and state transitions can always be written. A page that would cross a
+limit is not written: the run stops as Partial (`storage_limit`) with its pages kept. New
+starts return `capacity` when the store is full.
+
+The per-operation limit covers everything an operation holds at once, so its size rules are:
+
+| Use | Needs | With 300-byte captions | With 1 KiB captions |
+| --- | --- | --- | --- |
+| A first inventory | 1 × result | up to about 56 000 publications | about 25 000 |
+| A retry (confirmed result kept while the scope is read again) | 2 × result | about 28 000 | about 12 500 |
+| A retry after an interrupted retry (consolidation, then reading) | up to 3 × result | about 18 000 | about 8 000 |
+
+Beyond those sizes the retry stops as Partial (`storage_limit`) or is refused (`capacity`)
+before writing, and the confirmed result stays. Migration needs the v1 record's size again
+while both are kept (about 4 MiB at most). These limits fit the 128 MB volume with the
+session and room for recovery; raise them only with the measurements and the volume.
 
 Retention:
 
 - Active, waiting, recoverable and interrupted operations and their generations are never
   removed. Dismiss only hides.
-- A retry pins the confirmed generation (no copy). A retry of a baseline plus an unfinished
-  candidate consolidates them into one new generation, verified by reading back, then swaps
-  the root; the old generations are removed after the swap.
+- A retry reuses the confirmed generation when it is the only one shown and has no empty
+  pages (no copy). Otherwise it consolidates the shown pages into a new generation, streamed
+  page by page, then swaps the root; the old generations are removed after the swap.
 - Files no root references (a build interrupted by a crash, a generation retired just before
   a crash, pages written after the last committed root) are kept for inspection, counted as
   orphans against the store limit, never shown, and never reuse a generation number.
-- `maintenance.report()` returns reachable, orphan, temporary and legacy (v1) bytes and
-  operation statuses. `maintenance.prune({ approved: true })` removes orphans of readable
-  operations only; it is not reachable over HTTP and was exercised only on synthetic data.
+  Nothing removes them automatically.
+- Maintenance is reachable only from the reader process, never over HTTP or MCP:
+  `report()` (bytes by kind and statuses), `pruneCandidates()` (the exact files and bytes no
+  committed root references, in operations whose state is known; unreadable, blocked,
+  integrity-failed, exported and v1-served operations are excluded) and
+  `prune({ token })`, which recomputes the list under the lock and removes it only if it is
+  identical to the reviewed one. Exercised only on synthetic data.
+
+## Migration control
+
+Publishing the v2 reader does not migrate anything. `RHEA_INVENTORY_MIGRATION` on the
+reader decides:
+
+| Value | Behavior |
+| --- | --- |
+| unset, `off`, or anything not understood | No v1 record is converted. Each is served read-only exactly as v1 shows it (a run v1 left `running` shows as `interrupted`, without a write), with `storage.status: migration_not_authorized` and no actions. Its scope cannot be restarted. Nothing on the volume is created, changed or removed by loading. The reader logs counts from a preflight. |
+| `all` | Every readable v1 record is migrated at start. |
+| `<uuid>,<uuid>,...` | Only those operations are migrated. |
+
+New inventories are always v2. Migrated operations stay v2 when the setting is turned off.
+
+Preflight (`maintenance.preflight()`, read-only, and logged at start while records wait):
+number and bytes of v1 records, readable, unreadable (wrong key or damaged, with a reason),
+already migrated, diverged, completed, recoverable, active and left running, estimated v2
+bytes, free space, whether it fits, and per operation ID its status and estimate. It
+contains no titles, cursors, owners or keys.
+
+Migration of one record: build v2 beside it, read everything back, compare every page and
+the summary with the v1 projection, then commit the root. The v1 file is never modified.
+`migration_blocked`: it cannot be represented exactly, or v1 and v2 both progressed;
+served read-only. `migration_pending`: not enough space, or the build failed before
+committing (its own unreferenced build is removed); retried at the next start.
 
 ## Rollout and rollback
 
 Merging into `main` deploys the reader on Railway. The Private serves the panel only after
 its mirror and `vault/functions/api/relay/operations.js` are merged.
 
-| Situation | Behavior |
-| --- | --- |
-| New reader, old Private | `/v1/operations` works; the old Operations Center ignores `view` and `storage`. |
-| New Private, old reader | The center sends `view` only when a summary carries one, so a v1 reader is never sent it. |
-| First start of the v2 reader | Each v1 record is migrated beside its file: v2 generations are built, read back and compared page by page and field by field with the v1 projection, and only then committed. The v1 file is never modified. A record that cannot be represented exactly is served read-only from v1 (`migration_blocked`); one without space waits (`migration_pending`, read-only) and is retried at the next start. A run that was `running` becomes `interrupted` after migration. |
-| Reader rolled back after an export | `maintenance.exportLegacy(id)` rebuilds the v1 record, verifies it against v2, keeps any earlier v1 file under a private name, writes `<id>.enc`, and makes the v2 operation read-only (`read_only`). The v1 reader continues from it. Refused when v1 cannot hold it (page count, 4 MiB record). |
-| Reader rolled back without an export | The v1 reader sees the v1 record as it was at migration (stale but consistent) and ignores `v2/`. |
-| Rolling forward | A v1 file unchanged since migration or export is ignored (v2 resumes). A v1 file that changed while v2 made no progress since is migrated again. If both progressed, the operation is read-only (`migration_blocked`) and neither result is discarded or written. |
-| Operation running during a deploy | Railway stops the container; the page in progress is not committed and the operation restarts as `interrupted`. |
+Three different things:
+
+- Rollback of the application: deploy the previous reader image. v2 files are ignored by it.
+- Rollback of the format: export v2 operations to v1 (`maintenance.exportLegacy(id)`) so the
+  v1 reader continues them. Verified against v2 before writing; any earlier v1 file is kept
+  under a private name; the v2 operation becomes read-only (`read_only`). Refused, with
+  nothing changed, when v1 cannot hold it (more than 2 048 pages or a 4 MiB record: about
+  7 500 publications with 300-byte captions) or while a page is being read. Nothing is
+  truncated.
+- Recovery of state: an operation too large for v1 stays readable only by a v2 reader. After
+  an application rollback, redeploy a v2 reader to read it; nothing in v2 was changed.
+
+| Reader / data on the volume | v1 records only | v2 operations | Migrated (v1 kept) | Exported to v1 |
+| --- | --- | --- | --- | --- |
+| v1 reader (released) | Reads and writes | Ignores them | Reads the v1 copy as it was at migration | Reads and writes the export |
+| v2, migration off | Read-only, no writes | Reads and writes | Reads and writes v2 | Read-only until restart; then v2 resumes if v1 did not change, else the v1 record is served read-only |
+| v2, migration authorized | Migrates, then writes v2 | Reads and writes | Reads and writes v2 | v1 changed and v2 did not: migrated again; both changed: `migration_blocked` |
+
+Divergence is decided by content digests and version counters recorded at migration, never
+by timestamps. When both formats progressed, neither is discarded or written, both stay
+readable, and the owner sees `migration_blocked`.
 
 The v1 and v2 readers hold the same lock on `inventory-operations-v1/`, so they never run on
-the volume at the same time. Order: deploy the reader first, confirm `/v1/operations`
-through `/api/rhea/operations`, then merge the Private mirror.
+the volume at the same time.
+
+## Publication sequence
+
+1. Merge the reader (owner decision); Railway deploys it with `RHEA_INVENTORY_MIGRATION`
+   unset. v1 records stay as they are, served read-only.
+2. Health: `/healthz` and `/v1/operations` through `/api/rhea/operations`.
+3. Volume and exclusion: deployment logs show one reader; no `lock unavailable` errors.
+4. Preflight: read the logged counts (no content). Confirm readable records, space and
+   that no record is unreadable.
+5. Authorize migration (owner decision): set `RHEA_INVENTORY_MIGRATION` to one operation ID
+   first, then `all`; each change restarts the reader.
+6. Validate: each migrated operation's summary and pages match what v1 showed; v1 files
+   unchanged; storage status `ok`.
+7. Publish the Private mirror regenerated from the merge commit, with its operations route.
+8. Run one authenticated inventory of one scope; observe retries and capacity.
 
 ## API
 
