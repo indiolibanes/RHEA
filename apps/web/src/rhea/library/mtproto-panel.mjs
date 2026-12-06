@@ -29,7 +29,7 @@ const notification = {
   revoke_in_telegram: 'Sessão removida da RHEA. Encerre o dispositivo RHEA em Telegram → Configurações → Dispositivos.',
   stale_inventory: 'O histórico mudou durante a leitura. Leia novamente para atualizar o catálogo.',
   rate_limited: 'Aguarde o intervalo solicitado antes de tentar novamente.',
-  busy: 'Uma verificação já está em andamento.',
+  busy: 'O leitor está ocupado com outra operação.',
   unavailable: 'O leitor de teste está indisponível.',
   stage_disabled: 'Configure um segundo canal privado e descartável para liberar a cópia de teste.',
   stage_ineligible: 'A cópia exige três posts recentes separados, com série e episódio nas legendas, e um destino privado vazio com permissão de publicar.',
@@ -42,6 +42,30 @@ const notification = {
 let step = 'unconfigured';
 let activeRequest;
 let pause = 0;
+
+const follow = get('follow');
+function trackedOperation() {
+  const visible = (id, phases) => {
+    const panel = root.querySelector('#enrich-' + id);
+    return panel && !panel.hidden && phases.includes(panel.dataset.phase) ? panel : undefined;
+  };
+  return visible('activity', ['running', 'waiting', 'verifying', 'suspending', 'cancelling']) ??
+    visible('check', ['queued', 'checking', 'waiting']) ??
+    visible('activity', ['suspended', 'stopped']);
+}
+function updateFollow() {
+  const wasTracking = !follow.hidden;
+  follow.hidden = step !== 'connected' || !trackedOperation();
+  if (wasTracking && follow.hidden && status.textContent === notification.busy) {
+    status.textContent = 'A operação acompanhada terminou. Você pode tentar ler o histórico novamente.';
+  }
+}
+root.addEventListener('rhea:telegram-operation', updateFollow);
+follow.addEventListener('click', () => {
+  const panel = trackedOperation();
+  panel?.querySelector('h2')?.focus({ preventScroll: true });
+  panel?.scrollIntoView({ block: 'start' });
+});
 
 function display(result, operation) {
   const state = result.state;
@@ -84,6 +108,7 @@ function display(result, operation) {
       (['code', 'password'].includes(step) && [step, 'cancel'].includes(action));
     get(action).hidden = !visible;
   }
+  updateFollow();
   if (state === 'rate_limited' && Number.isInteger(result.retryAfter) && result.retryAfter > 0 && result.retryAfter <= 86_400) {
     status.textContent = 'Aguarde ' + result.retryAfter + ' s antes de tentar novamente.';
     toggleButtons(true);
@@ -94,7 +119,7 @@ function display(result, operation) {
 function toggleButtons(disabled) {
   get('stagepreview').disabled = disabled;
   for (const button of get('controls').querySelectorAll('button')) {
-    if (button.id !== 'mtproto-cancel' && button.id !== 'mtproto-disconnect') button.disabled = disabled;
+    if (button !== follow && button.id !== 'mtproto-cancel' && button.id !== 'mtproto-disconnect') button.disabled = disabled;
   }
 }
 
@@ -104,7 +129,7 @@ async function run(operation, input) {
   activeRequest = request;
   toggleButtons(true);
   retry.hidden = true;
-  status.textContent = 'Consultando o leitor de teste.';
+  status.textContent = operation === 'inventory' ? 'Lendo o histórico do Telegram…' : 'Consultando o leitor de teste.';
   let result;
   try {
     const reply = await fetch(endpoint + '?op=' + operation, {

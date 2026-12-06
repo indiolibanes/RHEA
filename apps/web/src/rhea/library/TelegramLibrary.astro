@@ -14,14 +14,18 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 ---
 <div class="library" data-rhea-telegram-library data-telegram-endpoint={endpoint} data-telegram-autoload={String(autoLoad)} data-anime-metadata-endpoint={animeMetadataEndpoint}>
   <section class="library-section" id="enrich-check" aria-labelledby="enrich-check-title" hidden>
-    <h2 id="enrich-check-title" class="library-section-title">Conferência dos destinos</h2>
+    <h2 id="enrich-check-title" class="library-section-title" tabindex="-1">Conferência dos destinos</h2>
     <p id="enrich-check-status" class="library-review-status" role="status"></p>
+    <div class="library-actions">
+      <button class="editorial-action" id="enrich-check-cancel" type="button" hidden>Cancelar conferência</button>
+    </div>
+    <p id="enrich-check-feedback" role="status"></p>
   </section>
   <section class="library-section library-activity" id="enrich-activity" aria-labelledby="enrich-activity-title" hidden>
     <header class="library-activity-header">
       <div>
         <p class="library-activity-kicker" aria-hidden="true">RHEA · Telegram</p>
-        <h2 id="enrich-activity-title" class="library-section-title">Reconstrução no Telegram</h2>
+        <h2 id="enrich-activity-title" class="library-section-title" tabindex="-1">Reconstrução no Telegram</h2>
         <p id="enrich-activity-status" class="library-activity-status" role="status"></p>
       </div>
       <p id="enrich-activity-wait" class="library-wait library-activity-wait" role="timer" hidden></p>
@@ -158,6 +162,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
         </form>
         <button class="editorial-action" type="button" id="mtproto-cancel" hidden>Cancelar conexão</button>
         <button class="editorial-action rhea-primary" type="button" id="mtproto-inventory" hidden>Ler histórico</button>
+        <button class="editorial-action" type="button" id="mtproto-follow" hidden>Acompanhar operação</button>
         <button class="editorial-action" type="button" id="mtproto-disconnect" hidden>Desconectar Telegram</button>
       </div>
     </section>

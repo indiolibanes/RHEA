@@ -115,12 +115,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   const check = config.rebuildEnabled && config.encryptionKey ?
     rebuildCheck(config, verifyCheck, until => holdUntil('read', until), now) : undefined;
 
-  async function verifyCheck(plan) {
+  async function verifyCheck(plan, checkSignal) {
     if (busy || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
     busy = true;
     const controller = activeCheck = new AbortController();
     try {
-      const result = await operate('rebuildpreview', plan, { checkSignal: controller.signal });
+      const result = await operate('rebuildpreview', plan, { checkSignal: AbortSignal.any([controller.signal, checkSignal]) });
       if (result.state === 'rate_limited' && result.retryAt) holdUntil(scopeOf(result), result.retryAt);
       return result;
     } catch (error) {
@@ -745,9 +745,10 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
           const result = await check.status();
           return mtprotoResult(result.state, result, operation);
         }
-        const input = inputFor(operation, await boundedTelegramJson(request, rebuildRequestLimit).catch(() => null));
+        const cancelCheck = operation === 'rebuildcheckcancel';
+        const input = inputFor(operation, await boundedTelegramJson(request, cancelCheck ? 512 : rebuildRequestLimit).catch(() => null));
         if (!input) return mtprotoResult('invalid_request');
-        const result = await check.submit(input);
+        const result = await (cancelCheck ? check.cancel(input) : check.submit(input));
         return mtprotoResult(result.state, result, operation);
       } catch {
         return mtprotoResult('unavailable');

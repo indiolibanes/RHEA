@@ -246,6 +246,40 @@ test('a reader restart restores a check and honors the saved Telegram cooldown',
   await assert.rejects(stat(w.journal), { code: 'ENOENT' });
 });
 
+test('cancelling a live preflight stops the read, persists across restart and protects a fresh run', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2 });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const halted = Promise.withResolvers();
+  w.fault.holdLetter = signal => {
+    delete w.fault.holdLetter;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => {
+      halted.resolve();
+      reject(signal.reason);
+    }, { once: true }));
+  };
+  await w.enableQueue();
+  const started = await w.call('check', { selection: plan });
+  assert.equal((await awaitCheck(w, 'checking')).check.run, started.check.run);
+  assert.equal((await w.call('checkcancel', { run: 'b'.repeat(64), confirm: true })).state, 'rebuild_check_cancel_conflict');
+  const cancel = { run: started.check.run, confirm: true };
+  const cancelled = await w.call('checkcancel', cancel);
+  assert.equal(cancelled.state, 'rebuild_check_cancelled');
+  await halted.promise;
+  assert.equal(cancelled.check.phase, 'cancelled');
+  assert.deepEqual(await w.call('checkcancel', cancel), cancelled, 'a repeated request is harmless');
+  w.restart();
+  await w.enableQueue();
+  assert.deepEqual((await w.checkStatus()).check, cancelled.check);
+  assert.deepEqual(await w.call('check', { selection: plan }), cancelled, 'a stale polling tab cannot restart the cancelled run');
+  const next = await w.call('check', { selection: plan, retry: true });
+  assert.equal(next.check.id, cancelled.check.id);
+  assert.notEqual(next.check.run, cancelled.check.run);
+  assert.equal((await w.call('checkcancel', cancel)).state, 'rebuild_check_cancel_conflict');
+  assert.equal((await awaitCheck(w, 'ready')).check.run, next.check.run);
+  assert.deepEqual(w.sends, { 9: [], 18: [] });
+  await assert.rejects(stat(w.journal), { code: 'ENOENT' });
+});
+
 test('inventory preempts a restored preflight after FloodWait and reads the forum without changing the saved check', async t => {
   const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
   const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
@@ -272,8 +306,10 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
   };
   w.restart();
   await w.enableQueue();
+  // Startup can defer its first check while the reconstruction journal is being restored.
+  const deadline = setTimeout(() => started.reject(new Error('Restored check never entered Telegram.')), 6000);
   try {
-    await Promise.race([started.promise, delay(1000).then(() => assert.fail('restored check never entered Telegram'))]);
+    await started.promise;
     assert.equal((await w.checkStatus()).check.phase, 'checking');
     const topics = await w.forum('forumtopics', { cursor: null });
     assert.equal(topics.state, 'forum_topics');
@@ -286,6 +322,7 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
     assert.deepEqual(w.sends, { 9: [], 18: [] });
     await assert.rejects(stat(w.journal), { code: 'ENOENT' });
   } finally {
+    clearTimeout(deadline);
     w.advance(4001);
   }
   assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);

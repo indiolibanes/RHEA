@@ -184,6 +184,26 @@ test('Pages forwards a durable check only from the authenticated interface and r
   assert.deepEqual(await read.json(), { state: 'rebuild_check_status', check: status });
 });
 
+test('Pages restricts check cancellation to a confirmed same-origin request for the exact run', async () => {
+  const data = { cloudflareAccess: { JWT: { payload: { sub: testConfig.actor } } } };
+  const env = { RHEA_TELEGRAM_MTPROTO_ORIGIN: 'https://mtproto.example.test', RHEA_TELEGRAM_MTPROTO_KEY: testConfig.key,
+    RHEA_TELEGRAM_CF_CLIENT_ID: 'service-id', RHEA_TELEGRAM_CF_CLIENT_SECRET: 'service-secret' };
+  const run = 'a'.repeat(64);
+  const payload = { run, confirm: true };
+  const request = (value, origin = 'https://rhea.example.test') => browserRequest('rebuildcheckcancel', value,
+    { headers: { 'Content-Type': 'application/json', Origin: origin } });
+  const forbidden = () => assert.fail('unconfirmed or cross-origin cancellation reached the reader');
+  await state(mtprotoPage({ request: request(payload, 'https://other.example.test'), data, env }, forbidden), 'not_allowed');
+  await state(mtprotoPage({ request: request({ run }), data, env }, forbidden), 'invalid_request');
+  const check = { id: 'c'.repeat(64), run, letter: 'K', phase: 'cancelled' };
+  const response = await mtprotoPage({ request: request(payload), data, env }, async (url, options) => {
+    assert.ok(url.endsWith('/v1/rebuildcheckcancel'));
+    assert.deepEqual(JSON.parse(options.body), payload);
+    return Response.json({ state: 'rebuild_check_cancelled', check: { ...check, private: 'fixture' } });
+  });
+  assert.deepEqual(await response.json(), { state: 'rebuild_check_cancelled', check });
+});
+
 test('session envelope is encrypted, private on disk, and pinned to its configured identity', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-session-test-'));
   try {

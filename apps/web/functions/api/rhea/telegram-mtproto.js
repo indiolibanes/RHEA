@@ -30,6 +30,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   const forum = isForumOperation(operation);
   const mirror = isMirrorOperation(operation);
   const checkSubmit = operation === 'rebuildcheck';
+  const checkCancel = operation === 'rebuildcheckcancel';
   const organize = isOrganizationOperation(operation) || checkSubmit;
   const rebuild = isRebuildOperation(operation);
   const queue = operation === 'rebuildqueue';
@@ -45,7 +46,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
     const sameOrigin = origin === url.origin ||
       ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
     if (!sameOrigin) return mtprotoResult('not_allowed');
-    if ((operation === 'stagecopy' || forum || organize || cancel || resume || suspend || inspect || captions || maintenance || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    if ((operation === 'stagecopy' || forum || organize || checkCancel || cancel || resume || suspend || inspect || captions || maintenance || operation === 'mirrorapprove') && !/^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '')) {
       return mtprotoResult('invalid_request');
     }
   }
@@ -57,7 +58,7 @@ export async function mtprotoPage({ request, data, env }, fetcher = fetch) {
   try {
     let value;
     if (acceptsBody) {
-      value = await boundedTelegramJson(request, rebuild || checkSubmit ? rebuildRequestLimit : captions ? catalogCaptionRequestLimit : 1536);
+      value = await boundedTelegramJson(request, checkCancel ? 512 : rebuild || checkSubmit ? rebuildRequestLimit : captions ? catalogCaptionRequestLimit : 1536);
     } else if (request.body) {
       // Workers can expose a zero-byte POST as an empty stream.
       const reader = request.body.getReader();
