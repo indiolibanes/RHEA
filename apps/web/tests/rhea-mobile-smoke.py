@@ -712,7 +712,7 @@ with sync_playwright() as playwright:
     expect(center.get_by_role('heading', name='Primary topic inventory · Waiting connector')).to_be_visible()
     center.get_by_text('View details').click()
     center.get_by_role('button', name='View results').click()
-    expect(center.get_by_text('Synthetic topic', exact=True)).to_be_visible()
+    expect(center.get_by_role('list', name='Stored inventory results')).to_contain_text('Synthetic topic')
     expect(center.get_by_role('button', name='Scan publications in Synthetic topic')).to_be_visible()
     page.keyboard.press('Escape')
     expect(center).not_to_be_visible()

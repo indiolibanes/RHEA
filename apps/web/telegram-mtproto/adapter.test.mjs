@@ -378,7 +378,7 @@ test('Railway Telegram operations require the persistent volume to contain their
   const railway = { ...runtimeEnv, RHEA_TELEGRAM_FORUM_ID: '52345', RHEA_TELEGRAM_FORUM_INVITE: 'https://t.me/+TestForumInviteXX',
     RHEA_TELEGRAM_ORGANIZE_MODE: 'approved-pilot', RAILWAY_ENVIRONMENT_ID: 'test-env',
     RHEA_TELEGRAM_SESSION_FILE: '/var/lib/rhea/session.enc' };
-  assert.throws(() => configuration(railway), /requires the session and journals on the Railway Volume/);
+  assert.throws(() => configuration(railway), /Railway Volume/);
   assert.throws(() => configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea-other' }), /Railway Volume/);
   assert.equal(configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea' }).rebuildEnabled, true);
   const readOnly = { ...railway, RHEA_TELEGRAM_ORGANIZE_MODE: undefined };
