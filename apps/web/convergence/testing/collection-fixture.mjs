@@ -69,6 +69,14 @@ export async function collectionFixture({ scale = 0, layers = 1, unavailable = f
     if (seq) meta.set(100_001, { ...series, episode: 2, slotKey: 's2-e2', episodeTitle: 'Afterglow', release: 'Archive release', releaseKey: 's2-e1-archive' });
     annotations.set(token, meta);
   });
+  if (!empty && !unavailable) {
+    const insertJob = sqlite.prepare(`INSERT INTO ingestion_job(job_id,scope_key,operation_id,evidence_run,generation,head,
+      kind,delta_id,pages,count,state,version,created_at,updated_at,next_run_at,reason)
+      VALUES(?,?,'synthetic-operation','synthetic',1,'test',?,?,1,2,?,4,?,?,?,?)`);
+    insertJob.run('synthetic-registry', scopeKey(scopes[0]), 'full', '', 'reconciling', fullAt, syncAt, syncAt + 60_000, 'delta_gap');
+    if (layers) insertJob.run('synthetic-ingestion', scopeKey(scopes[0]), 'delta', 'synthetic-layer-1',
+      'waiting_quota', fullAt, syncAt, syncAt + 120_000, 'quota');
+  }
   sqlite.exec('COMMIT');
   const sourceOptions = { enabled: true, owner: actor, actor, db, scopes, secret: Buffer.alloc(32, 91).toString('base64url'),
     membership: async scope => access.has(scopeKey(scope)),

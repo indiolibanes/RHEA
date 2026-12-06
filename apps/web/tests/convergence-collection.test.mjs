@@ -121,14 +121,13 @@ test('operations expose sanitized, authorized information then recheck membershi
   const fixture = await collectionFixture();
   const source = fixture.scopes[0];
   fixture.sqlite.prepare(`INSERT INTO ingestion_job(job_id,scope_key,operation_id,evidence_run,generation,head,
-    pages,count,state,version,created_at,updated_at,next_run_at) VALUES(?,?,'fixture','fixture',1,'',3,20,'reconciling',4,1,2,3)`)
+    pages,count,state,version,created_at,updated_at,next_run_at) VALUES(?,?,'fixture','fixture',1,'',3,20,'reconciling',4,1,9999999999999,3)`)
     .run('job-visible', scopeKey(source));
   const result = await request(fixture, {}, {
-    summarizeJob: async () => ({ scope: source, state: 'reconciling', evidence: 'full', version: 4,
-      pages: { staged: 2 }, records: { staged: 12, expected: 20 }, reason: 'a private raw connector error' }),
     readerStatus: async () => [{ scope: source, sync: { state: 'waiting_telegram', pages: 2 } },
       { scope: fixture.scopes[2], sync: { state: 'running', pages: 20 } }],
   });
-  assert.deepEqual(result.body.operations.map(item => item.type), ['registry', 'incremental']);
+  assert.deepEqual(result.body.operations.map(item => item.type), ['registry', 'ingestion', 'registry', 'incremental']);
+  assert.equal(result.body.operations[0].expected, 20);
   assert.doesNotMatch(JSON.stringify(result.body.operations), /private raw|job-visible|optional|900000003/);
 });

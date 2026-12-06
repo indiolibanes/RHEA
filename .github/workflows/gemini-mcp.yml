@@ -37,6 +37,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/miniflare"
           npm install --prefix "$RUNNER_TEMP/miniflare" --no-audit --no-fund --no-save miniflare@4 > /dev/null
           MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/miniflare-check.mjs
+          MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/collection-bench.mjs
       - name: Test the isolated Telegram MTProto adapter
         working-directory: apps/web/telegram-mtproto
         run: |
@@ -64,3 +65,14 @@ jobs:
       - name: Exercise the mobile explorer and upload queue
         working-directory: apps/web
         run: python tests/rhea-mobile-smoke.py
+      - name: Exercise the isolated published collection
+        working-directory: apps/web
+        run: |
+          node convergence/testing/collection-demo.mjs &
+          demo_pid=$!
+          trap 'kill "$demo_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:4317/rhea/acervo/; then break; fi
+            sleep 0.2
+          done
+          RHEA_G_SCREENSHOTS="$RUNNER_TEMP/rhea-cloud" python convergence/testing/collection-browser.py

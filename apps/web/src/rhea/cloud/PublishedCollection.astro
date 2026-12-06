@@ -1,0 +1,76 @@
+<section class="tc-card published-collection" data-published-collection hidden lang="en" aria-labelledby="published-heading">
+  <header class="published-intro">
+    <div><h2 id="published-heading">Organized collection</h2><p data-catalog-freshness></p></div>
+    <button type="button" class="tc-btn" data-catalog-operations>Open Operations Center</button>
+  </header>
+  <details class="published-source-details" data-catalog-source-details hidden>
+    <summary>Source and synchronization details</summary>
+    <ul data-catalog-sources></ul>
+  </details>
+  <form data-catalog-form>
+    <label>Search titles <input type="search" name="q" maxlength="80" autocomplete="off" enterkeyhint="search"></label>
+    <label>Category <select name="category">
+      <option value="">All categories</option><option value="series">Series</option><option value="movie">Movies</option>
+      <option value="ova">OVAs</option><option value="special">Specials</option><option value="unclassified">Unclassified</option>
+    </select></label>
+    <label>Origin <select name="origin"><option value="">All available origins</option>
+      <option value="primary" hidden disabled>Primary archive (A)</option><option value="backup" hidden disabled>Backup archive (B)</option>
+      <option value="optional" hidden disabled>Optional origin (C)</option>
+    </select></label>
+    <button class="tc-primary" type="submit">Search</button>
+  </form>
+  <nav data-catalog-letters aria-label="Browse by first letter">
+    {['All', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'].map(letter =>
+      <button type="button" data-letter={letter === 'All' ? '' : letter} aria-pressed={letter === 'All' ? 'true' : 'false'}>{letter}</button>)}
+  </nav>
+  <p data-catalog-status role="status" aria-live="polite" aria-atomic="true"></p>
+  <ul class="published-works" data-catalog-results aria-label="Collection results"></ul>
+  <div class="published-actions">
+    <button type="button" class="tc-btn" data-catalog-more hidden>Load more</button>
+    <button type="button" class="tc-btn" data-catalog-restart hidden>Restart search</button>
+  </div>
+</section>
+
+<style is:global>
+  .published-collection { min-width: 0; overflow-wrap: anywhere; }
+  .published-collection[hidden], .published-collection [hidden] { display: none; }
+  .published-intro, .published-collection form, .published-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+  .published-intro { justify-content: space-between; }
+  .published-intro h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.8rem); }
+  .published-intro p { margin: .35rem 0; }
+  .published-source-details { margin-block-start: .7rem; }
+  .published-source-details summary { cursor: pointer; padding-block: .6rem; min-height: 44px; }
+  .published-source-details ul { margin: .2rem 0; padding-inline-start: 1.3rem; }
+  .published-cloud-active .operations-toggle { display: none; }
+  .published-collection form { margin-block: 1rem; }
+  .published-collection form label { display: grid; flex: 1 1 9rem; gap: .25rem; min-width: 0; }
+  .published-collection input, .published-collection select {
+    min-width: 0; width: 100%; color: var(--color-on-surface); background: var(--color-surface-container);
+    border: 1px solid var(--color-outline-variant); border-radius: .45rem;
+  }
+  .published-collection input, .published-collection select, .published-collection button {
+    font: inherit; color: inherit; padding: .55rem .7rem; min-height: 44px; box-sizing: border-box;
+  }
+  .published-collection .tc-primary { color: #071925; background: #8edbf5; border-color: #8edbf5; }
+  .published-collection nav { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .published-collection nav button, .published-disclosure {
+    background: transparent; border: 1px solid currentColor; border-radius: .45rem; cursor: pointer;
+  }
+  .published-collection nav button { min-width: 44px; }
+  .published-collection nav [aria-pressed="true"] { font-weight: 700; box-shadow: inset 0 0 0 2px currentColor; }
+  .published-collection :is(button,input,select,a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .published-works, .published-works ul { list-style: none; padding: 0; margin: 0; }
+  .published-works > li { border-block-start: 1px solid color-mix(in srgb, currentColor 28%, transparent); padding: .7rem 0; }
+  .published-works li li { margin-block: .45rem; }
+  .published-disclosure { text-align: start; width: 100%; }
+  .published-mark { float: inline-end; }
+  .published-mark::before { content: '＋'; }
+  .published-disclosure[aria-expanded="true"] .published-mark::before { content: '−'; }
+  .published-works [data-panel] { padding-inline-start: clamp(.25rem, 2vw, .8rem); margin-block: .4rem; }
+  .published-works p { margin: .35rem 0; font-size: .9rem; }
+  .published-works a { display: inline-flex; align-items: center; min-height: 44px; text-decoration-thickness: .12em; }
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes published-entry { from { opacity: .65; } to { opacity: 1; } }
+    .published-works > li { animation: published-entry .18s ease-out; }
+  }
+</style>

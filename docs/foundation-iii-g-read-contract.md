@@ -20,3 +20,7 @@ Exercise at least two origins with different access, expired membership between 
 ## Foundation IV dependencies
 
 Opus can build offline candidate generation and evaluation from versioned synthetic or separately approved evidence. Preserve confirmed, provisional, ambiguous and rejected relationships with provenance, confidence, reviewer and decision history. Do not infer confirmed series identity from topic spelling, filenames or album IDs. Keep owner decisions across reimports and revocations. Sharing evidence with models or external catalogs, bulk identity writes and real-catalog materialization require separate review.
+
+## Isolated implementation
+
+See [Foundation III-G](foundation-iii-g.md) for the bounded `rhea-collection-v1` API, scope and cursor behavior, the isolated host adapter, test commands and the publication gates. The first implementation supports an operator-bounded set of scopes and does not publish faceted totals or autocomplete.

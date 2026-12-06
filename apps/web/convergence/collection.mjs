@@ -139,22 +139,29 @@ const jobStates = new Set(['queued', 'running', 'waiting_evidence', 'waiting_quo
 const waitReasons = new Set(['needs_full', 'delta_gap', 'layer_limit', 'quota', 'source_unavailable']);
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-async function operationReadout(db, visible, summarizeJob, readerStatus) {
-  const operations = [];
-  if (summarizeJob) {
-    const keys = visible.map(({ row }) => row.scope_key);
-    const jobs = await db.prepare(`SELECT job_id,scope_key FROM ingestion_job WHERE scope_key IN (${keys.map(() => '?').join(',')})
-      ORDER BY updated_at DESC,job_id LIMIT 4`).bind(...keys).all();
-    for (const { job_id, scope_key } of jobs.results) {
-      const summary = await summarizeJob(job_id);
-      if (!summary?.scope || scopeKey(summary.scope) !== scope_key || !jobStates.has(summary.state)) continue;
-      operations.push({ type: summary.state === 'reconciling' ? 'registry' : 'ingestion', evidence: summary.evidence === 'delta' ? 'delta' : 'full',
-        origin: summary.scope.origin, state: summary.state, version: count(summary.version),
-        pages: count(summary.pages?.staged), records: count(summary.records?.staged), expected: count(summary.records?.expected),
-        updatedAt: count(summary.updatedAt), nextRunAt: count(summary.nextRunAt),
-        reason: waitReasons.has(summary.reason) ? summary.reason : null });
-    }
-  }
+async function operationReadout(db, visible, readerStatus) {
+  const keys = visible.map(({ row }) => row.scope_key);
+  // jobSummary initializes the daily budget row. Select its display fields in a
+  // bounded read-only join instead; visiting the Cloud must never create state.
+  const jobs = await db.prepare(`WITH selected AS MATERIALIZED (
+      SELECT job_id,scope_key,kind,delta_id,evidence_run,generation,head,state,version,pages,count,updated_at,next_run_at,reason
+      FROM ingestion_job WHERE scope_key IN (${keys.map(() => '?').join(',')})
+      ORDER BY updated_at DESC,job_id LIMIT 4
+    )
+    SELECT j.*,s.origin,
+      CASE WHEN j.kind='delta' THEN d.pages_staged ELSE r.pages_staged END AS pages_staged,
+      CASE WHEN j.kind='delta' THEN d.rows_staged ELSE r.rows_staged END AS rows_staged
+    FROM selected j JOIN scope s ON s.scope_key=j.scope_key
+    LEFT JOIN import_run r ON r.run_key=j.scope_key || '|' || j.evidence_run || '|' || j.generation || '|' || j.head
+    LEFT JOIN delta_layer d ON d.delta_id=j.delta_id AND d.run_key=r.run_key
+    ORDER BY j.updated_at DESC,j.job_id`).bind(...keys).all();
+  const operations = jobs.results.filter(job => jobStates.has(job.state)).map(job => ({
+    type: job.state === 'reconciling' ? 'registry' : 'ingestion', evidence: job.kind,
+    origin: job.origin, state: job.state, version: count(job.version),
+    pages: count(job.pages_staged), records: count(job.rows_staged), expected: count(job.count),
+    updatedAt: count(job.updated_at), nextRunAt: count(job.next_run_at),
+    reason: waitReasons.has(job.reason) ? job.reason : null,
+  }));
   if (readerStatus) {
     const authorized = visible.map(({ scope }) => scope);
     // The reader adapter must use stored synchronization status, never start a read on Telegram.
@@ -222,7 +229,7 @@ export async function collectionRequest(request, options) {
         after = 0;
       }
     }
-    const operations = cursor ? [] : await operationReadout(db, visible, options.summarizeJob, options.readerStatus);
+    const operations = cursor ? [] : await operationReadout(db, visible, options.readerStatus);
     if (fingerprint !== await generation(await authorizedScopes(security), actor, filters)) {
       return respond(409, { state: 'changed' });
     }
