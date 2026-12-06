@@ -32,26 +32,34 @@ export const unitCost = ({ kind, rows }) => kind === 'page' ? rows + 8 : kind ==
 
 // Wraps a D1 binding to sum what D1 reports (meta.rows_written, rows_read) for the budget ledger.
 export function meteredDb(db) {
-  const totals = { rowsWritten: 0, rowsRead: 0, queries: 0, reported: false };
+  const totals = { rowsWritten: 0, rowsRead: 0, queries: 0, statements: 0, measuredStatements: 0, reported: false };
   const add = meta => {
     if (!meta) return;
-    if (Number.isFinite(meta.rows_written)) { totals.rowsWritten += meta.rows_written; totals.reported = true; }
-    if (Number.isFinite(meta.rows_read)) totals.rowsRead += meta.rows_read;
+    const hasWrites = Number.isFinite(meta.rows_written);
+    const hasReads = Number.isFinite(meta.rows_read);
+    if (hasWrites) { totals.rowsWritten += meta.rows_written; totals.reported = true; }
+    if (hasReads) totals.rowsRead += meta.rows_read;
+    if (hasWrites && hasReads) totals.measuredStatements++;
+  };
+  const execute = async (statement, method) => {
+    totals.queries++;
+    totals.statements++;
+    const result = await statement[method]();
+    add(result.meta);
+    return result;
   };
   // No spreading: a D1 prepared statement keeps its methods on its prototype.
   const wrap = statement => ({
     inner: statement,
     bind: (...values) => wrap(statement.bind(...values)),
     first: async column => {
-      totals.queries++;
-      const result = await statement.all();
-      add(result.meta);
+      const result = await execute(statement, 'all');
       const row = result.results[0];
       return row ? (column === undefined ? row : row[column]) : null;
     },
-    all: async () => { totals.queries++; const result = await statement.all(); add(result.meta); return result; },
-    raw: async () => { totals.queries++; return statement.raw(); },
-    run: async () => { totals.queries++; const result = await statement.run(); add(result.meta); return result; },
+    all: () => execute(statement, 'all'),
+    raw: () => execute(statement, 'raw'),
+    run: () => execute(statement, 'run'),
   });
   return {
     totals,
@@ -59,6 +67,7 @@ export function meteredDb(db) {
       prepare: sql => wrap(db.prepare(sql)),
       batch: async statements => {
         totals.queries++;
+        totals.statements += statements.length;
         const results = await db.batch(statements.map(item => item.inner ?? item));
         for (const result of results) add(result.meta);
         return results;

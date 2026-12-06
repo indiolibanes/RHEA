@@ -87,6 +87,8 @@ try {
   assert.equal(published.outcome, 'published');
   assert.equal(await db.prepare('SELECT count(*) AS n FROM occurrence').first('n'), rows);
   const firstFill = { ...meter.totals };
+  assert.equal(firstFill.measuredStatements, firstFill.statements);
+  assert.ok(firstFill.statements > firstFill.queries);
   assert.equal((await importer('A').importScope({ operationId: 'op', scope })).outcome, 'replayed');
   report.checks.importer = { published: published.outcome, rows, replay: 'replayed' };
   assert.ok(firstFill.reported && firstFill.rowsRead > 0);
@@ -128,10 +130,17 @@ try {
   await db.prepare('INSERT INTO pilot_permit (permit_id,scope_key,operator,operation_id,run_key,expires_at) VALUES (?,?,?,?,?,?)')
     .bind(rpcPermit, key, owner, 'no-offer', 'no-matching-run', Date.now() + 60_000).run();
   const operator = await mf.getBindings('operator');
-  assert.equal(await (await operator.PILOT.tick(rpcPermit)).units, 0);
+  const rpc = await operator.PILOT.tick(rpcPermit);
+  assert.equal(await rpc.units, 0);
+  const rpcD1 = await rpc.d1;
+  assert.equal(rpcD1.statements, 6);
+  assert.equal(rpcD1.measuredStatements, rpcD1.statements);
+  assert.equal(rpcD1.rowsWritten, 2); // Permit claim and outcome, even without an importer unit.
+  assert.ok(rpcD1.rowsRead > 0);
   await assert.rejects(async () => await operator.PILOT.tick(rpcPermit), /Permit unavailable/);
   assert.equal((await (await mf.getWorker('importer')).fetch('https://fixture.invalid/')).status, 404);
   report.checks.rpc = 'private named entrypoint accepted one permit; HTTP refused';
+  report.checks.rpcD1 = rpcD1;
   console.log(JSON.stringify(report));
 } finally {
   await mf.dispose();

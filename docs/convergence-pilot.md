@@ -24,10 +24,47 @@ Use a secret manager to generate 32 random bytes encoded as 43 unpadded base64ur
 
 HMAC covers GET, serialized pathname plus query, timestamp and nonce using newline separators. Nonce, timestamp and MAC have restricted alphabets; query order/escaped bytes are signed as received, duplicate keys fail schema validation. Key length validation cannot prove randomness. A 24-byte random client nonce is bounded by 10,000 remembered values. The reader accepts only signed timestamps later than boot time plus one skew window, so timestamps accepted by the previous process cannot be reused after an ordinary single-instance restart. Configure a single replica with synchronized time; multiple concurrent replicas or significant backward clock jumps require a different replay mechanism. A captured signed request discloses at most that request's authorized evidence and can consume reader quota if replay protection fails; TLS, restricted logs and the separate Access assertion limit capture. Invalid requests no longer consume the authenticated request budget. A single importer shares the authenticated limit, and concurrent live membership checks for the same origin share an in-flight request only.
 
+## Resume the existing III-E.2 pilot
+
+Use the existing `rhea-collection-index-pilot` database, UUID
+`5f610812-b57f-498e-87c9-67e36edf0477`. Confirm migrations 0001–0003 and review the existing evidence
+before enabling `rhea-convergence-importer-pilot`. Retain its private subdomain flags, zero routes, zero Cron
+triggers and disabled schedule. Leave ingestion disabled while verifying isolation and configuring Access.
+Set `RHEA_CONVERGENCE_PILOT=enabled` only for an authorized window with a working synthetic gateway and
+authenticated operator. Keep the daily limit and reserve at 5,000 and 2,000 rows.
+
+The original synthetic scope is revoked and its permits are closed. Recover the original verified II-E source
+state if available. Verify operation ID, scope, run ID, generation, head, completion time, counts, and original
+page digest before issuing any new permit for that run. Creating a fresh II-E traversal generates a new
+watermark. For a fresh run choose a distinct synthetic topic in the same database and keep the old staged job.
+Keep all states at or below 200 occurrences. For an actual reappearance in state B, seed a synthetic occurrence
+removed by a prior complete traversal of the new test scope, then reintroduce it in B. The original A→B fixture
+alone proves additions, changes and deletions. A partial traversal in C must preserve the last confirmed
+published snapshot and produce no additional tombstones.
+
+For Wrangler, verify the operator session with `wrangler whoami` on the authorized workstation. For automation,
+inject a short-lived scoped credential through the existing secret manager into the Wrangler process. Limit
+Workers authority to the pilot and the authenticated remote binding capability supported by the account.
+Cloudflare Access writes need separate pilot application and service-token permissions. A named Cloudflare
+Tunnel can point at an isolated loopback Node process in a disposable environment, using a fixed HTTPS hostname
+protected by Access before traffic is enabled. Verify TCP 7844 egress and the team plan. Use the real
+`originEvidenceConfig` and `evidenceGateway`, limiting changes to synthetic data and the forum dependency.
+A Quick Tunnel does not provide the fixed Access hostname. Leave the Railway reader and its private tunnel alone.
+
+Capture the `d1` object returned by each private operator call and tail the Worker during the run to capture
+metadata when the response is lost. The counters include D1 control and importer statements from that invocation.
+Record issuance, revocation, inspection and analytics separately. Compare `measuredStatements` with
+`statements` before interpreting totals. Cloudflare does not return statement metadata for every failure.
+
+The completed export of the original staging checkpoint is a baseline recovery proof. Repeat export and
+integrity checks after the published-state drill, store the ciphertext under the owner's backup ACL and keep the
+key in the owner's separate key store. Run the destructive restore only with both published checkpoints,
+a known undo bookmark and an external log of approvals, revocations, permits and actual usage.
+
 ## Operator rehearsal and exact release gates
 
 1. Record the approved commit, deployed reader version, account, operator, DB ID, UTC day, service identity expiry, migration status, queues and rollback versions privately. Stop on unknown active reconstruction. Keep the existing databases untouched. Confirm D1 quotas or plan for Free. The control-plane billing read previously returned 403.
-2. With **separate owner authorization**, create **rhea-collection-index-pilot**. Use a private working copy of worker/wrangler.toml.example beside entry.mjs, set the pilot name and returned database ID, retain binding RHEA_COLLECTION_INDEX_DB, workers_dev=false, preview_urls=false and no routes/triggers. Use Worker name **rhea-convergence-importer-pilot**. The eventual production names remain reserved. Apply migrations in order with `wrangler d1 migrations apply rhea-collection-index-pilot --remote --config pilot.toml`; inspect migration history and table/index/foreign-key definitions. Never run the destructive parts of the Miniflare verification script on a remote DB.
+2. Confirm the existing **rhea-collection-index-pilot** UUID and migration history. Use a private working copy of worker/wrangler.toml.example beside entry.mjs with that ID, binding RHEA_COLLECTION_INDEX_DB, workers_dev=false, preview_urls=false and no routes or triggers. Use Worker name **rhea-convergence-importer-pilot**. Inspect the existing table, index and foreign-key definitions. Apply only migrations the history shows are missing. Never run the destructive parts of the Miniflare verification script on a remote DB.
 3. First use synthetic evidence and an isolated test source. Confirm the Access matrix and remote D1 binding with synthetic scope only. Keep RHEA_CONVERGENCE_SCHEDULE=disabled and set RHEA_CONVERGENCE_PILOT=enabled only on the isolated Worker. Use RHEA_CONVERGENCE_DAILY_ROWS=5000 for the first rehearsal, including the fixed 2000-row margin. Public fetch always answers 404. The operator's sole caller binding targets the named PilotOperator entrypoint. A fresh permit admits one tick; a lost RPC response cannot consume a second permit automatically.
 4. For each unit, authenticate the named account operator using Wrangler and inspect `wrangler whoami`. Approve only a complete primary publications traversal, at most 200 occurrences, known count and confirmed owner access. Record operation ID and all three watermark fields. In a restricted operator session bind values into the following SQL. Use the authenticated owner's configured subject for operator. The grant and the single-use permit are separate. Supply an externally generated opaque UUID and a short expiry (five minutes). Do not put private values in version control.
 

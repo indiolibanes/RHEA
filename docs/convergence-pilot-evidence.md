@@ -78,3 +78,101 @@ The reason is the same for all of them: there is no deploy credential or Wrangle
 - The pilot scope is revoked and every permit is closed.
 - No Worker, route, Cron, Access policy or credential was created.
 - The pilot database is kept and has not been deleted.
+
+## Foundation III-E.2 checkpoint (2026-12-06)
+
+**PARTIALLY ACCEPTED.** The private importer Worker is deployed in a disabled state. Remote D1 inspections and
+a baseline export/restore succeeded. Private remote RPC, Access, authenticated remote ingestion and point-in-time
+rollback are still acceptance gates. The III-E SQL replay above remains evidence for D1 behavior.
+
+### Infrastructure and isolation
+
+- Cloudflare API verified ENAM/IAD D1 and migrations 0001–0003. There are 20 reported tables and eight explicit
+  indexes, in addition to automatic indexes. `quick_check` was `ok` and `foreign_key_check` returned no rows.
+- Worker `rhea-convergence-importer-pilot`, version `4f9740d9-a1e4-4c60-b094-08b18a3014e3`, deployment
+  `4abccb18-f309-4610-bf3c-172ab323a173`. Cloudflare reports 100% on that version, `workers.dev` and previews
+  disabled, zero schedules, no matching routes in the two account zones, zero matching custom domains and no
+  production bindings. The only D1 binding maps
+  to `5f610812-b57f-498e-87c9-67e36edf0477`. `RHEA_CONVERGENCE_SCHEDULE=disabled`,
+  `RHEA_CONVERGENCE_PILOT=disabled` and `RHEA_CONVERGENCE_DAILY_ROWS=5000`. The runtime reserve remains 2,000.
+- Wrangler 4.171.0 built the Worker in an isolated directory. The account connector created the isolated Worker
+  with both subdomain flags off, uploaded its version and applied the deployment. The authorized local operator
+  command reached Wrangler's remote session initialization and stopped because the noninteractive shell had
+  no Cloudflare API credential. A deployed Worker is not evidence of a successful remote RPC call.
+- Cloudflare Access application and service-token lists were readable. There was no matching pilot resource.
+  A named Tunnel with a fixed Access-protected pilot hostname and a disposable Node origin is a candidate for
+  a workstation with the required egress. The executor could not resolve the Tunnel endpoint for TCP 7844.
+  A Quick Tunnel on a temporary hostname does not meet the fixed-origin and Access requirements. A separate
+  gateway Worker and new Railway capacity were excluded by the pilot deployment and cost limits.
+- The Railway reader was live on the Foundation II-E merge `ceb04fa4a66c67de200aa10cc4beb737038a3711` with
+  the existing session volume, no public Railway domain or TCP proxy and no staged deployment changes observed.
+  The Private Vault ref was `9d70eefb6e50a27c79672f049bece114feb89d6f`. Production was inspected through read
+  operations only. Telegram session data and real inventory evidence were not accessed.
+
+### Preserved state and resume decision
+
+- The original synthetic job is queued at version 3 with no active runner, writer or lease, and lease epoch 1.
+  Its operation, watermark (generation 1, head), run key and job are internally consistent. Staging page 0 is
+  committed with 60 of 72 rows, one of two pages, no published or history pointer, and no physical or identity
+  registry records. Exact row comparison to the independent synthetic manifest passed, including physical IDs,
+  names, sizes, album membership and absent reply IDs. The generated page digest matched
+  `93d1a1e05fae14148c47d67cdabb575b3f0377ad7838cf813fca0eaccf362232`.
+- The UTC ledger recorded 5,000 limit, 116 estimated, 68 reported and zero metered reads from the prior replay.
+  Both permits were consumed and the original approval remained revoked. Final inspection confirmed the same
+  staged page, no open permit, no active approval and no published run.
+- Resuming the original run requires a gateway that serves the same operation ID and complete watermark
+  (run ID, generation, head), including the same page digest. A fresh II-E rehearsal generates a new run ID.
+  No original verified reader state was found for reuse here. If that state cannot be recovered, use a distinct
+  synthetic scope in the same D1 database so the original staging remains intact. Do not copy the old identity
+  into a new source or bypass watermark validation.
+
+### Accounting
+
+The previous approximate 90 writes / 46 reads came from remote SQL replay. The 68 came from the local
+SQLite-backed importer job counter and was persisted to D1 by that replay. Their statement sets and meters
+differ. The per-statement remote metadata for that tick was not available, so the exact cause of its read delta
+and its full index contribution remain unverified.
+
+In a same-dataset Miniflare 4.20260730.0 rehearsal, each returned statement result was measured at a single
+outer boundary. The first tick, including external permit issuance, was 49 statements, 90 writes and 59 reads.
+Within the same full rehearsal the importer ledger recorded 498 writes / 2,064 reads, while the outer total
+was 674 writes / 2,594 reads. The difference includes statements outside the importer meter: permit issuance,
+claim and close, discovery, job claim and transition, ledger reads and writes, and approval reads. D1 metadata
+includes index activity on the relevant statements. The 2,524 estimated cumulative writes covered the measured
+fixture and are retained. The 5,000 daily ceiling, 2,000 reserve and conservative admission rule are retained.
+
+| Local workerd boundary | Statements | Reads | Writes |
+| --- | ---: | ---: | ---: |
+| State A, including permits for its 7 ticks | 242 | 1,188 | 413 |
+| State A replay with a fresh permit | 8 | 22 | 4 |
+| State B, including permits for its 7 ticks | 242 | 1,338 | 247 |
+| State C with a fresh permit | 8 | 22 | 4 |
+| Entire rehearsal, including approval and permit reuse | 510 | 2,594 | 674 |
+
+The isolated prior 130-item importer result was reproduced on the same Miniflare version (1,491 reads / 554
+writes, replay 8 reads / 2 writes). It uses a different fixture and boundary from the whole-job table above.
+The new private RPC result and invocation log report D1 metadata across control and importer work, plus the
+statement count and number of statements with both counters. The same allowed no-work permit in a named
+entrypoint test returned 21 reads / 2 writes over six measured statements. Permit issuance and operator
+inspections performed outside RPC still need separate accounting. Provider analytics were readable. The
+2026-12-06 pilot D1 aggregate returned 1,133 reads / 175 writes at the observation point and includes migrations
+and diagnostic activity. The subscriptions endpoint returned 403, so plan and quota headroom are unconfirmed.
+
+### Recovery and open gates
+
+- The Time Travel bookmark read succeeded on the existing pilot database. The destructive restore remains gated
+  on a remotely published baseline and a second independent synthetic state, as well as an external approval
+  and permit freeze. A ledger rollback does not return provider quota.
+- The Cloudflare D1 export API completed on the preserved pre-publication baseline. The SQL was downloaded over
+  HTTPS, encrypted with AES-256-GCM and restored from the authenticated encrypted copy into disposable in-memory
+  SQLite. Restore verified the three migrations, all 60 manifest rows, one staged page, zero published pointers,
+  zero active approvals, zero open permits, `quick_check=ok` and no foreign-key violations.
+  SQL SHA-256: `6fada6d030d88ff455280575b0d059ab63a710462a99ec1bc1bb0491c050851e`.
+  Schema SHA-256: `b96bfb29d3d4e39ca6e64eeda5597c79de58c82cb0347a592cdaf44db1249548`.
+  The encrypted baseline and key were held in a restricted temporary workspace. Durable owner custody and
+  export of the final published state remain open. The dump, download link, key and bookmark are excluded from
+  the repository.
+- The thirteen-case Access matrix, origin JWT and HMAC with real Access, RPC permit replay and response loss,
+  remote A/B/C ingestion and tombstones, whole-job remote costs, restore and approval reconciliation are pending.
+  Use a scoped service-binding operator session and a dedicated synthetic gateway. If the selected gateway is
+  outside Railway, verify the Railway path separately before authorizing the first real primary topic.

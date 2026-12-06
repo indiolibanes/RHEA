@@ -188,11 +188,17 @@ Budget:
 - Before content mutations it reserves the estimate using a conditional update. After the unit it records the estimate and D1's reported `rows_written` / `rows_read`, and uses the larger.
 - A unit that would not fit is not started. The job waits for the next UTC day with the reason persisted, and no
   retries happen while it waits.
-- A provider quota error marks the day exhausted and stops the tick. The budget covers import, reconciliation,
-  history, index entries and the ledger update itself.
+- A provider quota error marks the day exhausted and stops the tick. The importer meter covers import, reconciliation,
+  history and provider-reported index entries. Job and permit control work, ledger updates and external operator
+  actions are outside this inner meter. The pilot admission reserve is intended to absorb overhead and recovery.
 
 The application budget is not the account's quota. Other modules share the 100 000 rows, so 50 000 is a ceiling,
 not a promise.
+
+For the synthetic pilot, the private RPC now measures the wider invocation without adding D1 queries or
+changing reservations. Compare those results with statement metadata for external permit issuance and with
+provider analytics. See [pilot evidence](convergence-pilot-evidence.md#accounting) for the same-fixture boundaries
+and measured reads and writes. A missing statement result is a measurement gap.
 
 Measured writes per occurrence (`node convergence/testing/scenarios.mjs 20 500`: 10 000 occurrences, SQLite
 changes; the D1 estimate adds one index entry per registry write):

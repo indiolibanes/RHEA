@@ -12,7 +12,8 @@ const proxy = await getPlatformProxy({ configPath: resolve('operator.json'), rem
 try {
   const result = await proxy.env.PILOT.tick(permit);
   const units = await result.units;
-  console.log(JSON.stringify({ units }));
+  const d1 = await result.d1;
+  console.log(JSON.stringify({ units, d1 }));
 } finally {
   await proxy.dispose();
 }
