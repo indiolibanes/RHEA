@@ -1,6 +1,6 @@
 import { canonicalReleaseName, filenameReference, forumDocumentTotals, registerFansubs } from './forum-names.mjs';
 import { formatSize } from './sizes.mjs';
-import { formatWait, sharedTelegramPause } from './telegram-wait.mjs';
+import { formatWait, sharedTelegramPause, retryBusyRead } from './telegram-wait.mjs';
 import { apiPath } from '../host.mjs';
 import { watchRecordedAudit } from './recorded-audit-panel.mjs';
 
@@ -155,12 +155,22 @@ async function read(operation, input, retry, quiet = false) {
   refreshButtons();
   if (!quiet) status.textContent = 'Preparando o catálogo…';
   try {
-    const response = await fetch(endpoint + '?op=' + operation, { method: 'POST', credentials: 'same-origin',
-      redirect: 'error', cache: 'no-store', signal: request.signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input) });
-    const result = await response.json();
-    if (request.signal.aborted) return null;
-    if (!response.ok) {
+    const task = async () => {
+      const response = await fetch(endpoint + '?op=' + operation, { method: 'POST', credentials: 'same-origin',
+        redirect: 'error', cache: 'no-store', signal: request.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input) });
+      return { ok: response.ok, result: await response.json() };
+    };
+    const answer = quiet ? await task() : await retryBusyRead(task, {
+      signal: request.signal,
+      onWait(attempt, total, delay) {
+        status.textContent = 'Leitor ocupado com outra operação. Retomada automática em ' +
+          formatWait(delay / 1000) + ' · tentativa ' + attempt + '/' + total + '.';
+      },
+    });
+    if (request.signal.aborted || !answer) return null;
+    const { ok, result } = answer;
+    if (!ok) {
       lastFailure = { state: result.state ?? 'unavailable' };
       if (result.state === 'rate_limited') {
         lastFailure = sharedTelegramPause.record(result);
