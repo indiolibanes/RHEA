@@ -176,3 +176,50 @@ and diagnostic activity. The subscriptions endpoint returned 403, so plan and qu
   remote A/B/C ingestion and tombstones, whole-job remote costs, restore and approval reconciliation are pending.
   Use a scoped service-binding operator session and a dedicated synthetic gateway. If the selected gateway is
   outside Railway, verify the Railway path separately before authorizing the first real primary topic.
+
+## Foundation III-E.3 checkpoint (2026-12-06)
+
+**PARTIALLY ACCEPTED.** The existing D1 baseline and private Worker isolation were confirmed remotely.
+The operator client stopped before invoking the Worker. No pilot data or infrastructure configuration was changed.
+
+| Release gate | Status | New evidence |
+| --- | --- | --- |
+| Private Worker deployment | PASS | Version `4f9740d9-a1e4-4c60-b094-08b18a3014e3` is at 100% on deployment `4abccb18-f309-4610-bf3c-172ab323a173`. The only binding to data is the existing pilot D1. No matching route in either zone, custom domain, workers.dev, preview URL or schedule. The unauthenticated default hostname returned HTTP 404 with a Cloudflare response header. |
+| Operator tooling | PASS | Wrangler 4.171.0 installed in scratch. The configured operator targets `PilotOperator` using the remote service binding. |
+| Operator authentication and RPC | BLOCKED | `wrangler whoami` reported unauthenticated. The disabled-gate probe reached “Establishing remote connection”, then stopped at “user auth missing api token non interactive” before RPC. The connected account API denied `GET /accounts/{account_id}/tokens/permission_groups` with 403 / 9109. It exposes no documented named-service RPC method. |
+| Fixed synthetic gateway and Access matrix | BLOCKED | There is no matching pilot Access application, service token or isolated tunnel. The one matching sandbox-named tunnel serves the existing Railway reader and is out of scope. DNS for the official Tunnel endpoints was unavailable from the executor. A named tunnel on a workstation remains the supported path. |
+| Original staging and close | PASS | One queued, revoked job at version 3. Page 0 has 60 of 72 staged rows and the same previously verified digest. The recorded job and run identities agree. Zero published/history pointers, physical registry rows, identity rows, active approvals, open permits, writers and runners. Two previously consumed permits retained. |
+| Schema and integrity | PASS | All three expected migrations found. Remote `quick_check=ok` and no foreign-key violations. |
+| Remote ingestion A/B/C, interruption, fencing and permit replay | BLOCKED | No remote Worker invocation or authenticated evidence origin. The earlier SQL and Miniflare results remain separate. The original II-E source and its watermark were not recovered. |
+| Recovery of a published state | NOT RUN | The pilot still has no published snapshot or second checkpoint. No Time Travel restore or published-state export was attempted. The encrypted staging recovery from III-E.2 remains the last recovery evidence. |
+
+The reported stage-0 digest remains
+`93d1a1e05fae14148c47d67cdabb575b3f0377ad7838cf813fca0eaccf362232`.
+There were no new approvals, permits, credentials, Access apps, routes, Cron schedules, or storage changes.
+Leave `RHEA_CONVERGENCE_PILOT=disabled`, `RHEA_CONVERGENCE_SCHEDULE=disabled`,
+the daily limit at 5,000 and the reserve at 2,000.
+
+### Cost boundary
+
+| Observation | Statements or queries | Rows read | Rows written |
+| --- | ---: | ---: | ---: |
+| Direct diagnostic D1 SQL in III-E.3, including integrity checks | 6 statements | 278 | 0 |
+| Remote Worker RPC in III-E.3 | 0 invoked | Not measured | Not measured |
+| Provider database aggregate for 2026-12-06 UTC at observation | 94 read / 68 write queries | 2,706 | 175 |
+| Local Miniflare full rehearsal, unchanged baseline | 510 statements | 2,594 | 674 |
+
+Provider numbers are broader than an ingestion and include earlier migrations, inspections and SQL replay.
+The durable ledger still showed 5,000 limit, 116 estimated, 68 reported, 0 metered reads and 14 queries from
+the earlier replay. The 20% variance test needs a comparable remote RPC boundary, so it remains blocked.
+
+### Production boundary and release decision
+
+The Railway deployment `0118f8ba-a15b-4164-a889-1b081ab93299`, one replica, the existing volume
+mounted at `/var/lib/rhea` and the Private production commit `9d70eefb6e50a27c79672f049bece114feb89d6f`
+were verified in read operations. The four earlier D1 databases and the unrelated Worker inventory remain
+present. No production-facing writes were performed. Session bytes, unrelated policy internals and MCP
+permissions were outside these inspection surfaces. Foundation I remains PARTIALLY ACCEPTED.
+
+The first real scope remains blocked. Restore operator authentication and establish the isolated protected
+synthetic origin as described in the runbook. Then obtain the full remote A/B/C, Access, budget and
+recovery evidence before proposing promotion. Keep the PR in draft.

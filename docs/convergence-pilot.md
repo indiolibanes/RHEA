@@ -61,6 +61,86 @@ integrity checks after the published-state drill, store the ciphertext under the
 key in the owner's separate key store. Run the destructive restore only with both published checkpoints,
 a known undo bookmark and an external log of approvals, revocations, permits and actual usage.
 
+## III-E.3 operator and connectivity preflight
+
+Use a trusted workstation or an already authorized execution host. The Cloudflare control-plane
+connection and the Wrangler runtime session are separate. Wrangler 4.171.0 was runnable from Work, but
+`whoami` reported no CLI authentication. The connector could inspect the Worker and query D1, but
+account token permission-group discovery returned 403 / 9109. Do not broaden the connector's account
+permissions just to issue an operator credential.
+
+1. Use a short-lived account-owned token through the workstation's secret manager. Select the account
+   and the individual `rhea-convergence-importer-pilot` Worker. Begin with the narrow Worker role offered
+   to that operator. The permissions actually required to establish the remote preview proxy depend on the
+   account and must be validated by the probe. If the token cannot open the session, record the denied
+   permission. Do not add account-wide Workers administration, D1, DNS or Access authority to the
+   operator token to make the probe work. Permit issuance already uses a separate D1 authority.
+2. Confirm `CLOUDFLARE_ACCOUNT_ID` locally and inject `CLOUDFLARE_API_TOKEN` into only the process
+   that runs the command. Keep both credentials and permit material out of argument lists, shared CI and
+   shell history. In a dedicated private scratch directory with `operator.json` below:
+
+   ```sh
+   npm install --no-audit --no-fund --save-exact wrangler@4.171.0
+   ./node_modules/.bin/wrangler whoami
+   printf '%s\n' 00000000-0000-4000-8000-000000000000 |
+     node "$RHEA_CHECKOUT/apps/web/convergence/worker/operator-tick.mjs"
+   ```
+
+   Use the last command **only while the existing Worker is disabled**. The UUID is a probe value and is
+   never issued as a permit. An authenticated remote call should reject with `Pilot disabled or invalid
+   permit.` from inside `PilotOperator`, before any D1 statement. The probe does not prove an
+   authorized import. A remote proxy authentication error means the call did not reach the Worker.
+   If the account token does not support all `whoami` profile reads, verify the token against the same
+   account's verification endpoint from the workstation and then run the probe. The credential must
+   reach the command through the secret manager, with shell tracing disabled:
+
+   ```sh
+   node --input-type=module -e '
+     const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env
+     if (!/^[a-f0-9]{32}$/.test(account ?? "") || !token) process.exit(2)
+     const url = "https://api.cloudflare.com/client/v4/accounts/" + account + "/tokens/verify"
+     const response = await fetch(url, { headers: { Authorization: "Bearer " + token } })
+     const body = await response.json()
+     console.log(JSON.stringify({ http: response.status, active: body.result?.status === "active" }))
+     if (!response.ok || body.result?.status !== "active") process.exit(1)
+   '
+   ```
+
+   Expect `{"http":200,"active":true}`. This verifies the token, while the disabled-gate probe verifies
+   remote binding access. An OAuth login is not required for an account-owned token.
+3. For a fixed synthetic origin, verify `cloudflared --version`, then test
+   `nc -vz -w 5 region1.v2.argotunnel.com 7844` and the corresponding `region2` endpoint from that
+   workstation. Confirm HTTPS access to the Access team's JWKS endpoint. Use a dedicated named tunnel
+   and a disposable loopback Node origin. Configure Service Auth for the exact /v1/evidence root and
+   its descendants before routing the hostname. Use separate secrets for Tunnel, Access and HMAC.
+   Only the real gateway code with synthetic forum authorization is in scope. The operator transport
+   check is independent of the Tunnel check.
+4. After the run, remove the token from the process environment and revoke it in the account's API token
+   dashboard. Revoke the pilot-only Service Auth token and stop the isolated tunnel connector after the
+   final dry close. Preserve the database and evidence. The owner can share redacted status and
+   counters, with no credential, permit, bookmark or private URL.
+
+References: [Workers authorization](https://developers.cloudflare.com/workers/authorization/),
+[account-owned tokens](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/),
+[Wrangler API](https://developers.cloudflare.com/workers/wrangler/api/) and
+[Tunnel firewall requirements](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/).
+
+## Published-state recovery release gate
+
+The existing staging export can prove local recovery of the staged page. It cannot qualify a published
+catalog. After A/B/C succeeds remotely, capture a first synthetic published snapshot and its required
+identity, decision, job, permit and budget dependencies, then produce a known second state. Bind both
+logical digests to private Time Travel bookmarks in the custodian's restricted record. Freeze
+ingestion and permit issuance from outside the database before restoring. After verification, expire all
+restored permits and reconcile restored approvals against current revocations. Keep an external ledger
+of actual provider consumption across the restore. Preserve the option to undo the restore until the
+operator has verified both checkpoint identities.
+
+Encrypt the final published-state export with authenticated encryption, record its schema and ciphertext
+digest, and restore the encrypted copy in a disposable local database. The owner or designated
+custodian must identify a private backup destination and a separate key store before durable transfer.
+Keep the evidence files and staging intact until custody is verified.
+
 ## Operator rehearsal and exact release gates
 
 1. Record the approved commit, deployed reader version, account, operator, DB ID, UTC day, service identity expiry, migration status, queues and rollback versions privately. Stop on unknown active reconstruction. Keep the existing databases untouched. Confirm D1 quotas or plan for Free. The control-plane billing read previously returned 403.
