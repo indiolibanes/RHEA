@@ -64,11 +64,13 @@ assert.equal(operation.coverage, 'blocked');
 assert.equal(operation.reason, 'disconnected');
 const folder = '/var/lib/rhea/inventory-operations-v1';
 assert.equal((await stat(folder)).mode & 0o777, 0o700);
-const files = await readdir(folder);
-assert.deepEqual(files.toSorted(), ['11111111-2222-4333-8444-555555555555.enc']);
-for (const file of files) {
-  const info = await stat(folder + '/' + file);
-  assert.equal(info.mode & 0o777, 0o600);
+// Segmented storage (v2): only the v2 folder beside the lock; private folders and files, owned by the reader.
+assert.deepEqual(await readdir(folder), ['v2']);
+const entries = await readdir(folder, { recursive: true, withFileTypes: true });
+assert.ok(entries.some(entry => entry.name === 'root.enc'), 'the operation root is on the volume');
+for (const entry of entries) {
+  const info = await stat(entry.parentPath + '/' + entry.name);
+  assert.equal(info.mode & 0o777, entry.isDirectory() ? 0o700 : 0o600, entry.name);
   assert.equal(info.uid, process.getuid());
 }
 console.log('railway image: operations created on the volume', JSON.stringify({ state: operation.state, version: operation.version }));

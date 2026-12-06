@@ -3,6 +3,13 @@ import { recoverableStates } from './contract.mjs';
 
 const root = document.querySelector('[data-operations-center]');
 const label = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
+const storageLabels = {
+  migration_not_authorized: 'earlier format, read-only until its upgrade is authorized',
+  migration_pending: 'upgrade pending, read-only',
+  migration_blocked: 'upgrade needs review, read-only',
+  integrity_failed: 'integrity check failed, read-only',
+  read_only: 'exported for rollback, read-only',
+};
 if (root) {
   const dialog = root.querySelector('dialog');
   const button = root.querySelector('[data-open]');
@@ -39,12 +46,16 @@ if (root) {
       row = { element, title, content, actions, progress, view, results, page: 0 };
       nodes.set(operation.id, row);
     }
-    if (row.runId !== operation.runId || (operation.state === 'completed' && row.state !== 'completed')) {
+    // Loaded pages stay valid while the run and its storage view are unchanged (a segmented reader keeps page
+    // indexes stable while it appends); otherwise they are reloaded from the first page.
+    if (row.runId !== operation.runId || row.storageView !== operation.view ||
+        (!operation.view && operation.state === 'completed' && row.state !== 'completed')) {
       row.page = 0;
       row.results.replaceChildren();
     }
     row.version = operation.version;
     row.runId = operation.runId;
+    row.storageView = operation.view;
     row.state = operation.state;
     row.view.hidden = row.page >= operation.pages;
     row.view.textContent = row.page ? 'Show more results' : 'View results';
@@ -58,6 +69,7 @@ if (root) {
       operation.processed + ' records', 'Coverage: ' + label(operation.coverage),
       'Updated ' + new Date(operation.updatedAt).toLocaleString(),
       operation.reason && label(operation.reason),
+      operation.storage && operation.storage.status !== 'ok' && 'Storage: ' + storageLabels[operation.storage.status],
       operation.waitUntil && 'Next attempt ' + new Date(operation.waitUntil).toLocaleTimeString(),
     ].filter(Boolean).join(' · ');
     const active = row.actions.contains(document.activeElement) ? document.activeElement.dataset.action : undefined;
@@ -77,8 +89,10 @@ if (root) {
   async function showResults(row, operation) {
     row.view.disabled = true;
     try {
-      const { page, operation: snapshot } = await operationsRequest({ query: { id: operation.id, runId: operation.runId, page: row.page } });
-      if (row.runId !== operation.runId || row.version !== operation.version || snapshot.version !== operation.version) {
+      const { page, operation: snapshot } = await operationsRequest({ query: { id: operation.id, runId: operation.runId, page: row.page,
+        ...(operation.view && { view: operation.view }) } });
+      if (row.runId !== operation.runId || (operation.view ? row.storageView !== operation.view || snapshot.view !== operation.view :
+        row.version !== operation.version || snapshot.version !== operation.version)) {
         await update();
         return;
       }
@@ -106,7 +120,14 @@ if (root) {
       }
       row.view.textContent = 'Show more results';
       row.view.hidden = row.page >= operation.pages;
-    } catch {
+    } catch (error) {
+      // Conflict: the run or its storage generations changed since this list was drawn. Refresh, which starts
+      // the results again from the first page, instead of showing pages from two different results.
+      if (error.message === 'conflict') {
+        await update();
+        summary.textContent = 'The results changed. Showing the current results from the first page.';
+        return;
+      }
       summary.textContent = 'Stored results could not be loaded.';
     } finally {
       row.view.disabled = false;

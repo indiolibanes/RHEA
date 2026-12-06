@@ -8,13 +8,18 @@ export const operationId = value => typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 
 const integer = (value, max) => /^(0|[1-9][0-9]{0,7})$/.test(value ?? '') && Number(value) <= max;
+// The storage generations a page index refers to (segmented readers only): 'b<n>' baseline, 'c<n>' candidate.
+export const operationView = value => typeof value === 'string' && /^(?:none|v1|(?:b[1-9][0-9]{0,7})?(?:c[1-9][0-9]{0,7})?)$/.test(value) && value !== '';
+const storageStatuses = ['ok', 'migration_not_authorized', 'migration_pending', 'migration_blocked', 'integrity_failed', 'read_only'];
 export function operationQuery(params) {
   const query = Object.fromEntries(params);
   if ([...params].length !== Object.keys(query).length) return null;
   const keys = Object.keys(query);
   if (query.id !== undefined) {
-    if (!operationId(query.id) || keys.some(key => !['id', 'page', 'runId'].includes(key))) return null;
+    if (!operationId(query.id) || keys.some(key => !['id', 'page', 'runId', 'view'].includes(key))) return null;
     if (query.page !== undefined && (!integer(query.page, 2048) || !operationId(query.runId))) return null;
+    // A view pins a page request to the generations it was listed from; a reader answers Conflict if they changed.
+    if (query.view !== undefined && (query.page === undefined || !operationView(query.view))) return null;
     if (query.page === undefined && query.runId !== undefined) return null;
     return query;
   }
@@ -62,6 +67,13 @@ export function operationSummary(value) {
       { prior: { runId: value.prior.runId, count: value.prior.count, pages: value.prior.pages } }),
     ...(Number.isSafeInteger(value.waitUntil) && { waitUntil: value.waitUntil }),
     ...(reasons.includes(value.reason) && { reason: value.reason }),
+    ...(operationView(value.view) && { view: value.view }),
+    ...(storageStatuses.includes(value.storage?.status) && [1, 2].includes(value.storage.format) && { storage: {
+      status: value.storage.status, format: value.storage.format,
+      ...(Number.isSafeInteger(value.storage.baseline) && value.storage.baseline > 0 && { baseline: value.storage.baseline }),
+      ...(typeof value.storage.confirmed === 'boolean' && { confirmed: value.storage.confirmed }),
+      ...(Number.isSafeInteger(value.storage.candidate) && value.storage.candidate > 0 && { candidate: value.storage.candidate }),
+    } }),
   };
 }
 

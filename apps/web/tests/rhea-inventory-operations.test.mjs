@@ -99,3 +99,32 @@ test('only the legacy reader envelope disables the center on an unfiltered list'
   assert.equal((await probe({ state: 'invalid_request' })).status, 501);
   assert.deepEqual(await (await probe({ error: 'invalid_request' })).json(), { error: 'invalid_request' });
 });
+
+test('Pages forwards a storage view pin and passes only validated storage status', async () => {
+  const url = origin + '/api/rhea/operations';
+  const never = () => assert.fail('Unexpected reader request.');
+  const get = query => new Request(url + query, { headers: { 'Sec-Fetch-Site': 'same-origin' } });
+  // A view pins a page request only, and must look like a generation pair.
+  for (const query of ['?id=' + id + '&view=b1c2', '?id=' + id + '&page=0&runId=' + runId + '&view=../x',
+    '?id=' + id + '&page=0&runId=' + runId + '&view=', '?id=' + id + '&page=0&runId=' + runId + '&view=b0']) {
+    assert.equal((await operationsPage({ request: get(query), data, env }, never)).status, 400, query);
+  }
+  const pinned = '?id=' + id + '&page=0&runId=' + runId + '&view=b1c2';
+  const reply = await operationsPage({ request: get(pinned), data, env }, async target => {
+    assert.equal(new URL(target).search, pinned);
+    return Response.json({ operation: { ...operation, view: 'b1c2',
+      storage: { status: 'integrity_failed', format: 2, baseline: 1, candidate: 2, confirmed: true, path: '/private' } },
+    page: { state: 'forum_topics', forum: { channelId: '123', next: null, topics: [] } } });
+  });
+  assert.equal(reply.status, 200);
+  const { operation: result } = await reply.json();
+  assert.equal(result.view, 'b1c2');
+  assert.deepEqual(result.storage, { status: 'integrity_failed', format: 2, baseline: 1, confirmed: true, candidate: 2 });
+  const conflict = await operationsPage({ request: get(pinned), data, env }, async () => Response.json({ error: 'conflict' }, { status: 409 }));
+  assert.equal(conflict.status, 409);
+  const odd = await operationsPage({ request: get('?id=' + id), data, env }, async () => Response.json({ operation: { ...operation,
+    view: 'x', storage: { status: 'deleted', format: 3 } } }));
+  const filtered = (await odd.json()).operation;
+  assert.equal(filtered.view, undefined);
+  assert.equal(filtered.storage, undefined);
+});

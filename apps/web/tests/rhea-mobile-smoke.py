@@ -105,6 +105,7 @@ inventory = {
     'version': 2, 'actions': ['pause', 'cancel'], 'reason': 'busy',
 }
 inventory_actions = []
+operations_page_urls = []
 
 def mock_operations(route):
     request = route.request
@@ -116,6 +117,10 @@ def mock_operations(route):
             inventory.update(state='cancelled', version=3, actions=['retry', 'dismiss'])
         route.fulfill(json={'operation': inventory})
     elif 'page=' in request.url:
+        operations_page_urls.append(request.url)
+        if inventory.pop('conflictNext', False):
+            route.fulfill(status=409, json={'error': 'conflict'})
+            return
         rows = [] if inventory['pages'] == 2 and 'page=0' in request.url else [{'id': 7, 'title': 'Synthetic topic'}]
         route.fulfill(json={'operation': inventory, 'page': {'state': 'forum_topics',
             'forum': {'channelId': '41', 'next': None, 'topics': rows}}})
@@ -741,6 +746,26 @@ with sync_playwright() as playwright:
     expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
     more_results.click()
     expect(center.get_by_role('list', name='Stored inventory results')).to_contain_text('Synthetic topic')
+    # A segmented (v2) reader: page reads carry the storage view; a changed view answers 409 and the center
+    # starts the results again instead of mixing pages from two results.
+    inventory.update(version=5, pages=3, view='b1', storage={'status': 'ok', 'format': 2, 'baseline': 1, 'confirmed': True})
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    # The new view resets the loaded results before anything is read again.
+    expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
+    view_results = center.get_by_role('button', name='View results')
+    if not view_results.is_visible():
+        center.get_by_text('View details').click()
+    expect(view_results).to_be_visible()
+    view_results.click()
+    expect(center.get_by_role('button', name='Show more results')).to_be_visible()
+    assert 'view=b1' in operations_page_urls[-1], operations_page_urls[-1]
+    inventory.update(conflictNext=True, view='b2', version=6,
+                     storage={'status': 'integrity_failed', 'format': 2, 'baseline': 2}, actions=[])
+    center.get_by_role('button', name='Show more results').click()
+    expect(center.get_by_text('The results changed. Showing the current results from the first page.')).to_be_visible()
+    expect(center.get_by_text(re.compile('Storage: integrity check failed, read-only'))).to_be_visible()
+    expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
+    expect(center.get_by_role('button', name='Retry', exact=True)).to_have_count(0)
 
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert not errors, errors
