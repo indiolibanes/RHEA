@@ -85,9 +85,11 @@ async function finish(directory, total, env = {}) {
   const process = reader(directory, { RHEA_POSTS: String(total), RHEA_READ_MODE: 'hold', RHEA_HOLD_READ: '1', ...env });
   try {
     await process.ready;
+    // A queued run commits `running` and then blocks in its first read; other states write nothing after load.
+    // Either way the directory is quiet before it is inspected.
+    await Promise.race([process.held, new Promise(resolve => setTimeout(resolve, 500))]);
     const recovered = await stored(directory);
     const files = await disk(directory);
-    process.release();
     if (recovered && !recovered.reconciling && recovered.state !== 'completed') {
       assert.equal(offsetOf(recovered.cursor), rowsIn(recovered), 'cursor and committed rows agree');
     }
@@ -102,6 +104,7 @@ async function finish(directory, total, env = {}) {
     }
     assert.equal(usage.reachable + usage.orphan + usage.temporary + usage.retained, onDisk, 'every byte is accounted for');
     assert.equal(usage.temporary, 0);
+    process.release();
     let operation = await until(() => process.get(), row => !['running', 'cancelling'].includes(row.state), 'restart');
     if (['interrupted', 'partial', 'paused'].includes(operation.state)) {
       assert.equal((await process.command(operation, operation.actions.includes('resume') ? 'resume' : 'retry')).status, 200);
