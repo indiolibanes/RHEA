@@ -57,3 +57,22 @@ peak space during migration, RSS, time and recovery latency. Doubling rows shoul
 approximately twice the bytes written; include compaction in a separate amortized result.
 Gate rollout on exact projection equivalence, mixed-version rollback, crash barriers at
 each sync/rename, authentication and bounded space during retention and reconciliation.
+
+## Independent v1 comparison
+
+A separate local run used the real encrypted store, 60 publications per page, 90-byte
+filenames, 300-byte captions, descending numeric message IDs and one numeric size per
+document. The counter sums bytes passed to successful temporary file writes, including
+envelopes; it measures application writes, not device or provider I/O.
+
+| Requested rows | Committed rows | State | Record bytes | Cumulative bytes written |
+| ---: | ---: | --- | ---: | ---: |
+| 500 | 500 | completed | 252645 | 2416599 |
+| 2000 | 2000 | completed | 1009245 | 34645764 |
+| 5000 | 5000 | completed | 2522446 | 211435334 |
+| 8040 | 8040 | completed | 4055766 | 538020054 |
+| 10000 | 8340 | partial | 4164167 | 587199503 |
+| 5000 (1024-byte captions) | 3420 | partial | 4183937 | 246873817 |
+
+Keep row shapes and units alongside measurements. The limit applies to serialized size,
+so different optional metadata changes the number that fits.

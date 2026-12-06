@@ -115,9 +115,10 @@ def mock_operations(route):
         if command['action'] == 'cancel':
             inventory.update(state='cancelled', version=3, actions=['retry', 'dismiss'])
         route.fulfill(json={'operation': inventory})
-    elif 'page=0' in request.url:
+    elif 'page=' in request.url:
+        rows = [] if inventory['pages'] == 2 and 'page=0' in request.url else [{'id': 7, 'title': 'Synthetic topic'}]
         route.fulfill(json={'operation': inventory, 'page': {'state': 'forum_topics',
-            'forum': {'channelId': '41', 'next': None, 'topics': [{'id': 7, 'title': 'Synthetic topic'}]}}})
+            'forum': {'channelId': '41', 'next': None, 'topics': rows}}})
     else:
         route.fulfill(json={'operations': [inventory], 'next': None,
             'active': int(inventory['state'] == 'waiting_connector')})
@@ -729,6 +730,18 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name=re.compile(r'^Operations(?: \(\d+\))?$')).click()
     expect(center.get_by_role('heading', name='Primary topic inventory · Cancelled')).to_be_visible()
     expect(center.get_by_role('button', name='Cancel', exact=True)).to_have_count(0)
+    inventory.update(state='completed', coverage='verified', version=4, pages=2, processed=1, actions=['retry', 'dismiss'])
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    expect(center.get_by_role('heading', name='Primary topic inventory · Completed')).to_be_visible()
+    if not center.get_by_role('button', name='View results').is_visible():
+        center.get_by_text('View details').click()
+    center.get_by_role('button', name='View results').click()
+    more_results = center.get_by_role('button', name='Show more results')
+    expect(more_results).to_be_visible()
+    expect(center.get_by_role('list', name='Stored inventory results').locator('li')).to_have_count(0)
+    more_results.click()
+    expect(center.get_by_role('list', name='Stored inventory results')).to_contain_text('Synthetic topic')
+
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     assert not errors, errors
     print(json.dumps({'viewport': '390x844 Chromium touch mobile', 'selected': 10, 'uploaded': 9,

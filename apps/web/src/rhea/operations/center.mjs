@@ -78,7 +78,7 @@ if (root) {
     row.view.disabled = true;
     try {
       const { page, operation: snapshot } = await operationsRequest({ query: { id: operation.id, runId: operation.runId, page: row.page } });
-      if (row.runId !== operation.runId || snapshot.version !== operation.version) {
+      if (row.runId !== operation.runId || row.version !== operation.version || snapshot.version !== operation.version) {
         await update();
         return;
       }
@@ -99,7 +99,7 @@ if (root) {
         row.results.append(result);
       }
       row.page++;
-      if (!row.results.children.length && operation.state === 'completed') {
+      if (!row.results.children.length && operation.state === 'completed' && operation.coverage === 'empty') {
         const result = document.createElement('li');
         result.textContent = 'No records in this verified scope.';
         row.results.append(result);
@@ -139,7 +139,7 @@ if (root) {
   function render(operations, append = false) {
     const ordered = operations.map(card);
     if (!append) {
-      for (const child of list.children) {
+      for (const child of [...list.children]) {
         if (!ordered.includes(child)) child.remove();
       }
     }
