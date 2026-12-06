@@ -27,8 +27,9 @@ export function catalogLetter(title) {
   return /^[A-Z]$/.test(initial ?? '') ? initial : '#';
 }
 
-const seriesSlot = file => file.title && Number.isInteger(file.season) && Number.isInteger(file.episode) && file.episode > 0 ?
-  JSON.stringify([titleKey(file.title, { foldDiacritics: false }), file.season, file.episode]) : undefined;
+const seriesSlot = file => file.title && Number.isInteger(file.episode) ?
+  JSON.stringify([titleKey(file.title, { foldDiacritics: false }), file.entryType ?? 'episode', file.edition,
+    file.season, file.episode, file.part]) : undefined;
 
 export function catalogMedia(files) {
   const byMedia = new Map();
@@ -53,6 +54,43 @@ export function catalogMedia(files) {
   }
   return [...byMedia.values()].sort((a, b) => (a.file.title || a.file.name).localeCompare(b.file.title || b.file.name,
     'pt-BR', { numeric: true, sensitivity: 'base' }));
+}
+
+const workTitleKey = title => titleKey(title, { foldDiacritics: false });
+const sectionOrder = { episode: 0, film: 1, ova: 2, special: 3, file: 4 };
+
+export function catalogWorks(items) {
+  const works = new Map();
+  const extra = [];
+  for (const item of items) {
+    const { file } = item;
+    if (!file.title) { extra.push(item); continue; }
+    const workKey = workTitleKey(file.title);
+    if (!works.has(workKey)) works.set(workKey, { key: workKey, title: file.title, sections: new Map() });
+    const work = works.get(workKey);
+    const type = file.entryType ?? (file.episode !== undefined ? 'episode' : 'file');
+    const sectionKey = JSON.stringify([type, file.season, file.edition]);
+    if (!work.sections.has(sectionKey)) {
+      work.sections.set(sectionKey, { key: sectionKey, type, season: file.season, edition: file.edition, entries: new Map() });
+    }
+    const section = work.sections.get(sectionKey);
+    const entryKey = file.episode ?? (type === 'film' ? 'film' : file.id + ':file');
+    if (!section.entries.has(entryKey)) section.entries.set(entryKey, { episode: file.episode, items: [] });
+    section.entries.get(entryKey).items.push(item);
+  }
+  const series = [];
+  for (const work of works.values()) {
+    const sections = [...work.sections.values()].sort((a, b) => sectionOrder[a.type] - sectionOrder[b.type] ||
+      (a.season ?? Infinity) - (b.season ?? Infinity) || (a.edition ?? '').localeCompare(b.edition ?? '', 'pt-BR', { numeric: true }));
+    for (const section of sections) {
+      section.entries = [...section.entries.values()].sort((a, b) => (a.episode ?? Infinity) - (b.episode ?? Infinity));
+      for (const entry of section.entries) entry.items.sort((a, b) =>
+        (a.file.part ?? 0) - (b.file.part ?? 0) ||
+        a.file.name.localeCompare(b.file.name, 'pt-BR', { numeric: true }));
+    }
+    series.push({ ...work, sections });
+  }
+  return { series, extra };
 }
 
 // Missing copies require a declared mapping and complete inventories for both topics.

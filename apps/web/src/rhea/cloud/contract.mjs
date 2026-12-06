@@ -192,9 +192,13 @@ function catalogFile(value, source) {
   if (!media || !link || !topic) return null;
   const title = cloudName(value.title, 120);
   const fansub = cloudName(value.fansub, 80);
+  const edition = cloudName(value.edition, 120);
+  const entryType = ['episode', 'film', 'ova', 'special'].includes(value.entryType) ? value.entryType : undefined;
   const season = Number.isInteger(value.season) && value.season >= 0 && value.season <= 999 ? value.season : undefined;
   const episode = Number.isSafeInteger(value.episode) && value.episode >= 0 && value.episode <= 99999 ? value.episode : undefined;
+  const part = Number.isInteger(value.part) && value.part > 0 && value.part <= 9999 ? value.part : undefined;
   return { ...file, source, media, link, topic, role: value.role, ...(title && { title }), ...(fansub && { fansub }),
+    ...(entryType && { entryType }), ...(edition && { edition }), ...(part !== undefined && { part }),
     ...(uploadToken(value.album) && { album: value.album }),
     ...(season !== undefined && { season }), ...(episode !== undefined && { episode }) };
 }

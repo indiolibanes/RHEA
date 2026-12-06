@@ -4,7 +4,7 @@ import { cloudCatalog } from '../telegram-mtproto/cloud-catalog.mjs';
 import { cloudControl } from '../telegram-mtproto/cloud.mjs';
 import { bindCloudForward, planCloudSample, runCloudSample } from '../telegram-mtproto/cloud-transfer-plan.mjs';
 import { cloudInput, cloudPageSize, cloudResult } from '../src/rhea/cloud/contract.mjs';
-import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, compareCatalogCopies } from '../src/rhea/cloud/catalog.mjs';
+import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, catalogWorks, compareCatalogCopies } from '../src/rhea/cloud/catalog.mjs';
 import { Api, fakeForum } from './support/fake-telegram-cloud.mjs';
 
 const config = { key: 'f'.repeat(43), cloudViewOnly: true, forum: { channelId: '701' },
@@ -128,6 +128,41 @@ test('organized Nuvem advertises and reads only organized topics, even across fi
   assert.deepEqual(next.files.map(file => file.id), [16]);
   assert.deepEqual(backup.state.log, []);
   assert.deepEqual(hosting.state.log, []);
+});
+
+test('organized works keep numeric seasons and episodes, variants, standalone films and editions', async () => {
+  const { archive, call } = fixture();
+  const names = [
+    '[EA] Aurora S02E10.mkv',
+    '[EA] Aurora S01E02.mkv',
+    '[EA] Aurora S01E01.mkv',
+    '[Tadaima] Aurora S01E01.mkv',
+    '[EA] Aurora Movie 2 [1080p].mkv',
+    '[EA] Aurora OVA 01.mkv',
+    '[EA] Aurora Special 02.mkv',
+    '[EA] Beyond (2024) [1080p].mkv',
+    '[EA] A Special Day S01E01.mkv',
+    '[EA] Aurora S02E02.mkv.002',
+    '[EA] Aurora S02E02.mkv.001',
+  ];
+  names.forEach((name, i) => archive.add({ id: 50 + i, folder: 3, name,
+    mime: 'video/x-matroska', bytes: Buffer.from('episode') }));
+  const page = await (await call('entries', '?source=archive&role=organized&folder=3')).json();
+  const { series } = catalogWorks(catalogMedia(page.files));
+  const aurora = series.find(work => work.title === 'Aurora');
+  assert.deepEqual(aurora.sections.map(section => [section.type, section.season, section.edition]), [
+    ['episode', 1, undefined], ['episode', 2, undefined], ['film', undefined, 'Filme 2'], ['ova', undefined, undefined],
+    ['special', undefined, undefined],
+  ]);
+  assert.deepEqual(aurora.sections[0].entries.map(entry => entry.episode), [1, 2]);
+  assert.equal(aurora.sections[0].entries[0].items.length, 2);
+  assert.deepEqual(aurora.sections[1].entries.map(entry => entry.episode), [2, 10]);
+  assert.deepEqual(aurora.sections[1].entries[0].items.map(({ file }) => file.part), [1, 2]);
+  assert.deepEqual(aurora.sections.slice(2).map(section => section.entries[0].items[0].file.link), [
+    'https://t.me/c/701/54', 'https://t.me/c/701/55', 'https://t.me/c/701/56',
+  ]);
+  assert.equal(series.find(work => work.title === 'Beyond').sections[0].type, 'film');
+  assert.equal(series.find(work => work.title === 'A Special Day').sections[0].type, 'episode');
 });
 
 test('unavailable sources remain explicit and scope or link spoofing is rejected', async () => {
