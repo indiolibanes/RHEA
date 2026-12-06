@@ -177,7 +177,8 @@ try {
   };
   report.checks.viewReads = { statements: recorded, parts: {} };
   for (const [name, sql] of Object.entries(parts)) {
-    report.checks.viewReads.parts[name] = (await db.prepare(sql).bind(run.published_run, run.published_seq).all()).meta.rows_read;
+    const values = sql.includes('?2') ? [run.published_run, run.published_seq] : [run.published_run];
+    report.checks.viewReads.parts[name] = (await db.prepare(sql).bind(...values).all()).meta.rows_read;
   }
   const small = report.checks.deltaBench[500].find(entry => entry.label === 'delta:20');
   const large = report.checks.deltaBench[5000].find(entry => entry.label === 'delta:20');
