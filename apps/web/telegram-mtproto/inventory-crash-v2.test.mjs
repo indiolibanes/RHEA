@@ -59,7 +59,8 @@ function reader(directory, env = {}) {
   };
 }
 async function until(read, check, label) {
-  for (let i = 0; i < 600; i++) {
+  // Generous: CI runners are shared and these cases start several processes.
+  for (let i = 0; i < 2000; i++) {
     const value = await read().catch(() => undefined);
     if (value && check(value)) return value;
     await new Promise(resolve => setTimeout(resolve, 10));
