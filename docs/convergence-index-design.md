@@ -1,7 +1,8 @@
 # Convergence: federated collection index (proposal)
 
-Status: design only (#167). Nothing here is implemented. It builds on the guarantees that
-Foundation II demonstrated, and only on those.
+Status: design only (#167). The index is not implemented. Foundation II-E adds the internal
+evidence contract it would read (below); everything else here builds on the guarantees that
+Foundations II and II-E demonstrated, and only on those.
 
 ## What Foundation II provides, and what it does not
 
@@ -19,7 +20,36 @@ Does not provide:
 - Coverage across scopes or origins.
 - Logical identity: series, season or episode.
 - A durable index. Inventory checkpoints are operational state with their own limits; the
-  index must not be built from them.
+  index must not be built from them, only from the evidence of completed traversals.
+
+## Consuming inventory evidence (Foundation II-E)
+
+The segmented store keeps, per operation, a confirmed generation (the baseline) and at most
+one candidate. The index reads only confirmed generations whose traversal completed, through
+an internal call of the reader (`maintenance.evidence(id)`, not exposed over HTTP):
+
+| Field | Meaning |
+| --- | --- |
+| `format` | `rhea-inventory-evidence-v1` |
+| `scope` | `origin`, `channelId`, and `topicId` with `kind: publications`, or `kind: directory` |
+| `watermark` | `runId` of the completed traversal, `generation`, `head` (digest of its last manifest node), `completedAt` |
+| `coverage` | `verified` or `empty` |
+| `occurrences` | Directory: `topicId`, `title`. Publications: `topicId`, `messageId`, `kind`, `filename`, `sizeBytes`, `albumId`, `replyToId` when present |
+
+Rules for the importer:
+
+- Evidence exists only for a completed traversal. A candidate, a partial or blocked run, and a
+  consolidated baseline (confirmed pages merged with an unfinished run during a retry) return
+  nothing; the index keeps what it last applied for that scope.
+- Idempotent import: the per-scope watermark is the `runId` (with `generation` and `head`).
+  Re-applying the same watermark changes nothing. Applying a newer one reconciles that scope:
+  upsert every occurrence by `(origin, channel_id, topic_id, message_id)`, and mark occurrences
+  of the same scope that are absent from it as tombstones (`removed`, with the watermark that
+  observed the absence). Tombstones are never derived from partial evidence.
+- The evidence of one scope says nothing about another scope or origin; coverage roll-ups stay
+  as described below.
+- A retry keeps the earlier evidence until its own traversal completes (tested in
+  `inventory-v2.test.mjs`).
 
 ## Two layers
 
@@ -86,5 +116,6 @@ be. Otherwise it shows "Not verified".
 1. Whether C is ever queried, and with what authorization.
 2. The retention of `removed` occurrences: keep them as history or compact them after a
    period.
-3. Whether to segment inventory records first (see `telegram-inventory-operations.md`). The
-   full collection does not fit the current checkpoint limits, and a full A+B index needs it.
+3. Inventory records are segmented (Foundation II-E, pending review): about 56 000
+   publications per scope and 64 MiB in total on the 128 MB volume. Whether the full A+B
+   collection fits those limits is measured scope by scope, not assumed.

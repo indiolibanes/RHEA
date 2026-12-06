@@ -79,36 +79,52 @@ or the start returns capacity. See *Capacity and retention* before raising these
 
 ## Storage guarantees and their assumptions
 
-Each record is one AES-256-GCM envelope bound to the Access subject, Telegram owner and
-operation UUID. A write goes to a private temporary file in the same directory, is synced,
-renamed over the record and followed by a directory sync. A page's results, observed IDs
-and next cursor are one record write, so they commit together.
+Format v2 (segmented, Foundation II-E) stores each operation under
+`inventory-operations-v1/v2/<operation>/`:
 
-Demonstrated with real `SIGKILL` of a reader process on a disposable directory
-(`inventory-crash.test.mjs`): a kill while the temporary file is partial, before its sync or
-before the rename recovers the previous checkpoint; a kill after the rename or before the
-directory sync recovers the new one; in every case the stored cursor points exactly past the
-stored rows, the restarted reader resumes from it and the final result holds each record
-once. Kills before a read, during a read, after a page arrives, during a cancellation,
-during a Telegram wait and while reconciliation starts recover as documented. A completion
-is never visible before its write is renamed.
+| File | Content |
+| --- | --- |
+| `root.enc` | Operation state, cursor, counts, coverage and the baseline and candidate generations (head digest, page count, checkpoint digests). Small and bounded (64 KiB). |
+| `g<n>/p<ordinal>.enc` | One committed page (immutable). |
+| `g<n>/m<ordinal>.enc` | Manifest node: SHA-256 of the segment, previous node digest, cursor returned by the page, IDs it added. |
+| `g<n>/k<ordinal>.enc` | Checkpoint every 64 pages: the block's node digests, IDs and cursors. |
 
-Assumptions, not demonstrated here:
+Every file is an AES-256-GCM envelope whose associated data binds format, file kind, Access
+subject, Telegram owner, operation, physical scope (channel, origin, topic), generation and
+ordinal. References carry the digest of the envelope bytes. A segment moved to another
+position, generation, scope or operation fails authentication; an older or re-sealed version
+of the right file fails its digest.
 
-- `rename` within one directory is atomic and `fsync` reaches stable storage on the Railway
-  volume. A process kill keeps the kernel page cache; power loss or storage that acknowledges
-  `fsync` early can still lose the last write. The previous checkpoint then remains readable
-  unless the storage corrupts it, which the envelope authentication detects.
-- A filesystem write or sync error stops inventory handling with HTTP 503. A directory sync
-  can fail after rename, so the running process cannot assume either version. It retains its
-  lock. Restore available space or storage health, then restart the reader to reload the
-  checkpoint from disk. The synthetic directory-sync EIO test covers this recovery path.
+A page is one transaction: the segment and its manifest node (and a checkpoint on a block
+boundary) are written to private temporary files, synced, renamed and their directory synced;
+then the root that references them replaces the previous root, synced with its directory.
+The root rename is the commit point. Until it, the operation is exactly as before and the
+written files are unreferenced. A completed traversal turns the candidate into the confirmed
+baseline in the same root replacement; an interrupted, denied or partial traversal keeps the
+previous baseline. Retired generations are removed only after the root that drops them.
 
-Unreadable records (damaged envelope, a record sealed with a rotated key, unknown format)
-are isolated at load: the other operations keep working, the file is never overwritten or
-deleted, its UUID stays reserved and counts toward capacity, and the log names only the
-UUID and a reason (`envelope`, `authentication`, `format`, `schema`, `io`). Temporary files
-left by an interrupted write are removed at load.
+Demonstrated with real `SIGKILL` on disposable directories (`inventory-crash.test.mjs`,
+`inventory-crash-v2.test.mjs`): kills while a segment, manifest node, checkpoint or root is
+partial, before its sync, before or after its rename and before its directory sync; after
+all page files are synced but before the root; during a v1 migration (while writing, after the
+build, after verification, around its root); and during a consolidating retry and the
+retirement that follows. After each restart the root is the last committed one, its cursor
+points exactly past its rows, no temporary file remains, every byte is reachable or counted as
+an orphan, and the finished inventory holds each record once. The v1 file is byte-identical
+after every migration case.
+
+Assumptions, not demonstrated here: as before, `rename` within one directory is atomic and
+`fsync` reaches stable storage on the Railway volume; power loss or storage that acknowledges
+`fsync` early is not exercised. A failed root write or root-directory sync stops the writer
+(HTTP 503) until a restart reloads the committed root. A failed page write before the root
+(ENOSPC, EIO) commits nothing and stops the run as Partial (`storage_limit`).
+
+Integrity failures are isolated per operation: an unreadable root reserves its UUID and is
+never written; a page, manifest or checkpoint that fails its digest or authentication makes
+that operation `integrity_failed` (read-only, no actions, its other pages still served), while
+the other operations keep working. Logs carry the operation UUID and a reason only. A root
+replaced with an older valid root of the same operation (a whole-operation rollback by someone
+with write access to the volume and the key) is not detectable without an external anchor.
 
 ## Single writer
 
@@ -124,36 +140,27 @@ A response committed before shutdown can still be delivered later by the network
 
 ## Capacity and retention
 
-Measured with the real module on a local disk (`fsync` on), synthetic publications with a
-90-byte filename:
+Limits (v2), from the measurements in `foundation-ii-e.md` and the 128 MB volume, which also
+holds the Telegram session: 96 operations; 2 048 pages per operation (baseline plus
+candidate); 32 MiB per operation (about 56 000 publications with 300-byte captions or 25 000
+with 1 KiB captions); 64 MiB for the whole store, including preserved v1 records and orphans;
+and 8 MiB of free space kept on the volume (`statfs`) so roots and state transitions can
+always be written. A page that would cross a limit is not written: the run stops as Partial
+(`storage_limit`) with its pages kept. New starts return `capacity` when the store is full.
 
-| Publications | Caption | Outcome | Record | Bytes written | Time | Peak RSS |
-| --- | --- | --- | --- | --- | --- | --- |
-| 500 | 300 B | completed | 255 KiB | 2.4 MiB | 0.1 s | 59 MiB |
-| 2 000 | 300 B | completed | 1.0 MiB | 34 MiB | 0.5 s | 76 MiB |
-| 5 000 | 300 B | completed | 2.5 MiB | 209 MiB | 2.0 s | 128 MiB |
-| 10 000 | 300 B | partial (storage limit) at 8 040 | 4.0 MiB | 540 MiB | 4.5 s | 155 MiB |
-| 5 000 | 1 KiB | partial (storage limit) at 3 360 | 4.0 MiB | 231 MiB | 1.7 s | 148 MiB |
+Retention:
 
-Each page rewrites the whole record twice (`running`, then the commit), so bytes written grow
-quadratically with the topic size. One topic holds about 8 000 typical or 3 400 caption-heavy
-publications. The 24 MiB total holds about six large topics, which is less than the letter
-topics, Requests and two topic directories of the full collection. These checkpoints are
-operational state, not the collection index (Convergence).
-
-Proposed, not implemented (needs owner review):
-
-1. Segment records: one encrypted file per committed page plus a small head record that
-   names the run, cursor and page count. The head rename is the commit point; a page file
-   without a head entry is ignored and removed. Writes become linear and the `running`
-   transition rewrites only the head.
-2. Retention by state: active, waiting and recoverable records and their checkpoints are
-   never removed automatically. Completed, cancelled and failed results that were dismissed
-   become eligible for archival into a compact projection (IDs, counts, coverage, run and
-   timestamps), after an explicit owner action. Nothing is deleted silently; dismissal only
-   hides.
-3. When the store is full, new starts return `capacity` (shown in the Operations Center) and
-   existing operations keep advancing.
+- Active, waiting, recoverable and interrupted operations and their generations are never
+  removed. Dismiss only hides.
+- A retry pins the confirmed generation (no copy). A retry of a baseline plus an unfinished
+  candidate consolidates them into one new generation, verified by reading back, then swaps
+  the root; the old generations are removed after the swap.
+- Files no root references (a build interrupted by a crash, a generation retired just before
+  a crash, pages written after the last committed root) are kept for inspection, counted as
+  orphans against the store limit, never shown, and never reuse a generation number.
+- `maintenance.report()` returns reachable, orphan, temporary and legacy (v1) bytes and
+  operation statuses. `maintenance.prune({ approved: true })` removes orphans of readable
+  operations only; it is not reachable over HTTP and was exercised only on synthetic data.
 
 ## Rollout and rollback
 
@@ -162,15 +169,17 @@ its mirror and `vault/functions/api/relay/operations.js` are merged.
 
 | Situation | Behavior |
 | --- | --- |
-| New reader, old Private | `/v1/operations` exists but nothing calls it. The store directory is created on the volume. |
-| New Private, old reader | The old reader answers `invalid_request`; the Operations Center hides itself and stops polling. |
-| Both new | Panel available. |
-| Reader rolled back | The old reader ignores `inventory-operations-v1/`; records stay for the next upgrade, where `running` becomes `interrupted`. The panel hides itself. |
-| Private rolled back | The reader keeps advancing queued operations without an observer, one page at a time. Pause or cancel them before rolling back if that is not wanted. |
-| Operation running during a deploy | Railway stops the container; the page in progress is lost and the record restarts as `interrupted` (demonstrated by the kill tests). |
+| New reader, old Private | `/v1/operations` works; the old Operations Center ignores `view` and `storage`. |
+| New Private, old reader | The center sends `view` only when a summary carries one, so a v1 reader is never sent it. |
+| First start of the v2 reader | Each v1 record is migrated beside its file: v2 generations are built, read back and compared page by page and field by field with the v1 projection, and only then committed. The v1 file is never modified. A record that cannot be represented exactly is served read-only from v1 (`migration_blocked`); one without space waits (`migration_pending`, read-only) and is retried at the next start. A run that was `running` becomes `interrupted` after migration. |
+| Reader rolled back after an export | `maintenance.exportLegacy(id)` rebuilds the v1 record, verifies it against v2, keeps any earlier v1 file under a private name, writes `<id>.enc`, and makes the v2 operation read-only (`read_only`). The v1 reader continues from it. Refused when v1 cannot hold it (page count, 4 MiB record). |
+| Reader rolled back without an export | The v1 reader sees the v1 record as it was at migration (stale but consistent) and ignores `v2/`. |
+| Rolling forward | A v1 file unchanged since migration or export is ignored (v2 resumes). A v1 file that changed while v2 made no progress since is migrated again. If both progressed, the operation is read-only (`migration_blocked`) and neither result is discarded or written. |
+| Operation running during a deploy | Railway stops the container; the page in progress is not committed and the operation restarts as `interrupted`. |
 
-Order: deploy the reader first, confirm `/v1/operations` through `/api/rhea/operations`,
-then merge the Private mirror.
+The v1 and v2 readers hold the same lock on `inventory-operations-v1/`, so they never run on
+the volume at the same time. Order: deploy the reader first, confirm `/v1/operations`
+through `/api/rhea/operations`, then merge the Private mirror.
 
 ## API
 
@@ -188,9 +197,16 @@ owner can ask for result pages. Results are not cached at the edge or in browser
 | --- | --- | --- |
 | GET | Optional `module=telegram`, `state`, `offset` | Up to 20 current summaries and the next offset. |
 | GET | `id` | Single operation. |
-| GET | `id`, `runId`, `page` | One committed result page, numbered from zero. |
+| GET | `id`, `runId`, `page`, optional `view` | One committed result page, numbered from zero. With `view` (from the summary), Conflict if the storage generations changed since. |
 | POST | `{action:"start",key,origin,topicId?}` | Creates one operation or adopts the existing operation for this scope. |
 | POST | `{action,id,runId}` | Pause, cancel, resume, retry, or dismiss when permitted in the current state. |
+
+Summaries from a segmented reader also carry `view` (the generations page indexes refer to;
+stable while a candidate grows, changed by a completion, reconciliation or retry) and
+`storage` (`status`: `ok`, `migration_pending`, `migration_blocked`, `integrity_failed`,
+`read_only`; `format`; the baseline and candidate generation numbers; whether the baseline
+is a confirmed result). The Operations Center keeps loaded pages while the run and view are
+unchanged and shows non-`ok` storage states.
 
 The start key is a v4 UUID chosen by the client. The first accepted key becomes the durable
 ID. Reusing a request for the same scope or simultaneously starting it from another tab
