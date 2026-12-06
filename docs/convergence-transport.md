@@ -271,6 +271,17 @@ MCP permissions are not widened. A future MCP tool would use the same authorized
 | Miniflare (Cloudflare's local workerd D1) | Official local runtime, installed in CI only (`miniflare@4` in a scratch folder; no new project dependency) | Migrations, constraints, batch rollback by the fence, importer, replay, stale writer, `rows_written` / `rows_read` metadata |
 | Remote D1 | Production | Not run: no database exists |
 
+CI result (commit e477fd7, Miniflare 4.20260730.0):
+- All three migrations applied (12, 9 and 10 statements).
+- Malformed scope keys refused.
+- The fence rolled a batch back.
+- 130 occurrences imported and published, then replayed.
+- A stale writer was fenced.
+- D1's batch metadata reported `rows_written` 543 and `rows_read` 1 072 for the import and the replay. That is
+  about 4.2 rows written per occurrence, matching the 4.1 estimate for a first fill.
+
+The pinned runtime supports compatibility dates up to 2026-08-06, so the check runs with 2026-08-01.
+
 Differences, as far as known:
 - The stand-in counts SQLite changes as `rows_written`, which leaves out index entries, and has no `rows_read`.
 - Miniflare reports D1's own metadata, but has no quotas, no plan limits and no replication.
