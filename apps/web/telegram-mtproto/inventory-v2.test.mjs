@@ -378,14 +378,24 @@ test('retries consolidate only when needed, retire old generations, and a crash 
   assert.deepEqual(withoutStorage(same), withoutStorage(partial), 'the root before the swap is still the root');
   assert.deepEqual(await pages(reopened, same), shown);
   const folder = join(f.store, 'v2', operation.id);
-  const live = [same.storage.baseline, same.storage.candidate].map(n => 'g' + n).toSorted();
-  assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')).toSorted(), live, 'the orphan build was collected');
+  const live = [same.storage.baseline, same.storage.candidate].map(n => 'g' + n);
+  const orphans = (await readdir(folder)).filter(name => name.startsWith('g') && !live.includes(name));
+  assert.equal(orphans.length, 1, 'the unreferenced build stays for inspection');
+  const report = await reopened.instance.maintenance.report();
+  assert.ok(report.orphan > 0, 'and is counted');
   mode = 'normal';
   await command(reopened, same, 'retry');
   const done = await waitFor(reopened, operation.id, 'completed');
+  assert.ok(!orphans.includes('g' + done.storage.baseline), 'a new generation never reuses an orphan number');
   assert.deepEqual(idsIn(await pages(reopened, done)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')), ['g' + done.storage.baseline],
-    'superseded generations are removed after the swap');
+  assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')).toSorted(),
+    [...orphans, 'g' + done.storage.baseline].toSorted(), 'superseded generations are removed after a valid swap');
+  assert.deepEqual(await reopened.instance.maintenance.prune(), { removed: 0, refused: 'approval_required' });
+  const pruned = await reopened.instance.maintenance.prune({ approved: true });
+  assert.ok(pruned.removed > 0);
+  assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')), ['g' + done.storage.baseline]);
+  assert.equal((await reopened.instance.maintenance.report()).orphan, 0);
+  assert.deepEqual(idsIn(await pages(reopened, done)), [1, 2, 3, 4, 5, 6, 7, 8, 9], 'pruning kept the result');
 });
 
 // Tampering with sealed files: each case damages one operation; another operation on the same volume keeps working.
@@ -493,4 +503,34 @@ test('the maintenance report accounts for every byte and leaves unreferenced fil
   }
   assert.equal(report.reachable + report.orphan + report.temporary + report.retained, onDisk);
   assert.equal((await stat(join(f.store, 'v2', operation.id, 'unknown.bin'))).size, 500, 'reported, not deleted');
+});
+
+test('evidence for the index comes only from a completed traversal and keeps it during a retry', async t => {
+  const f = await fixture(t);
+  let mode = 'normal';
+  let total = 6;
+  const v2 = f.v2(directory({ total: () => total, script: async (n, input) => mode === 'fail' && input.cursor && { state: 'disconnected' } }).reader);
+  const { operation } = await start(v2);
+  assert.equal(await v2.instance.maintenance.evidence(operation.id), null, 'nothing before a completed traversal');
+  const completed = await waitFor(v2, operation.id, 'completed');
+  const first = await v2.instance.maintenance.evidence(operation.id);
+  assert.equal(first.format, 'rhea-inventory-evidence-v1');
+  assert.deepEqual(first.scope, { origin: 'primary', channelId: '41', kind: 'directory' });
+  assert.equal(first.watermark.runId, completed.runId);
+  assert.deepEqual(first.occurrences.map(row => row.topicId), [1, 2, 3, 4, 5, 6]);
+  // A retry that stops early does not produce new evidence; the confirmed one stays.
+  mode = 'fail';
+  total = 5;
+  await command(v2, completed, 'retry');
+  await waitFor(v2, operation.id, 'partial');
+  assert.deepEqual(await v2.instance.maintenance.evidence(operation.id), first);
+  // A completed retry replaces it; topic 6 is absent from the new watermark (a tombstone for the index).
+  mode = 'normal';
+  await command(v2, await get(v2, operation.id), 'retry');
+  const refreshed = await waitFor(v2, operation.id, 'completed');
+  const second = await v2.instance.maintenance.evidence(operation.id);
+  assert.equal(second.watermark.runId, refreshed.runId);
+  assert.notEqual(second.watermark.runId, first.watermark.runId);
+  const gone = first.occurrences.filter(row => !second.occurrences.some(other => other.topicId === row.topicId));
+  assert.deepEqual(gone.map(row => row.topicId), [6]);
 });

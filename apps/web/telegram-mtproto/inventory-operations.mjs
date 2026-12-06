@@ -157,6 +157,17 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     return true;
   }
 
+  // The next generation number: past the root's counter and past any directory already on disk (an orphan
+  // build keeps its number, so a new generation never mixes with its files).
+  async function nextGenerationFor(id, root) {
+    let highest = 0;
+    for (const name of await readdir(filesOf(id).root).catch(() => [])) {
+      const match = /^g(\d+)$/.exec(name);
+      if (match) highest = Math.max(highest, Number(match[1]));
+    }
+    return Math.max(root?.nextGeneration ?? 1, highest + 1);
+  }
+
   // Room for `bytes` more in one operation, in the store and on the volume (keeping the reserve).
   async function fits(entry, bytes) {
     if ((entry ? entry.bytes : 0) + bytes > limits.operationBytes) return false;
@@ -220,7 +231,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   // then commits a root. The v1 file is never modified. Returns the new entry, or a status when it cannot.
   async function migrate(id, record, sealed, previous) {
     const split = generationsOfV1(record);
-    let nextGeneration = previous?.root.nextGeneration ?? 1;
+    let nextGeneration = await nextGenerationFor(id, previous?.root);
     const root = { schema: 2, id, runId: record.runId, origin: record.origin, scopeId: record.scopeId, topicId: record.topicId,
       channelId: record.channelId, state: record.state, coverage: record.coverage, version: record.version,
       createdAt: record.createdAt, updatedAt: record.updatedAt, waitUntil: record.waitUntil, reason: record.reason,
@@ -234,6 +245,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       await ensureDirectory(base);
       if (split.baseline?.length) {
         root.baseline = await writeGeneration(root, emptyGeneration(nextGeneration++, record.runId), split.baseline);
+        // A completed v1 traversal stays evidence of that run.
+        if (split.baselineComplete) root.baseline.complete = { runId: record.runId, at: record.updatedAt };
         built.push(root.baseline);
       }
       if (split.candidate) {
@@ -319,27 +332,9 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         console.warn('[rhea-telegram] inventory record unreadable', { id: item.name, reason: reasonOf(failure) });
       }
     }
-    // Collect what no root references: generations retired before a crash, builds that never committed and
-    // pages written after the last committed root. Operations whose root cannot be read are left untouched.
-    for (const item of await readdir(base, { withFileTypes: true })) {
-      if (!item.isDirectory() || unreadable.has(item.name)) continue;
-      const root = roots.get(item.name);
-      const folder = join(base, item.name);
-      const keep = new Map((root ? live(root) : []).map(gen => ['g' + gen.generation, gen]));
-      for (const child of await readdir(folder, { withFileTypes: true })) {
-        if (!child.isDirectory()) continue;
-        const gen = keep.get(child.name);
-        if (!gen) {
-          await rm(join(folder, child.name), { recursive: true, force: true });
-          continue;
-        }
-        for (const file of await readdir(join(folder, child.name))) {
-          const match = /^[pmk](\d{6})\.enc$/.exec(file);
-          if (match && Number(match[1]) > gen.pages) await rm(join(folder, child.name, file), { force: true });
-        }
-      }
-      if (!root && !(await readdir(folder)).length) await rm(folder, { recursive: true, force: true });
-    }
+    // Files no root references (generations retired just before a crash, builds that never committed, pages
+    // written after the last committed root) stay where they are for inspection: they are counted as orphans,
+    // never shown, and removed only by approved maintenance. New generations never reuse their numbers.
     const usage = await accountBytes(base, roots);
     for (const [id, root] of roots) {
       const counted = usage.get(id);
@@ -497,9 +492,9 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     if (reconciliation.has(result.state) && record.cursor && !reconciling) {
       // Keep confirmed pages available while rebuilding the cursor. Only a completed traversal supersedes them:
       // the traversal so far becomes the baseline and a new candidate generation starts.
+      const generation = await nextGenerationFor(record.id, record);
       return commit(entry, { state: 'queued', cursor: null, baseline: record.candidate, pinned: false,
-        union: record.candidate.rows, candidate: emptyGeneration(record.nextGeneration, record.runId),
-        nextGeneration: record.nextGeneration + 1 });
+        union: record.candidate.rows, candidate: emptyGeneration(generation, record.runId), nextGeneration: generation + 1 });
     }
     const expected = record.topicId === undefined ? 'forum_topics' : 'forum_page';
     const forum = result.state === expected && forumResponse(expected, result.forum);
@@ -520,7 +515,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         // A finished traversal supersedes the pages read before it: each record once, with its current data.
         // An unfinished one keeps them as the best evidence.
         const patch = done ?
-          { baseline: { ...candidate, complete: true }, candidate: null, pinned: true, union: candidate.rows } :
+          { baseline: { ...candidate, complete: { runId: record.runId, at: now() } }, candidate: null, pinned: true,
+            union: candidate.rows } :
           { candidate, union: record.union + appended.added };
         const coverage = forum.next ? 'partial' : candidate.rows ? 'verified' : 'empty';
         if (await commit(entry, { channelId: forum.channelId, cursor: forum.next, attempts: 0, ...patch,
@@ -552,7 +548,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     for (let index = 0; index < total; index++) pages.push(await pageAt(root, index));
     const shown = pages.filter(page => rowsOf(page).length);
     const baselinePages = prior && pages.slice(0, prior.pages).filter(page => rowsOf(page).length).length;
-    let nextGeneration = root.nextGeneration;
+    let nextGeneration = await nextGenerationFor(root.id, root);
     let baseline = null;
     if (shown.length) {
       const only = root.baseline && !root.candidate ? root.baseline : !root.baseline && root.candidate ? root.candidate : null;
@@ -560,13 +556,14 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       else {
         const estimate = shown.reduce((sum, page) => sum + Buffer.byteLength(JSON.stringify(page)) + 1024, 0);
         if (!await fits(entry, estimate)) return false;
+        // A consolidated baseline mixes a confirmed result with unfinished evidence: it is not a completed traversal.
         baseline = await writeGeneration(root, emptyGeneration(nextGeneration++, runId), shown);
         await failpoint('consolidated');
       }
     }
     const patch = { ...reset, prior: prior && { ...prior, pages: baselinePages },
       ...(baseline ?
-        { baseline: { ...baseline, complete: undefined }, pinned: true, union: baseline.rows, coverage: 'partial',
+        { baseline, pinned: true, union: baseline.rows, coverage: 'partial',
           candidate: emptyGeneration(nextGeneration, runId), nextGeneration: nextGeneration + 1 } :
         { baseline: null, candidate: emptyGeneration(nextGeneration, runId), nextGeneration: nextGeneration + 1,
           pinned: false, union: 0, channelId: undefined, coverage: 'not_queried' }) };
@@ -588,8 +585,9 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (!entry) return;
       if (!entry.root.candidate) {
         // A run with no traversal yet (a v1 record migrated before its first page).
-        if (!await commit(entry, { candidate: emptyGeneration(entry.root.nextGeneration, entry.root.runId),
-          nextGeneration: entry.root.nextGeneration + 1 })) throw new Error('Inventory storage limit.');
+        const generation = await nextGenerationFor(entry.root.id, entry.root);
+        if (!await commit(entry, { candidate: emptyGeneration(generation, entry.root.runId),
+          nextGeneration: generation + 1 })) throw new Error('Inventory storage limit.');
       }
       try {
         await viewFor(entry.root, entry.root.candidate);
@@ -792,6 +790,65 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     return { ok: true, bytes: sealed.length };
   }
 
+  // The evidence contract for the collection index (Convergence): the last completed traversal of one scope,
+  // read from its confirmed generation only. A candidate, a consolidated baseline or a partial run never
+  // produces evidence. `watermark` identifies the traversal, so applying the same evidence twice is a no-op;
+  // an occurrence present in an older watermark of the same scope and absent here is a tombstone candidate.
+  async function evidence(id) {
+    const entry = records.get(id);
+    const root = entry?.root;
+    if (!entry || entry.legacy || entry.status !== 'ok' || !root.baseline?.complete || !allowed(entry)) return null;
+    const gen = root.baseline;
+    const occurrences = [];
+    for (let index = 0; index < gen.pages; index++) {
+      const page = await pageAt({ ...root, candidate: null }, index);
+      for (const row of rowsOf(page)) {
+        occurrences.push(root.topicId === undefined ?
+          { origin: root.origin, channelId: root.scopeId, topicId: row.id, title: row.title } :
+          { origin: root.origin, channelId: root.scopeId, topicId: root.topicId, messageId: row.id, kind: row.kind,
+            ...(row.filename && { filename: row.filename }), ...(row.sizeBytes !== undefined && { sizeBytes: row.sizeBytes }),
+            ...(row.albumId && { albumId: row.albumId }), ...(row.replyToId && { replyToId: row.replyToId }) });
+      }
+    }
+    return { format: 'rhea-inventory-evidence-v1', scope: { origin: root.origin, channelId: root.scopeId,
+      ...(root.topicId !== undefined ? { topicId: root.topicId, kind: 'publications' } : { kind: 'directory' }) },
+    watermark: { runId: gen.complete.runId, generation: gen.generation, head: gen.head, completedAt: gen.complete.at },
+    coverage: gen.rows ? 'verified' : 'empty', count: occurrences.length, occurrences };
+  }
+
+  // Approved maintenance only: removes files that no committed root references (orphans and temporaries) in
+  // operations whose root is readable. Live and retained generations, unreadable operations and v1 files are
+  // never touched. Returns the bytes removed.
+  async function prune() {
+    let removed = 0;
+    for (const [id, entry] of records) {
+      if (entry.legacy) continue;
+      const root = entry.root;
+      const folder = filesOf(id).root;
+      const keep = new Map(live(root).map(gen => ['g' + gen.generation, gen]));
+      for (const child of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+        const path = join(folder, child.name);
+        if (!child.isDirectory()) {
+          if (child.name === 'root.enc') continue;
+          removed += (await stat(path)).size;
+          await rm(path, { force: true });
+          continue;
+        }
+        const gen = keep.get(child.name);
+        for (const file of await readdir(path)) {
+          const match = /^([pmk])(\d{6})\.enc$/.exec(file);
+          const ordinal = match && Number(match[2]);
+          if (gen && match && ordinal <= gen.pages && (match[1] !== 'k' || ordinal <= gen.checkpoints.length * checkpointEvery)) continue;
+          removed += (await stat(join(path, file))).size;
+          await rm(join(path, file), { force: true });
+        }
+        if (!gen) await rm(path, { recursive: true, force: true });
+      }
+    }
+    extraBytes = Math.max(0, extraBytes - removed);
+    return { removed };
+  }
+
   return {
     start: () => serially(async () => { await load(); schedule(); }),
     async handle(request, url) {
@@ -812,6 +869,12 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     maintenance: {
       report: () => serially(async () => { await load(); return report(); }),
       exportLegacy: id => serially(async () => { await load(); return exportLegacy(id); }),
+      evidence: id => serially(async () => { await load(); return evidence(id); }),
+      prune: ({ approved } = {}) => serially(async () => {
+        if (approved !== true) return { removed: 0, refused: 'approval_required' };
+        await load();
+        return prune();
+      }),
     },
     stop() {
       closed = true;

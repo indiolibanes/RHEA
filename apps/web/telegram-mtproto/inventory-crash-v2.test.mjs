@@ -5,12 +5,13 @@
 // Limits as in inventory-crash.test.mjs: SIGKILL ends the process, not the kernel or the device.
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { v2Snapshot } from './testing/v2-snapshot.mjs';
 import { legacyStore, summaryV1 } from './inventory-legacy.mjs';
+import { accountBytes } from './inventory-store-v2.mjs';
 
 const here = import.meta.dirname;
 const key = Buffer.alloc(32, 23);
@@ -89,14 +90,17 @@ async function finish(directory, total, env = {}) {
     if (recovered && !recovered.reconciling && recovered.state !== 'completed') {
       assert.equal(offsetOf(recovered.cursor), rowsIn(recovered), 'cursor and committed rows agree');
     }
-    // Nothing unreferenced survives a restart: no temporary files, no pages past the committed head.
+    // No temporary files survive a restart.
     assert.deepEqual(files.filter(parts => parts.at(-1).startsWith('.')), [], 'no temporary files');
-    const live = [recovered?.baseline, recovered?.candidate].filter(Boolean);
-    for (const parts of files.filter(item => /^[pmk]\d{6}\.enc$/.test(item.at(-1)))) {
-      const gen = live.find(item => 'g' + item.generation === parts.at(-2));
-      assert.ok(gen, 'only live generations remain: ' + parts.join('/'));
-      assert.ok(Number(parts.at(-1).slice(1, 7)) <= gen.pages, 'no page past the head: ' + parts.join('/'));
+    // Unreferenced files may remain for inspection; every byte is either reachable from the root or an orphan.
+    const usage = (await accountBytes(join(directory, 'inventory-operations-v1', 'v2'), new Map(recovered ? [[id, recovered]] : [])))
+      .get(id) ?? { reachable: 0, orphan: 0, temporary: 0, retained: 0 };
+    let onDisk = 0;
+    for (const entry of await readdir(join(directory, 'inventory-operations-v1', 'v2'), { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) onDisk += (await stat(join(entry.parentPath, entry.name))).size;
     }
+    assert.equal(usage.reachable + usage.orphan + usage.temporary + usage.retained, onDisk, 'every byte is accounted for');
+    assert.equal(usage.temporary, 0);
     let operation = await until(() => process.get(), row => !['running', 'cancelling'].includes(row.state), 'restart');
     if (['interrupted', 'partial', 'paused'].includes(operation.state)) {
       assert.equal((await process.command(operation, operation.actions.includes('resume') ? 'resume' : 'retry')).status, 200);
@@ -184,7 +188,8 @@ for (const point of ['generation_page:2', 'migration_built:1', 'migration_verifi
       assert.deepEqual(ids, [1, 2, 3, 4, 5, 6, 7, 8]);
       assert.deepEqual(await readFile(join(directory, 'inventory-operations-v1', id + '.enc')), bytes);
       const generations = (await readdir(join(directory, 'inventory-operations-v1', 'v2', id))).filter(name => name.startsWith('g'));
-      assert.deepEqual(generations, ['g' + storage.baseline], 'an interrupted build was collected');
+      assert.ok(generations.includes('g' + storage.baseline));
+      assert.ok(generations.every(name => Number(name.slice(1)) <= storage.baseline), 'an interrupted build keeps its number');
     } finally {
       await after.stop();
     }
