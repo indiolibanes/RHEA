@@ -58,3 +58,7 @@ No production deployment, scheduling, IAM or remote D1 migration is part of this
 Astra should check the cross-scope search oracle, authorization races against the final host adapter, maximum active scope and retained job costs, logical grouping across continuation windows, browser/assistive-technology navigation, and the reader/index version boundary for future commands. Close real deployment blockers independently of local tests.
 
 Opus can supply immutable, generation-bound work, season, episode, edition and release annotations using explicit stable identifiers. Keep a scope's authorization attached to every field, preserve provisional and rejected evidence, and retain provenance, confidence and reviewer decisions. The demo annotations are synthetic. The live identity registry needs a generation-compatible source before it can enrich a result safely. Third-party sources and external model processing require separate review.
+
+## Independent III-G.2 audit
+
+The independent [findings and readiness decision](foundation-iii-g2-audit.md) supersede the original benchmark figures and rollout notes above. The final projection rechecks local approvals after membership, verifies publication ownership and layer retention, and bounds historical job reads with additive migration 0005. Search text is no longer persisted in the navigation URL. Positive route capability belongs to the host. See the [Foundation IV acceptance contract](foundation-iv-annotation-contract.md).

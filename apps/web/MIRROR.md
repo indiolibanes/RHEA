@@ -87,3 +87,5 @@ The Acervo route, published collection components and Operations Center status b
 The protected `published-collection` Pages function and its isolated service binding are host-owned.
 A host without the isolated read capability retains its current catalog. The synthetic loopback adapter
 is a local test tool and is outside the mirror. See [the contract and rollout gates](../../docs/foundation-iii-g.md).
+
+Private owns `src/rhea/host.mjs` and uses `/api/relay`. Leave its `publishedCollectionRoute` unset until its relay guard, service binding, owner mapping and membership verifier are independently accepted. A generic 404 or JSON error cannot authorize a fallback. The synthetic service and migrations do not mirror with the UI.

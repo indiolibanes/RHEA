@@ -8,6 +8,7 @@ import { onRequest } from '../../functions/api/rhea/published-collection.js';
 
 const fixtures = {
   catalog: await collectionFixture(),
+  volume: await collectionFixture({ scale: 2300 }),
   empty: await collectionFixture({ empty: true }),
   unavailable: await collectionFixture({ unavailable: true }),
 };
@@ -20,7 +21,7 @@ const server = createServer(async (incoming, outgoing) => {
   try {
     const url = new URL(incoming.url, 'http://127.0.0.1:' + port);
     if (url.pathname === '/api/rhea/published-collection') {
-      const scenario = /(?:^|; *)rhea-demo=(empty|unavailable)(?:;|$)/.exec(incoming.headers.cookie ?? '')?.[1] ?? 'catalog';
+      const scenario = /(?:^|; *)rhea-demo=(empty|unavailable|volume)(?:;|$)/.exec(incoming.headers.cookie ?? '')?.[1] ?? 'catalog';
       const fixture = fixtures[scenario];
       fixture.beginInvocation();
       // Simulated Access and service binding on a loopback-only harness. Fixture membership never calls Telegram.

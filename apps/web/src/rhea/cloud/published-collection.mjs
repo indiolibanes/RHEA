@@ -1,4 +1,4 @@
-import { apiPath } from '../host.mjs';
+import { apiPath, host } from '../host.mjs';
 import { el } from './view.mjs';
 
 const contract = 'rhea-collection-v1';
@@ -82,6 +82,7 @@ function entry(root, item, synthetic) {
 }
 
 export async function mountPublishedCollection(container, legacy) {
+  if (host.publishedCollectionRoute !== true) return legacy();
   const form = container.querySelector('[data-catalog-form]');
   const status = container.querySelector('[data-catalog-status]');
   const freshness = container.querySelector('[data-catalog-freshness]');
@@ -93,6 +94,16 @@ export async function mountPublishedCollection(container, legacy) {
   const results = { list: container.querySelector('[data-catalog-results]'), children: new Map() };
   let controller, serial = 0, next, count = 0, synthetic = false, letter = '';
   const reset = () => { results.list.replaceChildren(); results.children.clear(); count = 0; next = null; };
+  function clearPrivateView() {
+    reset();
+    freshness.textContent = '';
+    sourceList.replaceChildren();
+    sourceDetails.hidden = true;
+    for (const option of form.elements.namedItem('origin').options) {
+      if (option.value) option.hidden = option.disabled = true;
+    }
+    document.dispatchEvent(new CustomEvent('rhea:published-collection-status', { detail: { sources: [], operations: [] } }));
+  }
   const fromURL = () => {
     const params = new URL(location.href).searchParams;
     for (const key of ['q', 'category', 'origin']) form.elements.namedItem(key).value = params.get('collection-' + key) ?? '';
@@ -115,7 +126,7 @@ export async function mountPublishedCollection(container, legacy) {
     if (!append && !initial) {
       const url = new URL(location.href);
       for (const key of ['q', 'category', 'origin', 'letter']) {
-        if (params.has(key)) url.searchParams.set('collection-' + key, params.get(key));
+        if (key !== 'q' && params.has(key)) url.searchParams.set('collection-' + key, params.get(key));
         else url.searchParams.delete('collection-' + key);
       }
       history.replaceState(null, '', url);
@@ -125,10 +136,9 @@ export async function mountPublishedCollection(container, legacy) {
         credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
       });
       if (id !== serial) return;
-      if (initial && response.status === 404 && !response.headers.get('Content-Type')?.includes('application/json')) return legacy();
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (id !== serial) return;
-      if (initial && (body.contract !== contract || body.state === 'unsupported')) return legacy();
+      if (initial && response.status === 404 && body.contract === contract && body.state === 'unsupported') return legacy();
       container.hidden = false;
       document.body.classList.add('published-cloud-active');
       const heading = document.querySelector('[data-cloud-label]');
@@ -140,13 +150,11 @@ export async function mountPublishedCollection(container, legacy) {
         hero.querySelector('[data-cloud-intro]').textContent = 'Explore works, episodes and releases from your authorized collection.';
       }
       if (body.contract !== contract || !response.ok) {
-        reset();
-        freshness.textContent = '';
-        sourceList.replaceChildren();
-        sourceDetails.hidden = true;
-        document.dispatchEvent(new CustomEvent('rhea:published-collection-status', { detail: { sources: [], operations: [] } }));
-        status.textContent = messages[body.state] ?? messages.unavailable;
-        restart.hidden = body.state === 'access_unavailable';
+        clearPrivateView();
+        const denied = response.status === 401 || response.status === 403;
+        status.textContent = denied ? messages.access_unavailable : messages[body.state] ?? messages.unavailable;
+        restart.hidden = denied || body.state === 'access_unavailable';
+        if (append && body.state === 'changed') restart.focus();
         return;
       }
       synthetic = body.synthetic === true;
@@ -162,7 +170,7 @@ export async function mountPublishedCollection(container, legacy) {
         origins[source.origin], source.lastFullAt && 'Latest scope traversal ' + new Date(source.lastFullAt).toLocaleDateString('en'),
         source.lastSyncAt && 'Last incremental sync ' + new Date(source.lastSyncAt).toLocaleDateString('en'),
         source.lastReconciledAt && 'Last reconciliation ' + new Date(source.lastReconciledAt).toLocaleDateString('en'),
-        source.needsFull && 'Full reconciliation needed', source.historyPending && 'History reconciliation pending',
+        source.layerLimit && 'Incremental layer limit reached', source.needsFull && 'Incomplete incremental chain · full reconciliation needed', source.historyPending && 'History reconciliation pending',
         source.paused && 'Index paused', source.sourceUnavailable && 'Source unavailable',
       ].filter(Boolean).join(' · '))));
       if (!append) document.dispatchEvent(new CustomEvent('rhea:published-collection-status',
@@ -171,16 +179,12 @@ export async function mountPublishedCollection(container, legacy) {
       count += body.items.length;
       next = body.next;
       status.textContent = messages[body.state] ?? (!count
-        ? next ? 'No match in this part of the collection. Load more to continue searching.' : 'No results for these filters.'
+        ? next ? 'No match in this part of the collection. Load more to continue searching.' : body.partial ? 'No matches in the indexed portion. Coverage is partial.' : 'No results for these filters.'
         : count + ' authorized occurrences loaded.' + (body.partial ? ' Results are partial.' : ''));
     } catch (error) {
       if (id !== serial || error.name === 'AbortError') return;
       container.hidden = false;
-      reset();
-      freshness.textContent = '';
-      sourceList.replaceChildren();
-      sourceDetails.hidden = true;
-      document.dispatchEvent(new CustomEvent('rhea:published-collection-status', { detail: { sources: [], operations: [] } }));
+      clearPrivateView();
       status.textContent = messages.unavailable;
       restart.hidden = false;
     } finally {
@@ -189,6 +193,11 @@ export async function mountPublishedCollection(container, legacy) {
   }
 
   fromURL();
+  const locationURL = new URL(location.href);
+  if (locationURL.searchParams.has('collection-q')) {
+    locationURL.searchParams.delete('collection-q');
+    history.replaceState(null, '', locationURL);
+  }
   form.addEventListener('submit', event => { event.preventDefault(); void load(); });
   letters.addEventListener('click', event => {
     const button = event.target.closest('button[data-letter]');
@@ -201,5 +210,13 @@ export async function mountPublishedCollection(container, legacy) {
   restart.addEventListener('click', () => { form.elements.q.focus(); void load(); });
   container.querySelector('[data-catalog-operations]').addEventListener('click', () =>
     document.querySelector('[data-operations-center] [data-open]')?.click());
+  window.addEventListener('pagehide', () => {
+    serial++;
+    controller?.abort();
+    clearPrivateView();
+    more.hidden = true;
+    status.textContent = '';
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted && !container.hidden) void load(); });
   await load(false, true);
 }

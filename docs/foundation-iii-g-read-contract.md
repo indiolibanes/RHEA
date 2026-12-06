@@ -24,3 +24,9 @@ Opus can build offline candidate generation and evaluation from versioned synthe
 ## Isolated implementation
 
 See [Foundation III-G](foundation-iii-g.md) for the bounded `rhea-collection-v1` API, scope and cursor behavior, the isolated host adapter, test commands and the publication gates. The first implementation supports an operator-bounded set of scopes and does not publish faceted totals or autocomplete.
+
+## III-G.2 audited behavior
+
+Every publication must belong to the authorized physical scope. Reject an incomplete pinned layer set. After external membership revalidation, reread D1 approvals and generation and check the original five-minute deadline again. Publication history, availability and source membership changes require restart. Distributed checks cannot recall a delivered page or exclude a change immediately after the final observation.
+
+A host without `host.publishedCollectionRoute` uses its existing catalog. Once a host opts into the route, only an explicit HTTP 404 carrying the supported contract and state `unsupported` permits initial compatibility fallback. Denied, concealed, malformed and temporary failures clear the projected view. A configured service requires migrations 0004 and 0005. Service errors fail closed. Free-text searches are memory-only after navigation. Filters and clearly marked partial windows remain available.

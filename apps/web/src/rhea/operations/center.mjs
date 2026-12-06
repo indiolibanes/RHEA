@@ -216,6 +216,7 @@ if (root) {
     let interval = 60_000;
     try {
       const { active, operations, next: offset } = await operationsRequest({ signal: controller.signal });
+      if (request !== controller || controller.signal.aborted) return;
       button.textContent = active ? 'Operations (' + active + ')' : 'Operations';
       if (dialog.open) {
         const waiting = operations.filter(row => row.state.startsWith('waiting_')).length;
@@ -237,6 +238,7 @@ if (root) {
       }
       interval = active ? (dialog.open ? 3500 : 15_000) : dialog.open ? 30_000 : 0;
     } catch (error) {
+      if (request !== controller || controller.signal.aborted) return;
       // A reader without /v1/operations (an older deployment) answers invalid_request: hide the center and stop
       // asking, so a staged rollout never shows a control that cannot work.
       if (error.message === 'unsupported_reader') {

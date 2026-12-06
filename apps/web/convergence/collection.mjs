@@ -1,6 +1,6 @@
 // Read-only projection. The host supplies a verified actor, an operator-selected scope set,
 // and a fresh membership verifier. No request argument can select a physical scope.
-import { scopeKey, validScope } from './importer.mjs';
+import { scopeKey, validScope, maxLayers } from './importer.mjs';
 import { scopePage, viewToken } from './view.mjs';
 
 export const collectionContract = 'rhea-collection-v1';
@@ -62,25 +62,28 @@ async function open(key, token) {
   }
 }
 
-async function authorizedScopes({ db, scopes, actor, membership }) {
+async function approvedScopes({ db, scopes, actor }) {
   const keys = scopes.map(scopeKey);
   if (!keys.length) return [];
   const marks = keys.map(() => '?').join(',');
   const rows = await db.prepare(`SELECT a.scope_key,a.approved_at,s.available,s.published_run,s.published_seq,
       s.history_run,s.history_seq,s.synced_at,s.delta_gap,a.paused_at,r.completed_at,r.coverage,r.reconciled_at
     FROM approved_scope a LEFT JOIN scope s ON s.scope_key=a.scope_key
-    LEFT JOIN import_run r ON r.run_key=s.published_run
+    LEFT JOIN import_run r ON r.run_key=s.published_run AND r.scope_key=a.scope_key
     WHERE a.approved_by=? AND a.revoked_at IS NULL AND a.scope_key IN (${marks})`).bind(actor, ...keys).all();
   const candidates = new Map(rows.results.map(row => [row.scope_key, row]));
-  const visible = [];
-  // Check each actual publication scope, not just its archive label.
-  for (const scope of scopes) {
+  return scopes.flatMap(scope => {
     const row = candidates.get(scopeKey(scope));
-    if (!row) continue;
-    const access = await membership(scope, actor);
-    if (access !== true && access !== false) throw new Error('Membership could not be verified');
-    if (access) visible.push({ row, scope,
-      token: row.published_run ? viewToken(row.published_run, row.published_seq) : null });
+    return row ? [{ row, scope, token: row.published_run ? viewToken(row.published_run, row.published_seq) : null }] : [];
+  });
+}
+
+async function authorizedScopes(security) {
+  const visible = [];
+  for (const source of await approvedScopes(security)) {
+    const access = await security.membership(source.scope, security.actor);
+    if (typeof access !== 'boolean') throw new Error('Membership could not be verified');
+    if (access) visible.push(source);
   }
   return visible;
 }
@@ -129,7 +132,7 @@ function statusOf(visible) {
     return [{ origin, indexed: rows.some(row => row.published_run && row.available),
       sourceUnavailable: rows.some(row => row.available === 0), paused: rows.some(row => row.paused_at),
       historyPending: rows.some(row => row.published_run && (row.history_run !== row.published_run || row.history_seq !== row.published_seq)),
-      needsFull: rows.some(row => row.delta_gap), lastFullAt: latest('completed_at'),
+      layerLimit: rows.some(row => row.published_seq >= maxLayers), needsFull: rows.some(row => row.delta_gap), lastFullAt: latest('completed_at'),
       lastSyncAt: latest('synced_at'), lastReconciledAt: latest('reconciled_at') }];
   });
 }
@@ -144,9 +147,13 @@ async function operationReadout(db, visible, readerStatus) {
   // jobSummary initializes the daily budget row. Select its display fields in a
   // bounded read-only join instead; visiting the Cloud must never create state.
   const jobs = await db.prepare(`WITH selected AS MATERIALIZED (
-      SELECT job_id,scope_key,kind,delta_id,evidence_run,generation,head,state,version,pages,count,updated_at,next_run_at,reason
-      FROM ingestion_job WHERE scope_key IN (${keys.map(() => '?').join(',')})
-      ORDER BY updated_at DESC,job_id LIMIT 4
+      SELECT job.job_id,job.scope_key,job.kind,job.delta_id,job.evidence_run,job.generation,job.head,job.state,job.version,job.count,job.updated_at,job.next_run_at,job.reason FROM json_each(?) AS k
+      CROSS JOIN json_each((SELECT json_group_array(job_id) FROM (
+        SELECT job_id FROM ingestion_job INDEXED BY ingestion_job_recent WHERE scope_key=k.value
+        ORDER BY updated_at DESC,job_id LIMIT 4
+      ))) AS ids
+      CROSS JOIN ingestion_job job ON job.job_id=ids.value
+      ORDER BY job.updated_at DESC,job.job_id LIMIT 4
     )
     SELECT j.*,s.origin,
       CASE WHEN j.kind='delta' THEN d.pages_staged ELSE r.pages_staged END AS pages_staged,
@@ -154,7 +161,7 @@ async function operationReadout(db, visible, readerStatus) {
     FROM selected j JOIN scope s ON s.scope_key=j.scope_key
     LEFT JOIN import_run r ON r.run_key=j.scope_key || '|' || j.evidence_run || '|' || j.generation || '|' || j.head
     LEFT JOIN delta_layer d ON d.delta_id=j.delta_id AND d.run_key=r.run_key
-    ORDER BY j.updated_at DESC,j.job_id`).bind(...keys).all();
+    ORDER BY j.updated_at DESC,j.job_id`).bind(JSON.stringify(keys)).all();
   const operations = jobs.results.filter(job => jobStates.has(job.state)).map(job => ({
     type: job.state === 'reconciling' ? 'registry' : 'ingestion', evidence: job.kind,
     origin: job.origin, state: job.state, version: count(job.version),
@@ -187,7 +194,7 @@ export async function collectionRequest(request, options) {
   const scopes = options.scopes;
   if (!db || !Array.isArray(scopes) || scopes.length > maxScopes || !scopes.every(validScope) ||
       new Set(scopes.map(scopeKey)).size !== scopes.length || typeof membership !== 'function' ||
-      !/^[\w-]{43}$/.test(secret ?? '')) return respond(503, { state: 'unsupported' });
+      !/^[\w-]{43}$/.test(secret ?? '')) return respond(503, { state: 'unavailable' });
   if (request.url.length > 2048) return respond(400, { state: 'invalid_request' });
   const parsed = filtersFrom(new URL(request.url).searchParams);
   if (!parsed) return respond(400, { state: 'invalid_request' });
@@ -233,14 +240,18 @@ export async function collectionRequest(request, options) {
     if (fingerprint !== await generation(await authorizedScopes(security), actor, filters)) {
       return respond(409, { state: 'changed' });
     }
+    // The external membership calls may have yielded while a local approval or pointer changed.
+    const closing = await approvedScopes({ ...security, scopes: visible.map(source => source.scope) });
+    if (fingerprint !== await generation(closing, actor, filters) || (prior && prior.expires <= now())) {
+      return respond(409, { state: 'changed' });
+    }
     // Preserve the original expiry across continuation; the browser cannot extend a snapshot.
     const next = at < visible.length ? await seal(key, { at, after, fingerprint, expires: prior?.expires ?? time + cursorLifetime }) : null;
-    const sources = statusOf(visible);
+    const sources = statusOf(closing);
     const state = sources.some(source => source.indexed) ? 'ok' :
       sources.some(source => source.sourceUnavailable) ? 'source_unavailable' : 'not_indexed';
-    return respond(200, { state, items, next, ...(!cursor && { operations }), partial: Boolean(next) || sources.some(source => !source.indexed || source.sourceUnavailable), sources });
-  } catch (error) {
-    if (/no such (?:table|column):/.test(String(error?.message))) return respond(503, { state: 'unsupported' });
+    return respond(200, { state, items, next, ...(!cursor && { operations }), partial: Boolean(next) || closing.some(({ row }) => !row.published_run || !row.available || row.delta_gap), sources });
+  } catch {
     return respond(503, { state: 'unavailable' });
   }
 }
