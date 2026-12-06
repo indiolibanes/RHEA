@@ -306,11 +306,10 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
   };
   w.restart();
   await w.enableQueue();
+  // Startup can defer its first check while the reconstruction journal is being restored.
+  const deadline = setTimeout(() => started.reject(new Error('Restored check never entered Telegram.')), 6000);
   try {
-    // Startup can defer its first check while the reconstruction journal is being restored.
-    await Promise.race([started.promise, delay(6000, undefined, { ref: false }).then(() => {
-      assert.fail('restored check never entered Telegram');
-    })]);
+    await started.promise;
     assert.equal((await w.checkStatus()).check.phase, 'checking');
     const topics = await w.forum('forumtopics', { cursor: null });
     assert.equal(topics.state, 'forum_topics');
@@ -323,6 +322,7 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
     assert.deepEqual(w.sends, { 9: [], 18: [] });
     await assert.rejects(stat(w.journal), { code: 'ENOENT' });
   } finally {
+    clearTimeout(deadline);
     w.advance(4001);
   }
   assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);
