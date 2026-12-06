@@ -24,10 +24,21 @@ discovery only. It does not establish publication coverage for every topic.
 
 A result identifies a record within its physical origin and scope. This implementation
 does not coalesce occurrences across origins or establish logical media identity. A live
-Telegram scan is not a snapshot isolated from Telegram edits. Cursor failure triggers one
-reconciliation per run. Previously committed pages stay queryable during reconciliation.
-After the replacement traversal finishes, the result projection excludes occurrences that
-were not observed in that traversal.
+Telegram scan is not a snapshot isolated from Telegram edits: a record added or removed
+while the traversal runs may or may not appear. Cursor failure triggers one reconciliation
+per run.
+
+Result projection, and what it proves:
+
+- During an unfinished reconciliation or retry, the pages committed earlier stay the result.
+  Pages of the replacement traversal add only records that the earlier pages lack, so no
+  record is served twice and nothing confirmed disappears because a refresh stopped.
+- When the replacement traversal completes, its pages become the whole result, with current
+  data. A record absent from a *completed* traversal of the same scope was observed as absent
+  at that time. A cancelled, blocked or partial traversal never removes a record.
+- `verified` and `empty` describe exactly one scope: a topic directory or the publications
+  of one topic. A verified directory says nothing about the publications inside its topics,
+  and neither says anything about other origins or the federated collection.
 
 ## Authority and lifecycle
 
@@ -53,19 +64,115 @@ when the reader can write again.
 - `pause` preserves the checkpoint and asks an active read to abort. `resume` reuses the run.
 - Cancelling an active read persists `cancelling`; it becomes `cancelled` after that read
   releases its execution. A cancellation persisted before shutdown is finalized at startup.
-- `retry` starts a fresh traversal for the same operation, supersedes its result set
-  and issues a new run UUID. Commands and page reads for previous run UUIDs return conflict.
+- `retry` issues a new run UUID and reads the scope again from the start. The current result,
+  each record once, stays served until the new traversal completes and supersedes it.
+  Commands and page reads for previous run UUIDs return conflict.
 - `dismiss` hides a recent result from the list. Its record stays on disk and starting
   the scope again restores its visibility.
 
 One worker serves the production reader's existing single-replica volume. It advances
 one page at a time, yields between pages and uses Foundation I's lane and provider
 deadlines. A background reconstruction can still share the reader with one inventory.
-This implementation assumes a single writer to the volume and does not coordinate
-multiple reader processes. The store is capped at 96 records, 4 MiB per record and
-24 MiB of encrypted payloads plus filesystem overhead. On hitting a page or storage
-limit, an unfinished scan ends as Partial or the start returns capacity. A retention
-and archival policy requires separate review before raising these limits.
+The store is capped at 96 records, 4 MiB per record and 24 MiB of encrypted payloads plus
+filesystem overhead. On hitting a page or storage limit, an unfinished scan ends as Partial
+or the start returns capacity. See *Capacity and retention* before raising these limits.
+
+## Storage guarantees and their assumptions
+
+Each record is one AES-256-GCM envelope bound to the Access subject, Telegram owner and
+operation UUID. A write goes to a private temporary file in the same directory, is synced,
+renamed over the record and followed by a directory sync. A page's results, observed IDs
+and next cursor are one record write, so they commit together.
+
+Demonstrated with real `SIGKILL` of a reader process on a disposable directory
+(`inventory-crash.test.mjs`): a kill while the temporary file is partial, before its sync or
+before the rename recovers the previous checkpoint; a kill after the rename or before the
+directory sync recovers the new one; in every case the stored cursor points exactly past the
+stored rows, the restarted reader resumes from it and the final result holds each record
+once. Kills before a read, during a read, after a page arrives, during a cancellation,
+during a Telegram wait and while reconciliation starts recover as documented. A completion
+is never visible before its write is renamed.
+
+Assumptions, not demonstrated here:
+
+- `rename` within one directory is atomic and `fsync` reaches stable storage on the Railway
+  volume. A process kill keeps the kernel page cache; power loss or storage that acknowledges
+  `fsync` early can still lose the last write. The previous checkpoint then remains readable
+  unless the storage corrupts it, which the envelope authentication detects.
+- A disk-full or I/O error stops advancement: the failed write leaves the previous record,
+  the scheduler retries after 5 s and reports `inventory checkpoint unavailable`. Nothing is
+  marked complete without a successful write.
+
+Unreadable records (damaged envelope, a record sealed with a rotated key, unknown format)
+are isolated at load: the other operations keep working, the file is never overwritten or
+deleted, its UUID stays reserved and counts toward capacity, and the log names only the
+UUID and a reason (`envelope`, `authentication`, `format`, `schema`, `io`). Temporary files
+left by an interrupted write are removed at load.
+
+## Single writer
+
+Railway prevents two deployments of a service with a volume from running at once
+(<https://docs.railway.com/deployments/healthchecks#services-with-attached-volumes>), and the
+service runs one replica. The code does not rely on that alone: each process that loads the
+store writes a fresh random token to `writer.enc` and checks it before every write and every
+request. A newer process supersedes an older one, which stops writing, aborts its read,
+answers `unavailable` and logs `inventory writer superseded`. No timeout is taken as proof
+that a writer stopped. Residual window: a write that passed its token check a moment before
+the takeover can still land once; the newer process converts any `running` record to
+`interrupted` when it loads, so that write cannot advance a run on its own. Demonstrated with
+two real processes on one directory and, in CI, two containers of the Railway image on one
+volume (`deploy/test-railway-image.sh`). The rebuild journals keep their own single-writer
+assumption.
+
+## Capacity and retention
+
+Measured with the real module on a local disk (`fsync` on), synthetic publications with a
+90-byte filename:
+
+| Publications | Caption | Outcome | Record | Bytes written | Time | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 500 | 300 B | completed | 255 KiB | 2.4 MiB | 0.1 s | 59 MiB |
+| 2 000 | 300 B | completed | 1.0 MiB | 34 MiB | 0.5 s | 76 MiB |
+| 5 000 | 300 B | completed | 2.5 MiB | 209 MiB | 2.0 s | 128 MiB |
+| 10 000 | 300 B | partial (storage limit) at 8 040 | 4.0 MiB | 540 MiB | 4.5 s | 155 MiB |
+| 5 000 | 1 KiB | partial (storage limit) at 3 360 | 4.0 MiB | 231 MiB | 1.7 s | 148 MiB |
+
+Each page rewrites the whole record twice (`running`, then the commit), so bytes written grow
+quadratically with the topic size. One topic holds about 8 000 typical or 3 400 caption-heavy
+publications. The 24 MiB total holds about six large topics, which is less than the letter
+topics, Requests and two topic directories of the full collection. These checkpoints are
+operational state, not the collection index (Convergence).
+
+Proposed, not implemented (needs owner review):
+
+1. Segment records: one encrypted file per committed page plus a small head record that
+   names the run, cursor and page count. The head rename is the commit point; a page file
+   without a head entry is ignored and removed. Writes become linear and the `running`
+   transition rewrites only the head.
+2. Retention by state: active, waiting and recoverable records and their checkpoints are
+   never removed automatically. Completed, cancelled and failed results that were dismissed
+   become eligible for archival into a compact projection (IDs, counts, coverage, run and
+   timestamps), after an explicit owner action. Nothing is deleted silently; dismissal only
+   hides.
+3. When the store is full, new starts return `capacity` (shown in the Operations Center) and
+   existing operations keep advancing.
+
+## Rollout and rollback
+
+Merging into `main` deploys the reader on Railway. The Private serves the panel only after
+its mirror and `vault/functions/api/relay/operations.js` are merged.
+
+| Situation | Behavior |
+| --- | --- |
+| New reader, old Private | `/v1/operations` exists but nothing calls it. The store directory and writer token are created on the volume. |
+| New Private, old reader | The old reader answers `invalid_request`; the Operations Center hides itself and stops polling. |
+| Both new | Panel available. |
+| Reader rolled back | The old reader ignores `inventory-operations-v1/`; records stay for the next upgrade, where `running` becomes `interrupted`. The panel hides itself. |
+| Private rolled back | The reader keeps advancing queued operations without an observer, one page at a time. Pause or cancel them before rolling back if that is not wanted. |
+| Operation running during a deploy | Railway stops the container; the page in progress is lost and the record restarts as `interrupted` (demonstrated by the kill tests). |
+
+Order: deploy the reader first, confirm `/v1/operations` through `/api/rhea/operations`,
+then merge the Private mirror.
 
 ## API
 

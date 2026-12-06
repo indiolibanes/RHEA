@@ -178,7 +178,15 @@ if (root) {
         more.hidden = next === null;
       }
       interval = active ? (dialog.open ? 3500 : 15_000) : dialog.open ? 30_000 : 0;
-    } catch {
+    } catch (error) {
+      // A reader without /v1/operations (an older deployment) answers invalid_request: hide the center and stop
+      // asking, so a staged rollout never shows a control that cannot work.
+      if (error.message === 'invalid_request') {
+        root.hidden = true;
+        if (dialog.open) dialog.close();
+        interval = 0;
+        return;
+      }
       if (!controller.signal.aborted && dialog.open) summary.textContent = 'The operation list is temporarily unavailable.';
       interval = dialog.open ? 15_000 : 0;
     } finally {
