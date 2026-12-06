@@ -39,19 +39,21 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
   // Each side is read once and bounded to one page; duplicates (an item a layer changed) are resolved after the
   // merge, the layer's version winning. Any item among the page's first `pageSize + 1` IDs is within the first
   // `pageSize + 1` of its own side, so the merge is exact. Reads stay proportional to the page, not the scope.
-  const rows = seq ? await db.prepare(`WITH layer AS (SELECT delta_id, seq FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?)
-    SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, recent FROM (
+  // Layer side: one run's layer items in item order (an index seek); a version is skipped when the same item has
+  // a newer published version within the view, checked from that item's own index entries.
+  const rows = seq ? await db.prepare(`SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, recent FROM (
       SELECT *, row_number() OVER (PARTITION BY item_id ORDER BY source) AS pick FROM (
         SELECT * FROM (SELECT d.item_id, NULL AS title, d.kind, d.filename, d.size_bytes, d.album_id, d.reply_to_id, 0 AS source,
             NOT EXISTS (SELECT 1 FROM snapshot_item s WHERE s.run_key = ? AND s.item_id = d.item_id) AS recent
-          FROM delta_item d INDEXED BY delta_item_order JOIN layer l ON l.delta_id = d.delta_id
-          WHERE d.run_key = ? AND d.item_id > ? AND NOT EXISTS (SELECT 1 FROM delta_item e INDEXED BY delta_item_order
-            JOIN layer n ON n.delta_id = e.delta_id WHERE e.run_key = d.run_key AND e.item_id = d.item_id AND n.seq > l.seq)
+          FROM delta_item d INDEXED BY delta_item_order CROSS JOIN delta_layer l ON l.delta_id = d.delta_id
+          WHERE d.run_key = ? AND d.item_id > ? AND l.status = 'published' AND l.seq <= ?
+            AND NOT EXISTS (SELECT 1 FROM delta_item e INDEXED BY delta_item_order CROSS JOIN delta_layer n ON n.delta_id = e.delta_id
+              WHERE e.run_key = d.run_key AND e.item_id = d.item_id AND n.status = 'published' AND n.seq > l.seq AND n.seq <= ?)
           ORDER BY d.item_id LIMIT ?)
         UNION ALL
         SELECT * FROM (SELECT i.item_id, i.title, i.kind, i.filename, i.size_bytes, i.album_id, i.reply_to_id, 1 AS source, 0 AS recent
           FROM snapshot_item i WHERE i.run_key = ? AND i.item_id > ? ORDER BY i.item_id LIMIT ?)))
-    WHERE pick = 1 ORDER BY item_id LIMIT ?`).bind(state.published_run, seq, state.published_run, state.published_run, after, pageSize + 1,
+    WHERE pick = 1 ORDER BY item_id LIMIT ?`).bind(state.published_run, state.published_run, after, seq, seq, pageSize + 1,
       state.published_run, after, pageSize + 1, pageSize + 1).all() :
     await db.prepare(`SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, 0 AS recent FROM snapshot_item
       WHERE run_key = ? AND item_id > ? ORDER BY item_id LIMIT ?`).bind(state.published_run, after, pageSize + 1).all();
