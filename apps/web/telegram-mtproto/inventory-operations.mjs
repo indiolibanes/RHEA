@@ -795,14 +795,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   return {
     start: () => serially(async () => { await load(); schedule(); }),
     async handle(request, url) {
-      const params = new URLSearchParams(url.searchParams);
-      const view = params.get('view');
-      params.delete('view');
-      const query = request.method === 'GET' && (view === null || /^[a-z0-9]{1,40}$/.test(view)) && operationQuery(params);
-      if (query && view !== null) {
-        if (query.page === undefined) return error('invalid_request', 400);
-        query.view = view;
-      }
+      const query = request.method === 'GET' && operationQuery(url.searchParams);
       const command = request.method === 'POST' && !url.search && /^application\/json(?:[; ]|$)/i.test(request.headers.get('Content-Type') ?? '') &&
         operationCommand(await boundedTelegramJson(request, 1024).catch(() => null));
       if (!(query || command)) return error('invalid_request', 400);
