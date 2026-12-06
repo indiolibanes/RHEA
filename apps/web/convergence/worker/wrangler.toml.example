@@ -1,0 +1,30 @@
+# rhea-convergence-importer — template only. Not deployed: creating the database, the secrets and the Worker,
+# and enabling a schedule, are owner decisions (docs/foundation-iii.md, "Pilot").
+name = "rhea-convergence-importer"
+main = "entry.mjs"
+compatibility_date = "2026-11-22"
+workers_dev = false
+preview_urls = false
+
+[[d1_databases]]
+binding = "RHEA_COLLECTION_INDEX_DB"
+database_name = "rhea-collection-index"
+database_id = "<created by the owner>"
+migrations_dir = "../migrations"
+
+[vars]
+RHEA_EVIDENCE_GATEWAY_ORIGIN = "<https origin of the Railway reader, behind Cloudflare Access>"
+RHEA_CONVERGENCE_DAILY_ROWS = "50000"
+RHEA_CONVERGENCE_UNITS = "5"
+# Off until the owner enables it for an approved pilot scope.
+RHEA_CONVERGENCE_SCHEDULE = "disabled"
+RHEA_CONVERGENCE_PILOT = "disabled"
+
+# Secrets (wrangler secret put …), never in this file:
+#   RHEA_EVIDENCE_GATEWAY_KEY            same value as the reader's RHEA_EVIDENCE_GATEWAY_KEY (gateway only)
+#   RHEA_EVIDENCE_ACCESS_CLIENT_ID       Cloudflare Access service token allowed only on /v1/evidence*
+#   RHEA_EVIDENCE_ACCESS_CLIENT_SECRET
+
+# Cron Triggers are free on all plans; none is configured. A pilot would add, for example:
+# [triggers]
+# crons = ["*/15 * * * *"]

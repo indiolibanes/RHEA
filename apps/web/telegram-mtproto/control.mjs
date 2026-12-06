@@ -5,6 +5,7 @@ import { stagingControl } from './staging.mjs';
 import { cloudControl } from './cloud.mjs';
 import { cloudRebuildQueue } from './cloud-rebuild.mjs';
 import { inventoryOperations } from './inventory-operations.mjs';
+import { evidenceGateway } from './evidence-gateway.mjs';
 import { operationReply } from '../src/rhea/operations/contract.mjs';
 import { rebuildCheck } from './rebuild-check.mjs';
 import { auditRecordedCopies } from './rebuild-audit.mjs';
@@ -772,8 +773,15 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   const operations = config.file && config.encryptionKey && inventoryOperations(config,
     async (operation, input, signal) => (await inLane(operation, input, signal)).json(), { now });
 
+  // The evidence gateway has its own credential and authorization; the connector key does not open it, and its
+  // key opens nothing else.
+  const gateway = evidenceGateway({ config: operations ? config.evidenceGateway : null, maintenance: operations?.maintenance,
+    checkAccess: async origin => (await (await inLane('forumaccess', { origin })).json()).state, now,
+    log: entry => console.warn('[rhea-telegram] evidence gateway', entry) });
+
   async function handle(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/v1/evidence' || url.pathname.startsWith('/v1/evidence/')) return gateway.handle(request, url);
     const isOperations = url.pathname === '/v1/operations';
     if (!matchesSecret(request.headers.get('Authorization'), config.key) ||
       request.headers.get('X-Rhea-Access-Subject') !== config.actor) {

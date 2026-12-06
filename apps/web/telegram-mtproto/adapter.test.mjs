@@ -548,3 +548,45 @@ test('cancelling an inventory RPC beside a batch lets the batch continue and clo
   assert.equal(await next, 'new');
   assert.equal(state.connections, 2, 'that connection was not handed out again');
 });
+
+test('the evidence gateway is separate: the connector key does not open it and its key opens nothing else', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'rhea-evidence-route-'));
+  try {
+    const gatewayKey = 'g'.repeat(43);
+    const config = { ...testConfig, file: join(folder, 'session.enc'), encryptionKey: randomBytes(32), forum: { channelId: '4100' },
+      evidenceGateway: { key: gatewayKey, scopes: new Set(['publications:primary:4100:7']) } };
+    const store = sessionStore(config.file, config.encryptionKey, ['test'], 64 * 1024);
+    const handle = mtprotoControl(config, store, async () => ({ state: 'disconnected' }), () => Date.now());
+    // The connector's credentials on a gateway route: refused by the gateway's own authentication.
+    const withConnector = await handle(new Request('https://mtproto.example.test/v1/evidence', {
+      headers: { Authorization: 'Bearer ' + testConfig.key, 'X-Rhea-Access-Subject': testConfig.actor } }));
+    assert.equal(withConnector.status, 401);
+    assert.equal((await withConnector.json()).contract, 'rhea-evidence-gateway-v1');
+    // The gateway key as a bearer token on the operations and connector routes: refused there.
+    for (const path of ['/v1/operations', '/v1/status']) {
+      const response = await handle(new Request('https://mtproto.example.test' + path, { headers: { Authorization: 'Bearer ' + gatewayKey,
+        'X-Rhea-Access-Subject': testConfig.actor } }));
+      assert.ok([401, 403].includes(response.status) || (await response.clone().json()).state === 'not_allowed', path);
+    }
+    // Without a gateway configuration the route does not exist.
+    const disabled = mtprotoControl({ ...config, evidenceGateway: null }, store, async () => ({ state: 'disconnected' }), () => Date.now());
+    assert.equal((await disabled(new Request('https://mtproto.example.test/v1/evidence'))).status, 404);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+
+test('the origin requires an Access signature, exact audience and configured service identity', async () => {
+  const { generateKeyPair, SignJWT, jwtVerify } = await import('jose');
+  const { originEvidenceConfig, verifyEvidenceAssertion } = await import('./evidence-gateway.mjs');
+  const options = { issuer: 'https://example.cloudflareaccess.com', audience: 'a'.repeat(64), identity: 'synthetic-service' };
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const token = await new SignJWT({ common_name: options.identity }).setProtectedHeader({ alg: 'RS256' })
+    .setIssuedAt().setExpirationTime('1m').setIssuer(options.issuer).setAudience(options.audience).sign(privateKey);
+  assert.equal(await verifyEvidenceAssertion(jwtVerify, token, publicKey, options), true);
+  assert.equal(await verifyEvidenceAssertion(jwtVerify, token, publicKey, { ...options, identity: 'another-service' }), false);
+  await assert.rejects(verifyEvidenceAssertion(jwtVerify, token, publicKey, { ...options, audience: 'another-app' }));
+  assert.deepEqual(originEvidenceConfig({ RHEA_EVIDENCE_GATEWAY_KEY: 'x'.repeat(43), RHEA_EVIDENCE_SCOPES: 'directory:primary:1' },
+    { forum: { channelId: '1' } }), { invalid: true });
+});
