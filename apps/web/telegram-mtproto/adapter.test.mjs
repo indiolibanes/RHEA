@@ -407,12 +407,14 @@ test('a pooled reader connection serves concurrent operations with their own dea
     };
   });
   let slow = true;
+  // A synthetic StringSession: the real constructor parses its binary format (DC, address, port, auth key).
+  const session = '1' + Buffer.concat([Buffer.from([2, 0, 9]), Buffer.from('127.0.0.1'), Buffer.from([1, 187]), Buffer.alloc(256)]).toString('base64');
   const read = client => client.sendCode();
   // A slow background operation holds the pooled connection; its deadline expires while a short read runs beside it.
-  const background = withClient('session', read, { deadline: 60 });
+  const background = withClient(session, read, { deadline: 60 });
   await new Promise(resolve => setTimeout(resolve, 10));
   slow = false;
-  const inventory = withClient('session', async client => {
+  const inventory = withClient(session, async client => {
     const first = await read(client);
     await new Promise(resolve => setTimeout(resolve, 80));
     return [first, await read(client)];
@@ -421,5 +423,5 @@ test('a pooled reader connection serves concurrent operations with their own dea
   assert.deepEqual(await inventory, [{ ok: true }, { ok: true }]);
   assert.equal(connections, 1, 'the read reused the pooled connection');
   assert.equal(destroyed, 1, 'the timed-out connection closes once its last operation ends');
-  assert.equal(await withClient('session', read, { deadline: 1000 }).then(() => connections), 2, 'a timed-out connection is not reused');
+  assert.equal(await withClient(session, read, { deadline: 1000 }).then(() => connections), 2, 'a timed-out connection is not reused');
 });
