@@ -72,6 +72,13 @@ Still open:
   `AsyncLocalStorage`, and the connection keeps its caches. A failed or timed-out connection is retired: it is
   never handed out again and closes when its last operation ends. One operation's deadline no longer cuts a read
   that runs beside it.
+- **One connection attempt per session** (`telegram.mjs`). The pool used to register a connection only after
+  `connect()` resolved, so two operations starting on an empty pool opened two connections, each with its own
+  peer and owner caches (found in review of #175). Operations that start while the session connects now wait for
+  that attempt, and the user is counted in the same step that hands the connection out. The attempt is abandoned
+  only when every waiting operation has cancelled; an abandoned attempt is never joined. An operation cancelled
+  before it sent any RPC leaves the connection pooled. A connection that carried a cancelled or failed RPC is
+  retired after its last operation.
 - **Observability.** `[rhea-telegram] lane busy { operation, holder, holderOperation, heldMs, suppressed }` is
   logged at most once per 10 s for each operation and holder pair. It carries no topic, file, group or credential.
 

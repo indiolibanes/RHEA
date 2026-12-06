@@ -425,3 +425,123 @@ test('a pooled reader connection serves concurrent operations with their own dea
   assert.equal(destroyed, 1, 'the timed-out connection closes once its last operation ends');
   assert.equal(await withClient(session, read, { deadline: 1000 }).then(() => connections), 2, 'a timed-out connection is not reused');
 });
+
+// Synthetic pooled transport for the connection-sharing cases: counts connections and closes, lets a test hold the
+// first connect() and each RPC, and fails every RPC on a destroyed connection.
+function sharedReader() {
+  const session = '1' + Buffer.concat([Buffer.from([2, 0, 9]), Buffer.from('127.0.0.1'), Buffer.from([1, 187]), Buffer.alloc(256)]).toString('base64');
+  const state = { connections: 0, destroyed: 0, connecting: Promise.withResolvers(), holdConnect: true, rpcs: [] };
+  const withClient = telegramClient({ ...testConfig, keepAliveMs: 60_000 }, () => {
+    state.connections++;
+    let closed = false;
+    const held = state.holdConnect;
+    return {
+      connect: () => held ? state.connecting.promise : Promise.resolve(),
+      destroy: async () => { closed = true; state.destroyed++; },
+      updateManager: { stop() {} },
+      invoke: (_request, _dc, { abortSignal } = {}) => {
+        if (closed) return Promise.reject(new Error('connection closed'));
+        const rpc = Promise.withResolvers();
+        abortSignal?.addEventListener('abort', () => rpc.reject(abortSignal.reason), { once: true });
+        state.rpcs.push(rpc);
+        return rpc.promise;
+      },
+    };
+  });
+  const nextRpc = async () => {
+    for (let n = 0; n < 200 && !state.rpcs.length; n++) await new Promise(resolve => setImmediate(resolve));
+    return state.rpcs.shift();
+  };
+  return { session, state, withClient, nextRpc, read: client => client.sendCode() };
+}
+
+test('operations that start while the pooled session connects share that one connection', async () => {
+  const { session, state, withClient, nextRpc, read } = sharedReader();
+  const first = withClient(session, read, { deadline: 5000 });
+  const second = withClient(session, read, { deadline: 5000 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.connections, 1, 'the second operation waits for the connection in progress');
+  state.connecting.resolve();
+  (await nextRpc()).resolve('one');
+  (await nextRpc()).resolve('two');
+  assert.deepEqual(await Promise.all([first, second]), ['one', 'two']);
+  const third = withClient(session, read, { deadline: 5000 });
+  (await nextRpc()).resolve('three');
+  assert.equal(await third, 'three');
+  assert.equal(state.connections, 1);
+  assert.equal(state.destroyed, 0, 'the healthy connection stays pooled');
+});
+
+test('cancelling one waiting operation keeps the shared connection attempt for the other', async () => {
+  const { session, state, withClient, nextRpc, read } = sharedReader();
+  const cancelled = new AbortController();
+  const leaving = withClient(session, read, { deadline: 5000, signal: cancelled.signal });
+  const staying = withClient(session, read, { deadline: 5000 });
+  await new Promise(resolve => setImmediate(resolve));
+  cancelled.abort(new Error('Cancelled by the operator.'));
+  await assert.rejects(leaving, /Cancelled by the operator/);
+  assert.equal(state.destroyed, 0, 'the attempt survives while another operation waits for it');
+  state.connecting.resolve();
+  (await nextRpc()).resolve('kept');
+  assert.equal(await staying, 'kept');
+  const later = withClient(session, read, { deadline: 5000 });
+  (await nextRpc()).resolve('reused');
+  assert.equal(await later, 'reused');
+  assert.equal(state.connections, 1, 'a cancellation before any RPC does not retire the connection');
+  assert.equal(state.destroyed, 0);
+});
+
+test('cancelling every operation waiting for a connection abandons the attempt and the next one starts fresh', async () => {
+  const { session, state, withClient, nextRpc, read } = sharedReader();
+  const a = new AbortController();
+  const b = new AbortController();
+  const first = withClient(session, read, { deadline: 5000, signal: a.signal });
+  const second = withClient(session, read, { deadline: 5000, signal: b.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  a.abort(new Error('first cancelled'));
+  b.abort(new Error('second cancelled'));
+  await assert.rejects(first, /first cancelled/);
+  await assert.rejects(second, /second cancelled/);
+  assert.equal(state.destroyed, 1, 'the abandoned attempt is closed');
+  state.holdConnect = false;
+  const fresh = withClient(session, read, { deadline: 5000 });
+  (await nextRpc()).resolve('fresh');
+  assert.equal(await fresh, 'fresh');
+  // The late success of the abandoned attempt neither runs an operation nor replaces the new connection.
+  state.connecting.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.connections, 2);
+  assert.equal(state.destroyed, 1);
+  const again = withClient(session, read, { deadline: 5000 });
+  (await nextRpc()).resolve('pooled');
+  assert.equal(await again, 'pooled');
+  assert.equal(state.connections, 2, 'the fresh connection is the pooled one');
+});
+
+test('cancelling an inventory RPC beside a batch lets the batch continue and closes the connection once, after it', async () => {
+  const { session, state, withClient, nextRpc, read } = sharedReader();
+  state.holdConnect = false;
+  const batchStep = Promise.withResolvers();
+  const batch = withClient(session, async client => {
+    const first = await read(client);
+    await batchStep.promise;
+    return [first, await read(client)];
+  }, { deadline: 5000 });
+  (await nextRpc()).resolve('batch 1');
+  const cancel = new AbortController();
+  const inventory = withClient(session, read, { deadline: 5000, signal: cancel.signal });
+  const inventoryRpc = await nextRpc();
+  assert.equal(state.connections, 1, 'the inventory reads on the batch connection');
+  cancel.abort(new Error('Inventory cancelled.'));
+  await assert.rejects(inventory, /Inventory cancelled/);
+  inventoryRpc.resolve('late answer');
+  assert.equal(state.destroyed, 0, 'the batch still uses the connection');
+  batchStep.resolve();
+  (await nextRpc()).resolve('batch 2');
+  assert.deepEqual(await batch, ['batch 1', 'batch 2']);
+  assert.equal(state.destroyed, 1, 'the connection that carried a cancelled RPC closes after its last operation');
+  const next = withClient(session, read, { deadline: 5000 });
+  (await nextRpc()).resolve('new');
+  assert.equal(await next, 'new');
+  assert.equal(state.connections, 2, 'that connection was not handed out again');
+});
