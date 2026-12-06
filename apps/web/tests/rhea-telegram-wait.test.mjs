@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatWait, telegramPause } from '../src/rhea/library/telegram-wait.mjs';
+import { formatWait, telegramPause, retryBusyRead } from '../src/rhea/library/telegram-wait.mjs';
 
 function fakeClock() {
   let time = 1_000_000;
@@ -91,4 +91,37 @@ test('a longer legitimate wait extends the deadline; cancelled tasks do not resu
   assert.deepEqual(resumed, []);
   clock.advance(5_000);
   assert.deepEqual(resumed, ['a']);
+});
+
+test('busy reader retries the same read with bounded backoff, without recording a Telegram wait', async () => {
+  let calls = 0;
+  const delays = [];
+  const pause = telegramPause(fakeClock());
+  const result = await retryBusyRead(async () => ++calls < 3 ?
+    { ok: false, result: { state: 'busy' } } : { ok: true, result: { forum: { next: null } } },
+  { pause, sleep: async ms => delays.push(ms), delays: [1000, 2000, 4000] });
+  assert.equal(result.ok, true);
+  assert.deepEqual(delays, [1000, 2000]);
+  assert.equal(pause.remaining(), 0);
+});
+
+test('busy reader stops after its retry budget, on abort, or on actual FloodWait', async () => {
+  const pause = telegramPause(fakeClock());
+  const busy = { ok: false, result: { state: 'busy' } };
+  let calls = 0;
+  const result = await retryBusyRead(async () => { calls++; return busy; },
+    { pause, sleep: async () => {}, delays: [1, 2] });
+  assert.equal(result, busy);
+  assert.equal(calls, 3);
+  const controller = new AbortController();
+  calls = 0;
+  assert.equal(await retryBusyRead(async () => { calls++; return busy; },
+    { pause, signal: controller.signal, sleep: async () => controller.abort() }), undefined);
+  assert.equal(calls, 1);
+  const limited = { ok: false, result: { state: 'rate_limited', retryAfter: 5 } };
+  assert.equal(await retryBusyRead(async () => limited, { pause }), limited);
+  calls = 0;
+  pause.record(limited.result);
+  assert.deepEqual(await retryBusyRead(async () => { calls++; return busy; }, { pause }), limited);
+  assert.equal(calls, 0);
 });
