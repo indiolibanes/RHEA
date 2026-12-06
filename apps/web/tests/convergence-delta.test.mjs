@@ -412,3 +412,25 @@ test('losing access interrupts a delta; it resumes in order once access returns'
   await s.drain();
   assert.deepEqual(s.q('SELECT available, published_seq FROM scope')[0], { available: 1, published_seq: 1 });
 });
+
+test('layered pages equal a naive merge of the snapshot and every layer, newest version winning', async () => {
+  const { deltaBench } = await import('../convergence/testing/delta-bench.mjs');
+  const local = localD1({ migrations, queriesPerInvocation: 1e9 });
+  // A base of 700 items, then layers that add items and revise 230 snapshot items (more than two pages).
+  await deltaBench(local.db, { base: 700, sizes: [1, 120, 7], revisions: 230 });
+  const s = local.sqlite;
+  const run = s.prepare('SELECT published_run, published_seq FROM scope WHERE topic_id = 7').get();
+  const expected = new Map(s.prepare('SELECT item_id, filename FROM snapshot_item WHERE run_key = ?').all(run.published_run).map(row => [row.item_id, row.filename]));
+  for (const row of s.prepare(`SELECT d.item_id, d.filename FROM delta_item d JOIN delta_layer l USING (delta_id)
+      WHERE l.run_key = ? AND l.status = 'published' ORDER BY l.seq`).all(run.published_run)) expected.set(row.item_id, row.filename);
+  const shown = [];
+  for (let after = 0; ;) {
+    const page = await scopePage(local.db, { ...scope, topicId: 7 }, { after });
+    shown.push(...page.items.map(item => [item.messageId, item.filename]));
+    if (page.next === null) break;
+    after = page.next;
+  }
+  assert.deepEqual(shown, [...expected].sort((a, b) => a[0] - b[0]));
+  const plan = s.prepare(`EXPLAIN QUERY PLAN SELECT * FROM snapshot_item i WHERE i.run_key = 'x' AND i.item_id > 0 ORDER BY i.item_id LIMIT 101`).all();
+  assert.ok(plan.every(step => !/^SCAN i\b/.test(step.detail)), 'the snapshot side is a range seek, not a scan');
+});

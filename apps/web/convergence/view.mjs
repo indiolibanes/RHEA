@@ -36,19 +36,22 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
   const layers = seq ? await db.prepare(`SELECT count(*) AS layers, coalesce(sum(added), 0) AS added, max(range_through) AS through,
       max(completed_at) AS observed FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?`).bind(state.published_run, seq).first() :
     { layers: 0, added: 0, through: null, observed: null };
-  // Each side of the merge is bounded to one page before merging: reads stay proportional to the page, not the scope.
-  const rows = seq ? await db.prepare(`WITH layer AS (SELECT delta_id, seq FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?),
-      latest AS (SELECT d.item_id, max(l.seq) AS seq FROM delta_item d JOIN layer l USING (delta_id) WHERE d.item_id > ? GROUP BY d.item_id)
+  // Each side is read once and bounded to one page; duplicates (an item a layer changed) are resolved after the
+  // merge, the layer's version winning. Any item among the page's first `pageSize + 1` IDs is within the first
+  // `pageSize + 1` of its own side, so the merge is exact. Reads stay proportional to the page, not the scope.
+  const rows = seq ? await db.prepare(`WITH layer AS (SELECT delta_id, seq FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?)
     SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, recent FROM (
-      SELECT * FROM (SELECT d.item_id, NULL AS title, d.kind, d.filename, d.size_bytes, d.album_id, d.reply_to_id,
-          NOT EXISTS (SELECT 1 FROM snapshot_item s WHERE s.run_key = ? AND s.item_id = d.item_id) AS recent
-        FROM latest x JOIN layer l ON l.seq = x.seq JOIN delta_item d ON d.delta_id = l.delta_id AND d.item_id = x.item_id
-        ORDER BY d.item_id LIMIT ?)
-      UNION ALL
-      SELECT * FROM (SELECT i.item_id, i.title, i.kind, i.filename, i.size_bytes, i.album_id, i.reply_to_id, 0 AS recent FROM snapshot_item i
-        WHERE i.run_key = ? AND i.item_id > ? AND NOT EXISTS (SELECT 1 FROM latest x WHERE x.item_id = i.item_id)
-        ORDER BY i.item_id LIMIT ?))
-    ORDER BY item_id LIMIT ?`).bind(state.published_run, seq, after, state.published_run, pageSize + 1, state.published_run, after, pageSize + 1, pageSize + 1).all() :
+      SELECT *, row_number() OVER (PARTITION BY item_id ORDER BY source) AS pick FROM (
+        SELECT * FROM (SELECT d.item_id, NULL AS title, d.kind, d.filename, d.size_bytes, d.album_id, d.reply_to_id, 0 AS source,
+            NOT EXISTS (SELECT 1 FROM snapshot_item s WHERE s.run_key = ? AND s.item_id = d.item_id) AS recent
+          FROM layer l JOIN delta_item d ON d.delta_id = l.delta_id
+          WHERE d.item_id > ? AND NOT EXISTS (SELECT 1 FROM layer n JOIN delta_item e ON e.delta_id = n.delta_id AND e.item_id = d.item_id WHERE n.seq > l.seq)
+          ORDER BY d.item_id LIMIT ?)
+        UNION ALL
+        SELECT * FROM (SELECT i.item_id, i.title, i.kind, i.filename, i.size_bytes, i.album_id, i.reply_to_id, 1 AS source, 0 AS recent
+          FROM snapshot_item i WHERE i.run_key = ? AND i.item_id > ? ORDER BY i.item_id LIMIT ?)))
+    WHERE pick = 1 ORDER BY item_id LIMIT ?`).bind(state.published_run, seq, state.published_run, after, pageSize + 1,
+      state.published_run, after, pageSize + 1, pageSize + 1).all() :
     await db.prepare(`SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, 0 AS recent FROM snapshot_item
       WHERE run_key = ? AND item_id > ? ORDER BY item_id LIMIT ?`).bind(state.published_run, after, pageSize + 1).all();
   const items = rows.results.slice(0, pageSize).map(row => scope.kind === 'directory' ?

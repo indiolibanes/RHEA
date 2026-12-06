@@ -247,8 +247,12 @@ entries, so remote figures will be higher. Rows read are not available on the st
 - **Memory:** heap stayed flat (under 2 MB per operation); the process stayed at 83 MB RSS at 50,000 items.
 - **Storage growth:** the layer rows only.
 - **Write amplification (layer, then registry):** each delta item is written twice, plus its history row.
-- **Read-side fix:** the view's first page initially read the whole snapshot past the cursor (23 ms at 50,000).
-  Bounding each side of the merge brought it to 3 ms.
+- **Read-side fixes:**
+  - The view's first page initially read the whole snapshot past the cursor (23 ms at 50,000). Bounding each
+    side of the merge brought it to 3 ms.
+  - On workerd's D1 the first layered query still read 3,555 rows for one page, because a per-row `NOT EXISTS`
+    re-evaluated the layer set. The query now reads each side once and deduplicates after the merge. A property
+    test checks that the result equals a naive merge.
 
 ## Limitations
 
