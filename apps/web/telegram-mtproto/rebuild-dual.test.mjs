@@ -291,6 +291,25 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
   assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);
 });
 
+test('inventory owns the first turn after a shared read cooldown', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  w.fault.readFlood = 1;
+  await w.enableQueue();
+  await w.call('check', { selection: plan });
+  const waiting = await awaitCheck(w, 'waiting');
+  const reads = w.reads.count;
+  assert.equal((await w.forum('forumtopics', { cursor: null })).retryAfter, 1);
+  w.advance(1001);
+  // Allow the background timer to run before the browser sends its next request across the network.
+  await delay(1100);
+  assert.equal(w.reads.count, reads);
+  assert.equal((await w.forum('forumtopics', { cursor: null })).state, 'forum_topics');
+  assert.equal((await w.forum('forumpage', { topicId: 1, cursor: null })).state, 'forum_page');
+  w.advance(4001);
+  assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);
+});
+
 test('the completed dual reconstruction automatically copies to its hosting topic through Telegram references', async t => {
   const w = await world(t, { current: 2, selected: 2, requests: 2, hosting: true });
   await w.enableQueue();

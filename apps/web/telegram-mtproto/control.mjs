@@ -58,6 +58,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let inventoryUntil = 0;
   let activeCheck;
   const inventoryPending = () => Boolean(inventoryWaiter || now() < inventoryUntil);
+  const reserveInventoryTurn = (at = now()) => {
+    inventoryUntil = Math.max(inventoryUntil, at + inventoryPageGapMs);
+  };
 
   function releaseLane() {
     busy = false;
@@ -67,7 +70,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   async function awaitInventoryLane() {
     if (inventoryWaiter) return false;
     // Reserve the next turn without interrupting a send or marking a durable preflight as failed.
-    inventoryUntil = now() + inventoryPageGapMs;
+    reserveInventoryTurn();
     activeCheck?.abort(inventoryPriority);
     let timer;
     try {
@@ -820,13 +823,16 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     const inventory = isForumOperation(operation);
     if (inventory) {
       const held = waitFor('read');
-      if (held > now()) return mtprotoResult('rate_limited',
-        { retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) }, operation);
+      if (held > now()) {
+        // Reserve the first turn after the cooldown. A restored check also wakes at this deadline.
+        reserveInventoryTurn(held);
+        return mtprotoResult('rate_limited', { retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) }, operation);
+      }
       if (busy && !await awaitInventoryLane()) return mtprotoResult('busy');
     }
     if (busy || inventoryWaiter || cancellationRequest) return mtprotoResult('busy');
     busy = true;
-    if (inventory) inventoryUntil = now() + inventoryPageGapMs;
+    if (inventory) reserveInventoryTurn();
     try {
       if (operation === 'rebuildnext') executingRebuild = input;
       const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input);
@@ -834,10 +840,14 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         const { approval, confirm, ...plan } = input;
         await check?.invalidate(plan);
       }
-      if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
+      if (result.state === 'rate_limited' && result.retryAt) {
+        if (result.scope) holdUntil(result.scope, result.retryAt);
+        if (inventory) reserveInventoryTurn(result.retryAt);
+      }
       return mtprotoResult(result.state, result, operation);
     } catch (error) {
       const result = handleError(error, operation);
+      if (inventory && result.retryAt) reserveInventoryTurn(result.retryAt);
       if (result.state === 'expired' && operation === 'inventory') {
         try { await store.clear(); } catch { return mtprotoResult('unavailable'); }
       }
