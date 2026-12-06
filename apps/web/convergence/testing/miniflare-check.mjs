@@ -141,6 +141,21 @@ try {
   assert.equal((await (await mf.getWorker('importer')).fetch('https://fixture.invalid/')).status, 404);
   report.checks.rpc = 'private named entrypoint accepted one permit; HTTP refused';
   report.checks.rpcD1 = rpcD1;
+
+  // Foundation III-F: deltas on workerd's D1, with D1's own rows_read/rows_written. A delta's cost must not grow
+  // with the scope it extends; a replay writes only the lease.
+  const { deltaBench } = await import('./delta-bench.mjs');
+  report.checks.deltaBench = {};
+  for (const [base, topicId] of [[500, 21], [5000, 22]]) {
+    const results = await deltaBench(db, { base, topicId });
+    for (const item of results.filter(entry => /^(delta|revisions)/.test(entry.label))) assert.equal(item.outcome, 'published', item.label);
+    assert.equal(results.find(entry => entry.label === 'replay').outcome, 'replayed');
+    assert.ok(results.every(entry => entry.rowsRead !== null), 'workerd reports rows_read for every statement');
+    report.checks.deltaBench[base] = results.map(({ label, outcome, statements, rowsRead, rowsWritten }) => ({ label, outcome, statements, rowsRead, rowsWritten }));
+  }
+  const small = report.checks.deltaBench[500].find(entry => entry.label === 'delta:20');
+  const large = report.checks.deltaBench[5000].find(entry => entry.label === 'delta:20');
+  assert.ok(large.rowsWritten <= small.rowsWritten * 1.2 && large.rowsRead <= small.rowsRead * 2 + 50, 'delta cost independent of the base');
   console.log(JSON.stringify(report));
 } finally {
   await mf.dispose();
