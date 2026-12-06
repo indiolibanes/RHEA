@@ -767,9 +767,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
 
   async function handle(request) {
     const url = new URL(request.url);
+    const isOperations = url.pathname === '/v1/operations';
     if (!matchesSecret(request.headers.get('Authorization'), config.key) ||
-      request.headers.get('X-Rhea-Access-Subject') !== config.actor) return mtprotoResult('not_allowed');
-    if (url.pathname === '/v1/operations') {
+      request.headers.get('X-Rhea-Access-Subject') !== config.actor) {
+      return isOperations ? operationReply({ error: 'not_allowed' }, 403) : mtprotoResult('not_allowed');
+    }
+    if (isOperations) {
       return operations ? operations.handle(request, url) : operationReply({ error: 'unavailable' }, 503);
     }
     if (url.pathname.startsWith('/v1/cloud/')) return cloud(request, url);

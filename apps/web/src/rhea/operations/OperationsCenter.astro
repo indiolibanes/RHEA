@@ -29,11 +29,12 @@
   h2 { font-size: 1.4rem; margin: 0; }
   header, .operations-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
   header { justify-content: space-between; }
-  [data-summary], li :global(p) { color: #d3e8d9; }
+  [data-summary], ul :global(p) { color: #d3e8d9; }
   ul { list-style: none; padding: 0; display: grid; gap: .75rem; }
   [data-list] > :global(li) { overflow-wrap: anywhere; border: 1px solid #5d816c; border-radius: .65rem; padding: .8rem; }
-  li :global(summary) { cursor: pointer; padding: .25rem 0; }
-  li :global(progress) { display: block; margin: .45rem 0; max-width: 100%; accent-color: #a2eabb; }
-  li :global(.operation-buttons) { display: flex; flex-wrap: wrap; gap: .45rem; }
-  @media (prefers-reduced-motion: reduce) { li :global(progress) { visibility: hidden; } }
+  ul :global(summary) { cursor: pointer; padding: .25rem 0; }
+  ul :global(progress) { display: block; margin: .45rem 0; max-width: 100%; accent-color: #a2eabb; }
+  ul :global(.operation-buttons) { display: flex; flex-wrap: wrap; gap: .45rem; }
+  ul :global(progress[hidden]) { display: none; }
+  @media (prefers-reduced-motion: reduce) { ul :global(progress) { visibility: hidden; } }
 </style>

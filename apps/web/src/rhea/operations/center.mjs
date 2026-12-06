@@ -167,7 +167,10 @@ if (root) {
           next = offset;
         } else {
           // Keep the first page current while the user reads older results.
-          for (const row of operations) card(row);
+          for (const [index, row] of operations.entries()) {
+            const element = card(row);
+            if (list.children[index] !== element) list.insertBefore(element, list.children[index] ?? null);
+          }
         }
         more.hidden = next === null;
       }

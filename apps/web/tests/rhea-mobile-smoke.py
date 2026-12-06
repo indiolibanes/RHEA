@@ -725,7 +725,7 @@ with sync_playwright() as playwright:
     expect(other.get_by_role('heading', name='Primary topic inventory · Cancelled')).to_be_visible()
     assert inventory_actions == ['cancel']
     other.close()
-    page.get_by_role('button', name='Operations', exact=True).click()
+    page.get_by_role('button', name=re.compile(r'^Operations(?: \(\d+\))?$')).click()
     expect(center.get_by_role('heading', name='Primary topic inventory · Cancelled')).to_be_visible()
     expect(center.get_by_role('button', name='Cancel', exact=True)).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
