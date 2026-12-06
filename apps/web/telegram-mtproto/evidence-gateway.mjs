@@ -12,6 +12,9 @@ import { operationId as validOperationId } from '../src/rhea/operations/contract
 
 export const gatewayContract = 'rhea-evidence-gateway-v1';
 export const evidenceFormat = 'rhea-inventory-evidence-v2';
+// Incremental evidence (Foundation III-F). Announced in discovery; a client that does not see it never asks for deltas.
+export const deltaFormat = 'rhea-inventory-delta-v1';
+export const gatewayCapabilities = ['delta-v1'];
 const clockSkewMs = 60_000;
 const nonceTtlMs = 2 * clockSkewMs;
 const maxNonces = 10_000;
@@ -129,6 +132,7 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
   //   /v1/evidence                                   discovery
   //   /v1/evidence/access?scope=<scope key>          live access of an approved scope
   //   /v1/evidence/<operation>?page=N[&runId&generation&head]   one page, pinned to a watermark after page 0
+  //   /v1/evidence/<operation>/delta/<delta>?page=N   one page of a completed delta of the current watermark
   async function handle(request, url) {
     const given = request.headers.get('X-Request-Id');
     const requestId = /^[0-9a-f-]{36}$/.test(given ?? '') ? given : randomUUID();
@@ -163,7 +167,9 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
         if (!origins.has(item.scope.origin)) origins.set(item.scope.origin, await liveAccess(item.scope.origin));
         if (origins.get(item.scope.origin) === 'connected') visible.push(item);
       }
-      return reply(200, { operations: visible }, requestId);
+      const incremental = typeof maintenance.deltaEvidence === 'function';
+      return reply(200, { operations: incremental ? visible : visible.map(({ deltas, ...item }) => item),
+        ...(incremental && { capabilities: gatewayCapabilities }) }, requestId);
     }
     if (path === '/v1/evidence/access') {
       const scope = params.get('scope');
@@ -171,6 +177,24 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
       if (!config.scopes.has(scope)) return fail(403, 'not_allowed', requestId, 'scope');
       const state = await liveAccess(scope.split(':')[1]);
       return state === 'connected' ? reply(200, { scope, allowed: true }, requestId) : accessFailure(state, requestId);
+    }
+    const deltaPath = /^\/v1\/evidence\/([0-9a-f-]{36})\/delta\/([0-9a-f-]{36})$/.exec(path);
+    if (deltaPath) {
+      if (typeof maintenance.deltaEvidence !== 'function') return fail(404, 'not_found', requestId, 'delta_unsupported');
+      const [, operation, delta] = deltaPath;
+      if (!validOperationId(operation) || !validOperationId(delta) || [...params.keys()].join(',') !== 'page' ||
+          !/^(0|[1-9][0-9]{0,4})$/.test(params.get('page'))) return fail(400, 'invalid_request', requestId);
+      // The operation must be an approved scope's completed traversal and the delta one of its listed deltas.
+      const listed = (await maintenance.evidenceIndex(approved)).find(item => item.operationId === operation);
+      if (!listed || !listed.deltas?.some(item => item.deltaId === delta)) return fail(404, 'not_found', requestId);
+      const state = await liveAccess(listed.scope.origin);
+      if (state !== 'connected') return accessFailure(state, requestId);
+      const evidence = await maintenance.deltaEvidence(operation, { delta, page: Number(params.get('page')) });
+      if (!evidence) return fail(404, 'not_found', requestId);
+      if (evidence.format !== deltaFormat || evidenceScopeKey(evidence.scope) !== evidenceScopeKey(listed.scope) ||
+          evidence.base?.runId !== listed.watermark.runId || evidence.base?.generation !== listed.watermark.generation ||
+          evidence.base?.head !== listed.watermark.head) return fail(409, 'stale', requestId, 'base_changed');
+      return reply(200, { operationId: operation, evidence: { ...evidence, digest: pageDigest(evidence.occurrences) } }, requestId);
     }
     const id = /^\/v1\/evidence\/([0-9a-f-]{36})$/.exec(path)?.[1];
     if (!id || !validOperationId(id)) return fail(404, 'not_found', requestId);

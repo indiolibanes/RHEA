@@ -231,15 +231,20 @@ The index never imports the same watermark twice, and a recognized replay can wr
 - an unauthorized scope: not offered, or not approved;
 - a scope that still needs reconciliation: `history_run` differs from `published_run`.
 
-That is incremental *indexing*. Incremental *discovery* in Telegram is a reader concern for later. Its contract:
+That is incremental *indexing*. Incremental *discovery* in Telegram is implemented by Foundation III-F
+([foundation-iii-f.md](foundation-iii-f.md)), isolated and off by default:
 
-- A reader may read only messages newer than the last message observed per topic, or new topics, renames and
-  changes. That evidence is `kind: delta`, and it can add or update occurrences.
+- A reader reads only the posts newer than a topic's confirmed frontier (a delta, `rhea-inventory-delta-v1`).
+  Directories are always read in full.
 - Only a complete traversal (`kind: full`, today's evidence) may produce tombstones. A delta never proves an
   older message absent.
-- Periodic full reconciliations, scheduled per scope and per origin within the budget and Telegram's limits, are
-  what bound staleness.
-- None of this is implemented, and no unrestricted automatic re-reading of the archive is enabled.
+- The gateway serves deltas at `/v1/evidence/<operation>/delta/<delta>?page=N`, with every check of the page
+  route, and announces `capabilities: ['delta-v1']` in discovery. A client that does not see the capability
+  never asks for deltas, and discovery from an older gateway lists none.
+- The index applies a delta as an immutable layer over the published run (`published_seq`), and registry updates
+  are upsert-only.
+- Periodic full reconciliations (weekly per scope by default) are what bound staleness. No unrestricted automatic
+  re-reading of the archive is enabled: `RHEA_INVENTORY_SYNC` and `RHEA_CONVERGENCE_SCHEDULE` stay off.
 
 ## Operations Center contract
 

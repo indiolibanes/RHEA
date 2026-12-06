@@ -211,6 +211,11 @@ export async function openGeneration(files, scope, gen) {
 // Every byte under the v2 directory: per operation, the bytes reachable from its root and everything else
 // (orphans: unreferenced pages after a crash, generations that were abandoned or superseded, temporary files,
 // incomplete migrations). Counting only; maintenance is a separate, approved step.
+// Every generation a root references: the result shown (baseline, candidate) and the incremental evidence
+// kept beside it (the delta being read and the completed deltas of the current baseline).
+export const heldGenerations = root => [root?.baseline, root?.candidate, root?.sync?.gen, ...(root?.deltas ?? []).map(delta => delta.gen)]
+  .filter(Boolean);
+
 export async function accountBytes(base, rootsById) {
   const operations = new Map();
   let entries = [];
@@ -229,7 +234,7 @@ export async function accountBytes(base, rootsById) {
     }
     const root = rootsById.get(entry.name);
     const live = new Map();
-    for (const gen of [root?.baseline, root?.candidate].filter(Boolean)) live.set('g' + gen.generation, gen);
+    for (const gen of heldGenerations(root)) live.set('g' + gen.generation, gen);
     const retained = new Set((root?.retired ?? []).map(gen => 'g' + gen.generation));
     for (const item of await readdir(join(base, entry.name), { withFileTypes: true })) {
       const path = join(base, entry.name, item.name);
