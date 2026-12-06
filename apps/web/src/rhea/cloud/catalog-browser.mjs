@@ -2,6 +2,7 @@ import { cloud, cloudMessages } from './api.mjs';
 import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, roleLabels, sourceLabels } from './catalog.mjs';
 import { cloudFormatSize } from './contract.mjs';
 import { el } from './view.mjs';
+import { renderOrganizedWorks } from './organized-view.mjs';
 
 const statusText = { ready: 'Consultado', partial: 'Parcial', unavailable: 'Indisponível', blocked: 'Protegido' };
 const sortByTitle = (a, b) => a.title.localeCompare(b.title, 'pt-BR', { numeric: true, sensitivity: 'base' });
@@ -10,7 +11,7 @@ const timestamp = seconds => new Date(seconds * 1000).toLocaleString('pt-BR');
 const catalogError = error => error.retryAfter ? error.message + ' Aguarde ' + error.retryAfter + ' s e tente novamente.' :
   (error.message || cloudMessages.unavailable);
 
-function fileRow({ file, locations, variant }, organized = false) {
+function fileRow({ file, locations, variant }) {
   const row = el('li', 'tc-file tc-catalog-entry');
   const body = el('div', 'tc-file-text');
   body.append(el('strong', 'tc-file-name', file.title || file.name));
@@ -24,7 +25,7 @@ function fileRow({ file, locations, variant }, organized = false) {
   const links = el('ul', 'tc-catalog-locations');
   for (const item of locations) {
     const location = el('li');
-    const label = organized ? topicLabel(item.topic) : roleLabels[item.role] + ' · ' + catalogTopicLabel(item.topic);
+    const label = roleLabels[item.role] + ' · ' + catalogTopicLabel(item.topic);
     location.append(el('a', 'tc-quiet', label + ' · Abrir no Telegram',
       { href: item.link, target: '_blank', rel: 'noopener noreferrer' }));
     links.append(location);
@@ -211,7 +212,7 @@ export function mountOrganizedCatalog(root) {
 
   function render() {
     const items = catalogMedia([...files.values()]);
-    list.replaceChildren(...items.map(item => fileRow(item, true)));
+    renderOrganizedWorks(list, items);
     more.hidden = !cursors.size;
     return items.length;
   }

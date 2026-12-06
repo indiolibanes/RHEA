@@ -1,7 +1,7 @@
 import { catalogTopicLimit, cloudName } from '../src/rhea/cloud/contract.mjs';
-import { alphabeticDestination, groupTopicDocuments } from '../src/rhea/library/anime-enrichment.mjs';
+import { alphabeticDestination, forumFilmSeries, groupTopicDocuments } from '../src/rhea/library/anime-enrichment.mjs';
 import { forumLetters } from '../src/rhea/library/forum-contract.mjs';
-import { releaseFansub } from '../src/rhea/library/forum-names.mjs';
+import { archivePart, releaseFansub, stripFansubPrefix } from '../src/rhea/library/forum-names.mjs';
 import { cloudSession } from './cloud.mjs';
 
 const metadataTtl = 30;
@@ -15,14 +15,45 @@ const topicRole = (source, topic) => {
   }) ? 'organized' : 'original';
 };
 
+const editionMarker = /^(.+?)[ ._:(\[–—-]+(movies?|filmes?|films?|gekijouban|ovas?|oads?|onas?|specials?|especial|especiais)(?:[ ._-]+(\d{1,3})(?:v\d+)?)?(?=[ ._]*(?:$|[()[\]:–—-]))/iu;
+const standaloneYear = /[[(](?:19|20)\d{2}[\])](?=[ ._]*(?:$|[[(]|\.(?:mkv|mp4|avi|webm)$))/iu;
+
+function namedEdition(filename) {
+  const { base } = archivePart(filename);
+  const stem = stripFansubPrefix(base).replace(/^(?:\[[^\[\]]+\][ ._-]*)+/u, '')
+    .replace(/\.(?:mkv|mp4|avi|webm|m4v|mov|ts)$/iu, '');
+  const match = editionMarker.exec(stem);
+  if (!match || !/\p{L}/u.test(match[1])) return undefined;
+  const marker = match[2].toLowerCase();
+  const type = /^(?:ov|oa|on)/u.test(marker) ? 'ova' : /^(?:sp|es)/u.test(marker) ? 'special' : 'film';
+  const title = match[1].replace(/[_.]+/gu, ' ').trim();
+  const subtitle = /^\s*[:–—-]\s*(.+?)(?=\s*[[()]|$)/u.exec(stem.slice(match[0].length))?.[1]?.trim();
+  return { type, title: type === 'film' ? title.replace(/\s+the$/iu, '') : title,
+    number: match[3] === undefined ? undefined : Number(match[3]), subtitle };
+}
+
 function releaseMetadata(files) {
-  const { groups } = groupTopicDocuments(files.filter(file => file.kind === 'video' || file.kind === 'archive').map(file => ({
+  const documents = files.filter(file => file.kind === 'video' || file.kind === 'archive');
+  const { groups } = groupTopicDocuments(documents.map(file => ({
     id: file.id, kind: 'document', filename: file.name, caption: file.caption,
   })), undefined, { unordered: true });
-  return new Map(groups.flatMap(group => group.posts.map(post => [post.id, {
-    title: group.referenceSeries ?? group.title, season: post.season, episode: post.episode,
-    fansub: group.release ?? releaseFansub(post.filename),
-  }])));
+  const parsed = new Map(groups.flatMap(group => group.posts.map(post => [post.id, { group, post }])));
+  return new Map(documents.map(file => {
+    const { group, post } = parsed.get(file.id) ?? {};
+    const edition = namedEdition(file.name);
+    const filmSeries = group?.film && forumFilmSeries(group.title);
+    const standalone = group && post?.season === undefined && post?.episode === undefined && standaloneYear.test(archivePart(file.name).base);
+    const entryType = group?.edition === 'OVA' ? 'ova' : group?.film ? 'film' :
+      edition?.type ?? (post?.episode !== undefined ? 'episode' : standalone ? 'film' : undefined);
+    const title = group?.referenceSeries || filmSeries || edition?.title || group?.title;
+    const episode = entryType === 'episode' ? post?.episode : entryType === 'ova' || entryType === 'special' ?
+      edition?.number ?? post?.episode : undefined;
+    const filmTitle = filmSeries ? group.title : edition?.subtitle ??
+      (edition?.number !== undefined ? 'Filme ' + edition.number : undefined);
+    return [file.id, { title, entryType, season: entryType === 'episode' ? post?.season : undefined, episode,
+      edition: group?.edition === 'OVA' ? group.referenceTitle : entryType === 'film' ? filmTitle : undefined,
+      part: post?.part ?? archivePart(file.name).part, fansub: group?.release ?? releaseFansub(file.name) }];
+  }));
 }
 
 export function cloudCatalog(config, { Api, invoke, privateChat, now = () => Math.floor(Date.now() / 1000) }) {
