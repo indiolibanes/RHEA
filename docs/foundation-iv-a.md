@@ -320,8 +320,22 @@ Other operations, at 50,000 occurrences:
 - A rule change re-interprets everything (by design) and writes only what changed.
 - A replay writes 2 rows.
 
-The workerd D1 figures (rows read and written as D1 counts them, for 500 occurrences) are produced by
-`miniflare-check.mjs` in CI.
+**Workerd D1 (Miniflare 4.20260730.0 in CI, D1's own counts, which include index entries), 500 occurrences:**
+
+| Operation | Rows read | Rows written |
+|---|---:|---:|
+| initial | 14,162 | 13,809 |
+| re-run (unchanged) | 3,828 | 4 |
+| 1 new | 3,864 | 38 |
+| 20 new | 4,352 | 575 |
+| alias change (104 reached) | 7,514 | 2,636 |
+| rule change (all) | 20,630 | 1,678 |
+| human correction | 12 | 8 |
+| replay | 3,919 | 4 |
+
+D1 counts about **27.6 rows written per occurrence** on the initial recognition, about twice the stand-in's change
+count, because index entries count too. A re-run with nothing to do still reads about 7.7 rows per occurrence,
+because it scans the whole published view to find what changed.
 
 **Findings:**
 
@@ -330,11 +344,11 @@ The workerd D1 figures (rows read and written as D1 counts them, for 500 occurre
    - but finding what changed still reads the whole published view (2,500 statements at 50,000 occurrences). Later
      work: restrict to new delta layers.
 2. **The initial recognition is expensive and blocks activation on large scopes:**
-   - about 13 rows written per occurrence (annotation, decision and head for each of about 4 fields, plus
-     candidates, attributes and input);
+   - about 13 rows written per occurrence on the stand-in and about 27.6 as workerd's D1 counts them (annotation,
+     decision and head for each of about 4 fields, plus candidates, attributes, input and their index entries);
    - about 6 KB stored per occurrence;
-   - 50,000 occurrences would take about 6.5 days of the Free plan's daily write quota and about 400 MB, near the
-     500 MB per-database limit of the Free plan;
+   - 50,000 occurrences would be about 1.4 million D1 rows, roughly 14 days of the Free plan's daily write quota,
+     and about 400 MB, near the 500 MB per-database limit of the Free plan;
    - this was reduced once already (no per-occurrence alias assertion, one attribute row per occurrence): about 17.6
      → 13 rows;
    - **recommended for IV-B:** persist only human decisions, rejections and review items, and compute provisional
