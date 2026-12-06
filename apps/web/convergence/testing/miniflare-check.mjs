@@ -15,7 +15,8 @@ const { Miniflare } = await import(pathToFileURL(require.resolve('miniflare')));
 const version = JSON.parse(readFileSync(join(require.resolve('miniflare').split('/node_modules/miniflare/')[0], 'node_modules/miniflare/package.json'))).version;
 
 const mf = new Miniflare({ modules: true, script: 'export default { fetch() { return new Response(null, { status: 404 }); } }',
-  compatibilityDate: '2026-11-22', d1Databases: { RHEA_COLLECTION_INDEX_DB: 'rhea-collection-index-local' } });
+  // The newest date the pinned local runtime supports; the D1 behaviour checked here does not depend on it.
+  compatibilityDate: '2026-08-01', d1Databases: { RHEA_COLLECTION_INDEX_DB: 'rhea-collection-index-local' } });
 const report = { miniflare: version, checks: {} };
 try {
   const db = await mf.getD1Database('RHEA_COLLECTION_INDEX_DB');
