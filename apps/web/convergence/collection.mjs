@@ -1,0 +1,239 @@
+// Read-only projection. The host supplies a verified actor, an operator-selected scope set,
+// and a fresh membership verifier. No request argument can select a physical scope.
+import { scopeKey, validScope } from './importer.mjs';
+import { scopePage, viewToken } from './view.mjs';
+
+export const collectionContract = 'rhea-collection-v1';
+const maxScopes = 8;
+const pageSize = 24;
+const maxWindows = 2;
+const cursorLifetime = 5 * 60_000;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer' };
+const categories = ['series', 'movie', 'ova', 'special', 'unclassified'];
+const origins = ['primary', 'backup', 'optional'];
+const identities = ['confirmed', 'provisional', 'ambiguous', 'unclassified'];
+const respond = (status, body) => Response.json({ contract: collectionContract, ...body }, { status, headers });
+const base64 = value => btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const bytes = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
+const fold = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const letter = value => {
+  const first = fold(value)[0]?.toUpperCase();
+  return /^[A-Z]$/.test(first ?? '') ? first : /^[0-9]$/.test(first ?? '') ? '#' : null;
+};
+const clean = value => typeof value === 'string' && value.trim() ? value.trim().slice(0, 240) : null;
+const ordinal = value => Number.isSafeInteger(value) && value > 0 ? value : null;
+
+function filtersFrom(params) {
+  const keys = ['q', 'category', 'letter', 'origin', 'identity', 'availability', 'update', 'cursor'];
+  for (const name of params.keys()) if (!keys.includes(name) || params.getAll(name).length !== 1) return null;
+  const options = Object.fromEntries(keys.map(name => [name, params.get(name) ?? '']));
+  const { q, category, letter, origin, identity, availability, update, cursor } = options;
+  if (q.length > 80 || cursor.length > 1024 || (category && !categories.includes(category)) ||
+      (letter && !/^[A-Z#]$/.test(letter)) || (origin && !origins.includes(origin)) ||
+      (identity && !identities.includes(identity)) || (availability && availability !== 'last_observed') ||
+      (update && !['recent', 'history_pending'].includes(update))) return null;
+  return { filters: { q: fold(q), category, letter, origin, identity, availability, update }, cursor };
+}
+
+async function stamp(value) {
+  return base64(await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(value))));
+}
+
+async function cursorKey(secret) {
+  return crypto.subtle.importKey('raw', bytes(secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function seal(key, payload) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(JSON.stringify(payload)));
+  return base64(iv) + '.' + base64(data);
+}
+
+async function open(key, token) {
+  try {
+    if (!/^[\w-]+\.[\w-]+$/.test(token)) return null;
+    const [iv, data] = token.split('.').map(bytes);
+    return JSON.parse(decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data)));
+  } catch {
+    return null;
+  }
+}
+
+async function authorizedScopes({ db, scopes, actor, membership }) {
+  const keys = scopes.map(scopeKey);
+  if (!keys.length) return [];
+  const marks = keys.map(() => '?').join(',');
+  const rows = await db.prepare(`SELECT a.scope_key,a.approved_at,s.available,s.published_run,s.published_seq,
+      s.history_run,s.history_seq,s.synced_at,s.delta_gap,a.paused_at,r.completed_at,r.coverage,r.reconciled_at
+    FROM approved_scope a LEFT JOIN scope s ON s.scope_key=a.scope_key
+    LEFT JOIN import_run r ON r.run_key=s.published_run
+    WHERE a.approved_by=? AND a.revoked_at IS NULL AND a.scope_key IN (${marks})`).bind(actor, ...keys).all();
+  const candidates = new Map(rows.results.map(row => [row.scope_key, row]));
+  const visible = [];
+  // Check each actual publication scope, not just its archive label.
+  for (const scope of scopes) {
+    const row = candidates.get(scopeKey(scope));
+    if (!row) continue;
+    const access = await membership(scope, actor);
+    if (access !== true && access !== false) throw new Error('Membership could not be verified');
+    if (access) visible.push({ row, scope,
+      token: row.published_run ? viewToken(row.published_run, row.published_seq) : null });
+  }
+  return visible;
+}
+
+const generation = async (visible, actor, filters) => stamp([collectionContract, actor, filters, 'origin_scope_item',
+  visible.map(({ row, token }) => [row.scope_key, row.approved_at, row.available, token, row.history_run, row.history_seq])]);
+
+function occurrence(item, source, annotation) {
+  const { scope, row, token } = source;
+  const ref = item.messageId ?? item.topicId;
+  const isMessage = item.messageId != null;
+  // Seeded annotations are only accepted from a private, generation-pinned source.
+  // Real registry identity is deliberately not joined by title or by an unpinned work ID.
+  const meta = item.messageId && annotation?.(scope, token, ref);
+  const category = categories.includes(meta?.category) ? meta.category : 'unclassified';
+  const identity = identities.includes(meta?.identity) ? meta.identity : 'unclassified';
+  const title = clean(meta?.title) ?? clean(item.title) ?? clean(item.filename) ?? 'Untitled publication';
+  return {
+    key: [scope.origin, scope.channelId, scope.topicId ?? 'directory', ref].join(':'),
+    workKey: clean(meta?.workKey) ?? [scope.origin, scope.channelId, scope.topicId ?? 'directory', ref].join(':'),
+    title, alternateTitle: clean(meta?.alternateTitle), category, identity, letter: letter(title),
+    season: ordinal(meta?.season), episode: ordinal(meta?.episode), episodeTitle: clean(meta?.episodeTitle),
+    release: clean(meta?.release), releaseKey: clean(meta?.releaseKey),
+    edition: clean(meta?.edition), slotKey: clean(meta?.slotKey), filename: clean(item.filename),
+    sizeBytes: ordinal(item.sizeBytes), recent: item.recent === true,
+    origin: scope.origin, availability: 'last_observed',
+    historyPending: row.history_run !== row.published_run || row.history_seq !== row.published_seq,
+    ...(isMessage && typeof item.link === 'string' && { telegram: item.link }),
+  };
+}
+
+function matches(item, filters) {
+  if (filters.q && ![item.title, item.alternateTitle].some(value => value && fold(value).includes(filters.q))) return false;
+  for (const name of ['category', 'letter', 'origin', 'identity', 'availability']) {
+    if (filters[name] && item[name] !== filters[name]) return false;
+  }
+  return (!filters.update || filters.update === 'recent' && item.recent ||
+    filters.update === 'history_pending' && item.historyPending);
+}
+
+function statusOf(visible) {
+  return origins.flatMap(origin => {
+    const rows = visible.filter(({ scope }) => scope.origin === origin).map(({ row }) => row);
+    if (!rows.length) return [];
+    const latest = key => Math.max(0, ...rows.map(row => row[key] ?? 0)) || null;
+    return [{ origin, indexed: rows.some(row => row.published_run && row.available),
+      sourceUnavailable: rows.some(row => row.available === 0), paused: rows.some(row => row.paused_at),
+      historyPending: rows.some(row => row.published_run && (row.history_run !== row.published_run || row.history_seq !== row.published_seq)),
+      needsFull: rows.some(row => row.delta_gap), lastFullAt: latest('completed_at'),
+      lastSyncAt: latest('synced_at'), lastReconciledAt: latest('reconciled_at') }];
+  });
+}
+
+const jobStates = new Set(['queued', 'running', 'waiting_evidence', 'waiting_quota', 'waiting_connector',
+  'paused', 'interrupted', 'reconciling', 'completed', 'cancelled', 'failed']);
+const waitReasons = new Set(['needs_full', 'delta_gap', 'layer_limit', 'quota', 'source_unavailable']);
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+async function operationReadout(db, visible, summarizeJob, readerStatus) {
+  const operations = [];
+  if (summarizeJob) {
+    const keys = visible.map(({ row }) => row.scope_key);
+    const jobs = await db.prepare(`SELECT job_id,scope_key FROM ingestion_job WHERE scope_key IN (${keys.map(() => '?').join(',')})
+      ORDER BY updated_at DESC,job_id LIMIT 4`).bind(...keys).all();
+    for (const { job_id, scope_key } of jobs.results) {
+      const summary = await summarizeJob(job_id);
+      if (!summary?.scope || scopeKey(summary.scope) !== scope_key || !jobStates.has(summary.state)) continue;
+      operations.push({ type: summary.state === 'reconciling' ? 'registry' : 'ingestion', evidence: summary.evidence === 'delta' ? 'delta' : 'full',
+        origin: summary.scope.origin, state: summary.state, version: count(summary.version),
+        pages: count(summary.pages?.staged), records: count(summary.records?.staged), expected: count(summary.records?.expected),
+        updatedAt: count(summary.updatedAt), nextRunAt: count(summary.nextRunAt),
+        reason: waitReasons.has(summary.reason) ? summary.reason : null });
+    }
+  }
+  if (readerStatus) {
+    const authorized = visible.map(({ scope }) => scope);
+    // The reader adapter must use stored synchronization status, never start a read on Telegram.
+    const statuses = await readerStatus(authorized);
+    if (!Array.isArray(statuses) || statuses.length > maxScopes) throw new Error('Invalid reader status');
+    for (const summary of statuses) {
+      const scope = authorized.find(candidate => validScope(summary?.scope) && scopeKey(candidate) === scopeKey(summary.scope));
+      if (!scope || !summary.sync) continue;
+      const state = summary.sync.state === 'waiting_telegram' ? 'waiting_connector' : summary.sync.state;
+      if (!jobStates.has(state)) continue;
+      operations.push({ type: 'incremental', origin: scope.origin, state, pages: count(summary.sync.pages),
+        nextRunAt: count(summary.sync.waitUntil ?? summary.nextDue) });
+    }
+  }
+  return operations;
+}
+
+export async function collectionRequest(request, options) {
+  const { actor, owner, db, membership, secret, annotation, enabled, now = Date.now } = options;
+  if (!enabled) return respond(404, { state: 'unsupported' });
+  if (!actor || actor !== owner) return respond(403, { state: 'access_unavailable' });
+  if (request.method !== 'GET') return respond(405, { state: 'invalid_request' });
+  const scopes = options.scopes;
+  if (!db || !Array.isArray(scopes) || scopes.length > maxScopes || !scopes.every(validScope) ||
+      new Set(scopes.map(scopeKey)).size !== scopes.length || typeof membership !== 'function' ||
+      !/^[\w-]{43}$/.test(secret ?? '')) return respond(503, { state: 'unsupported' });
+  if (request.url.length > 2048) return respond(400, { state: 'invalid_request' });
+  const parsed = filtersFrom(new URL(request.url).searchParams);
+  if (!parsed) return respond(400, { state: 'invalid_request' });
+  const ordered = [...scopes].sort((a, b) => origins.indexOf(a.origin) - origins.indexOf(b.origin) ||
+    (scopeKey(a) < scopeKey(b) ? -1 : 1));
+  const { filters, cursor } = parsed;
+  try {
+    const security = { db, scopes: ordered, actor, membership };
+    const visible = await authorizedScopes(security);
+    if (!visible.length) return cursor ? respond(409, { state: 'changed' }) : respond(403, { state: 'access_unavailable' });
+    const fingerprint = await generation(visible, actor, filters);
+    const key = await cursorKey(secret);
+    const prior = cursor ? await open(key, cursor) : null;
+    const time = now();
+    if (cursor && (!prior || prior.fingerprint !== fingerprint || prior.expires <= time)) return respond(409, { state: 'changed' });
+    let at = prior?.at ?? 0, after = prior?.after ?? 0;
+    let windows = 0;
+    const items = [];
+    while (at < visible.length && windows < maxWindows && items.length < pageSize) {
+      const source = visible[at];
+      if (!source.token || !source.row.available || (filters.origin && filters.origin !== source.scope.origin)) {
+        at++;
+        after = 0;
+        continue;
+      }
+      windows++;
+      const page = await scopePage(db, source.scope, { run: source.token, after });
+      if (page.state !== 'ok' || page.run !== source.token) return respond(409, { state: 'changed' });
+      let consumed = 0;
+      for (const item of page.items) {
+        consumed++;
+        after = item.messageId ?? item.topicId;
+        const entry = occurrence(item, source, annotation);
+        if (matches(entry, filters)) items.push(entry);
+        if (items.length === pageSize) break;
+      }
+      if (consumed === page.items.length && !page.next) {
+        at++;
+        after = 0;
+      }
+    }
+    const operations = cursor ? [] : await operationReadout(db, visible, options.summarizeJob, options.readerStatus);
+    if (fingerprint !== await generation(await authorizedScopes(security), actor, filters)) {
+      return respond(409, { state: 'changed' });
+    }
+    // Preserve the original expiry across continuation; the browser cannot extend a snapshot.
+    const next = at < visible.length ? await seal(key, { at, after, fingerprint, expires: prior?.expires ?? time + cursorLifetime }) : null;
+    const sources = statusOf(visible);
+    const state = sources.some(source => source.indexed) ? 'ok' :
+      sources.some(source => source.sourceUnavailable) ? 'source_unavailable' : 'not_indexed';
+    return respond(200, { state, items, next, ...(!cursor && { operations }), partial: Boolean(next) || sources.some(source => !source.indexed || source.sourceUnavailable), sources });
+  } catch (error) {
+    if (/no such (?:table|column):/.test(String(error?.message))) return respond(503, { state: 'unsupported' });
+    return respond(503, { state: 'unavailable' });
+  }
+}
