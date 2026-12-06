@@ -117,7 +117,17 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       return false;
     }
     if (closed || directoryFd === undefined) throw new Error('Inventory writer stopped.');
-    await files(next.id).write(text);
+    try {
+      await files(next.id).write(text);
+    } catch (cause) {
+      // A directory-sync failure can follow a successful rename. Only a fresh
+      // load can establish which checkpoint is present. Keep the lock until exit.
+      closed = true;
+      clearTimeout(timer);
+      execution?.controller.abort(new Error('Inventory checkpoint uncertain.'));
+      console.warn('[rhea-telegram] inventory checkpoint uncertain; restart required', { id: next.id });
+      throw cause;
+    }
     records.set(next.id, next);
     sizes.set(next.id, bytes);
     return true;

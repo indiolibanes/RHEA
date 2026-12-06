@@ -1805,3 +1805,21 @@ test('audits the original and Requests against Letter β [NEW] and promotes a ve
   assert.deepEqual(verified.audit, { expected: 4, actual: 4, matched: 4, missing: [], unexpected: [], order: [],
     changed: [], sources: [], sheets: [], covers: [], preserve: [] });
 });
+
+test('stored backup page remains durable when live membership is withdrawn', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 1, requests: 1 });
+  const { operation } = await w.operations({}, { action: 'start', key: randomUUID(), origin: 'backup' });
+  let snapshot;
+  const until = Date.now() + 5000;
+  do {
+    await delay(20);
+    ({ operation: snapshot } = await w.operations({ id: operation.id }));
+  } while (snapshot.state !== 'completed' && Date.now() < until);
+  assert.equal(snapshot.state, 'completed');
+  const query = { id: operation.id, runId: operation.runId, page: 0 };
+  assert.ok((await w.operations(query)).page);
+  w.fault.accessRevoked = true;
+  assert.deepEqual(await w.operations(query), { error: 'not_allowed' });
+  w.fault.accessRevoked = false;
+  assert.ok((await w.operations(query)).page);
+});

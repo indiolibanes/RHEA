@@ -175,7 +175,9 @@ then merge the Private mirror.
 
 The reader exposes `/v1/operations`. Pages forwards it through the existing Access
 boundary at `/api/rhea/operations` and, after Private integration, `/api/relay/operations`.
-The reader requires both the connector secret and the configured Access subject before
+Stored page reads recheck live membership of the selected private forum before returning metadata.
+Loss of provider access preserves checkpoints and blocks delivery of private rows. Operational
+summaries remain visible to the configured Access owner. The reader requires both the connector secret and the configured Access subject before
 handling the path. The Pages route enforces same-origin requests, parses a bounded
 JSON command, and projects allowed response fields. Checkpoints contain metadata only.
 The summary omits the owner, connector configuration and signed cursor. An authorized

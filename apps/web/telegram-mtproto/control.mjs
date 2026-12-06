@@ -597,6 +597,13 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     }
     // Older copies of the web interface must not edit the source before reconstruction.
     if (operation === 'catalogcaptions') return { state: 'not_allowed' };
+    if (operation === 'forumaccess') {
+      if (!saved) return { state: 'not_allowed' };
+      const scope = input.origin === 'backup' ? config.backupForum : config.forum;
+      return withClient(saved, async client => ({
+        state: scope && await client.canReadForum(scope) ? 'connected' : 'not_allowed',
+      }));
+    }
     if (isForumOperation(operation)) {
       if (!saved) return { state: 'disconnected' };
       if (!config.forum) return { state: 'forum_disabled' };
@@ -773,7 +780,19 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       return isOperations ? operationReply({ error: 'not_allowed' }, 403) : mtprotoResult('not_allowed');
     }
     if (isOperations) {
-      return operations ? operations.handle(request, url) : operationReply({ error: 'unavailable' }, 503);
+      if (!operations) return operationReply({ error: 'unavailable' }, 503);
+      if (request.method === 'GET' && url.searchParams.has('page')) {
+        // Validate the requested run and page before a live access check. No private
+        // page leaves this process until the same owner can still read this forum.
+        const result = await operations.handle(request, url);
+        if (!result.ok) return result;
+        const { operation } = await result.json();
+        const access = await inLane('forumaccess', { origin: operation.origin });
+        const { state } = await access.json();
+        if (state !== 'connected') return state === 'busy' || state === 'rate_limited' ?
+          operationReply({ error: 'rate_limited' }, 429) : operationReply({ error: 'not_allowed' }, 403);
+      }
+      return operations.handle(request, url);
     }
     if (url.pathname.startsWith('/v1/cloud/')) return cloud(request, url);
     const operation = /^\/v1\/([a-z]+)$/.exec(url.pathname)?.[1];
@@ -869,7 +888,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
 
   async function inLane(operation, input, inventorySignal) {
     inventorySignal?.throwIfAborted();
-    const inventory = isForumOperation(operation);
+    const inventory = isForumOperation(operation) || operation === 'forumaccess';
     if (inventory) {
       const held = waitFor('read');
       if (held > now()) {
