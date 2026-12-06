@@ -382,3 +382,44 @@ test('Railway reconstruction requires the persistent volume to contain its journ
   assert.throws(() => configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea-other' }), /Railway Volume/);
   assert.equal(configuration({ ...railway, RAILWAY_VOLUME_MOUNT_PATH: '/var/lib/rhea' }).rebuildEnabled, true);
 });
+
+test('a pooled reader connection serves concurrent operations with their own deadline and signal', async () => {
+  // Synthetic provider: one connection; destroying it fails every RPC still pending or sent later.
+  let connections = 0;
+  let destroyed = 0;
+  const hangs = [];
+  const withClient = telegramClient({ ...testConfig, keepAliveMs: 60_000 }, () => {
+    connections++;
+    let closed = false;
+    return {
+      connect: async () => {},
+      destroy: async () => { closed = true; destroyed++; for (const reject of hangs.splice(0)) reject(new Error('connection closed')); },
+      updateManager: { stop() {} },
+      invoke: (_request, _dc, { abortSignal } = {}) => {
+        if (closed) return Promise.reject(new Error('connection closed'));
+        if (abortSignal?.aborted) return Promise.reject(abortSignal.reason);
+        return new Promise((resolve, reject) => {
+          hangs.push(reject);
+          abortSignal?.addEventListener('abort', () => reject(abortSignal.reason), { once: true });
+          if (!slow) setTimeout(() => resolve({ ok: true }), 5);
+        });
+      },
+    };
+  });
+  let slow = true;
+  const read = client => client.sendCode();
+  // A slow background operation holds the pooled connection; its deadline expires while a short read runs beside it.
+  const background = withClient('session', read, { deadline: 60 });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  slow = false;
+  const inventory = withClient('session', async client => {
+    const first = await read(client);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    return [first, await read(client)];
+  }, { deadline: 1000 });
+  await assert.rejects(background, /deadline/);
+  assert.deepEqual(await inventory, [{ ok: true }, { ok: true }]);
+  assert.equal(connections, 1, 'the read reused the pooled connection');
+  assert.equal(destroyed, 1, 'the timed-out connection closes once its last operation ends');
+  assert.equal(await withClient('session', read, { deadline: 1000 }).then(() => connections), 2, 'a timed-out connection is not reused');
+});

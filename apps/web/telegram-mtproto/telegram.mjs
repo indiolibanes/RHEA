@@ -11,6 +11,7 @@ import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
 import { cloudSession } from './cloud.mjs';
 import { cloudCatalog } from './cloud-catalog.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 function stagePost(post) {
   const document = post.media?.document;
@@ -44,6 +45,8 @@ const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', '
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
 // hard) are reused for peerCacheMs. Every later RPC on a cached peer still fails closed if access is lost, and
 // that failure drops the cache. Both default to 0: one connection and fresh checks per operation.
+const operationContext = new AsyncLocalStorage();
+
 export function telegramClient(config, makeClient = (session, options) =>
   new TelegramClient(session, config.apiId, config.apiHash, options)) {
   const keepAliveMs = config.keepAliveMs ?? 0;
@@ -58,20 +61,28 @@ export function telegramClient(config, makeClient = (session, options) =>
     void entry.client.destroy().catch(() => {});
   }
 
+  // A connection that failed or timed out is never handed out again, but operations already running on it keep it
+  // until the last one ends: one operation's deadline does not cut a read that runs beside it.
+  function retire(entry) {
+    entry.broken = true;
+    if (pool === entry) pool = undefined;
+    if (!entry.users) close(entry);
+  }
+
   async function open(saved, signal) {
     signal.throwIfAborted();
     if (pool && pool.saved === saved && !pool.broken) {
       clearTimeout(pool.idle);
       return pool;
     }
-    close(pool);
+    if (pool) retire(pool);
     const session = new StringSession(saved);
     const client = makeClient(session, {
       baseLogger: new Logger(LogLevel.NONE), connectionRetries: 1, requestRetries: 1,
       autoReconnect: false, catchUp: false, floodSleepThreshold: 0, timeout: 8,
       deviceModel: 'RHEA Telegram Sandbox',
     });
-    const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0 };
+    const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0, users: 0 };
     const abort = () => close(entry);
     signal.addEventListener('abort', abort, { once: true });
     try {
@@ -91,15 +102,20 @@ export function telegramClient(config, makeClient = (session, options) =>
     return entry;
   }
 
+  // One API per connection keeps its peer, owner and catalog caches. The signal and RPC counter of each call come
+  // from the operation that made it (an async context), so two operations sharing the pooled connection never
+  // abort or count each other's RPCs.
   function api(entry) {
     const { client, session } = entry;
     const invoke = async (query, options) => {
-      entry.signal.throwIfAborted();
+      const operation = operationContext.getStore();
+      if (!operation) throw new Error('Telegram RPC outside an operation.');
+      operation.signal.throwIfAborted();
       entry.rpc++;
       const kind = writeMethods.has(query.className) ? 'write' : 'read';
-      entry.onRpc?.(kind);
+      operation.onRpc?.(kind);
       try {
-        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, { ...options, abortSignal: entry.signal });
+        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, { ...options, abortSignal: operation.signal });
       } catch (error) {
         const code = error?.errorMessage;
         if (peerErrors.has(code)) entry.chats.clear();
@@ -346,8 +362,9 @@ export function telegramClient(config, makeClient = (session, options) =>
         };
   }
 
-  // One operation at a time (the control serializes them). The deadline bounds the whole operation; a background
-  // batch may ask for a longer one. A timed-out or failed connection is never reused.
+  // The control decides which operations may overlap (a read-only inventory beside a background batch). The deadline
+  // bounds each operation; a background batch may ask for a longer one. A timed-out or failed connection is never
+  // reused, and it closes when its last operation ends.
   return async function withClient(saved, operation, { deadline = 22_000, onRpc, signal } = {}) {
     const controller = new AbortController();
     const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -362,12 +379,14 @@ export function telegramClient(config, makeClient = (session, options) =>
         active.addEventListener('abort', abort, { once: true });
       });
       const task = (async () => {
-        entry = await open(saved, active);
-        if (active.aborted) close(entry);
-        active.throwIfAborted();
-        entry.signal = active;
-        entry.onRpc = onRpc;
-        return operation(entry.api);
+        const opened = await open(saved, active);
+        if (active.aborted) {
+          if (!opened.users) close(opened);
+          active.throwIfAborted();
+        }
+        entry = opened;
+        entry.users++;
+        return operationContext.run({ signal: active, onRpc }, () => operation(entry.api));
       })();
       return await Promise.race([task, interrupted]);
     } catch (error) {
@@ -377,9 +396,10 @@ export function telegramClient(config, makeClient = (session, options) =>
       clearTimeout(timer);
       if (abort) active.removeEventListener('abort', abort);
       if (entry) {
-        entry.onRpc = undefined;
-        if (pool !== entry || entry.broken || !reusable) close(entry);
-        else {
+        entry.users--;
+        if (pool !== entry || entry.broken || !reusable) retire(entry);
+        else if (!entry.users) {
+          clearTimeout(entry.idle);
           entry.idle = setTimeout(() => close(entry), keepAliveMs);
           entry.idle.unref?.();
         }

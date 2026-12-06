@@ -328,6 +328,38 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
   assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);
 });
 
+test('inventory reads beside a slow background send instead of waiting for the whole batch', async t => {
+  const w = await world(t, { current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
+  await w.enableQueue();
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  const preview = await w.call('preview', plan);
+  let release;
+  w.fault.holdSend = new Promise(resolve => { release = resolve; });
+  assert.equal((await w.call('approve', { ...plan, confirm: true, approval: preview.mirror.approval })).queued, true);
+  const until = Date.now() + 8000;
+  while (w.attempts.length === 0 && Date.now() < until) await delay(25);
+  assert.equal(w.attempts.length, 1, 'the background batch is inside a Telegram send');
+  // The read-only inventory proceeds; anything else still waits for the lane.
+  const started = Date.now();
+  const topics = await w.forum('forumtopics', { cursor: null });
+  assert.equal(topics.state, 'forum_topics');
+  const page = await w.forum('forumpage', { topicId: 1, cursor: null });
+  assert.equal(page.state, 'forum_page');
+  assert.deepEqual(page.forum.posts.map(post => post.id), w.picked.toReversed());
+  assert.ok(Date.now() - started < 2500, 'no read waited for the send');
+  assert.equal((await w.call('preview', plan)).state, 'busy');
+  assert.equal(w.attempts.length, 1, 'the inventory caused no extra send');
+  release();
+  delete w.fault.holdSend;
+  w.advance(4001);
+  const done = Date.now() + 12_000;
+  let status;
+  do { await delay(100); status = await w.call('status', plan); } while (status.state !== 'mirror_done' && Date.now() < done);
+  assert.equal(status.state, 'mirror_done');
+  assert.deepEqual(w.sends[9], plan.order, 'each publication was sent once');
+  assert.deepEqual(w.sends[18], plan.order);
+});
+
 test('inventory owns the first turn after a shared read cooldown', async t => {
   const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
   const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
