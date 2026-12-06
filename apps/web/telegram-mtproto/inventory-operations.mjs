@@ -7,7 +7,7 @@ import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
 import { forumResponse } from '../src/rhea/library/forum-contract.mjs';
 import { activeStates, operationCommand, operationId, operationQuery, operationReply } from '../src/rhea/operations/contract.mjs';
 import { actionsFor, generationsOfV1, legacyStore, projectedV1, rowsOf, summaryV1, v1Limits } from './inventory-legacy.mjs';
-import { accountBytes, checkpointEvery, digestOf, ensureDirectory, generationDir, IntegrityError, maxRootBytes,
+import { accountBytes, checkpointEvery, digestOf, ensureDirectory, generationDir, heldGenerations, IntegrityError, maxRootBytes,
   maxSegmentBytes, openGeneration, operationFiles, removeTemporaries } from './inventory-store-v2.mjs';
 
 // Limits for the segmented store (v2). The Railway volume is 128 MB and also holds the session; these keep the
@@ -19,10 +19,19 @@ export const inventoryLimits = {
   operationBytes: 32 * 1024 * 1024,
   storeBytes: 64 * 1024 * 1024,
   reserveBytes: 8 * 1024 * 1024,
+  // Incremental reads (Foundation III-F): pages one delta may read before the gap is treated as too large for a
+  // delta (a full traversal is needed), completed deltas kept per operation, and older posts re-read past the
+  // frontier to catch recent edits.
+  deltaPages: 64,
+  deltas: 8,
+  deltaOverlap: 20,
 };
 const transient = new Set(['busy', 'rate_limited', 'unavailable']);
 const blocked = new Set(['disconnected', 'expired', 'not_allowed', 'forum_disabled']);
 const reconciliation = new Set(['forum_cursor_invalid', 'forum_changed']);
+const syncWaiting = new Set(['queued', 'waiting_connector', 'waiting_telegram']);
+const watermarkOf = gen => ({ runId: gen.complete.runId, generation: gen.generation, head: gen.head, completedAt: gen.complete.at });
+const sameBase = (a, b) => Boolean(a && b && a.runId === b.runId && a.generation === b.generation && a.head === b.head);
 const scopeFor = ({ origin, topicId }) => origin + ':' + (topicId ?? 'topics');
 // The physical scope every segment is sealed for: channel, origin and topic.
 const physicalScope = root => root.scopeId + ':' + root.origin + ':' + (root.topicId ?? 'topics');
@@ -64,10 +73,25 @@ export function migrationPolicy(value) {
   return { mode: 'off', invalid: true, allows: () => false };
 }
 
+// Autonomous incremental reads (Foundation III-F). `RHEA_INVENTORY_SYNC` is unset or `off` (default: nothing is
+// read unless the operator asks), or `every:<hours>h` (1-168): a completed publications traversal of a scope the
+// gateway approves is read incrementally once per interval, and traversed in full again after `fullEvery`.
+export function syncPolicy(value, { fullEveryMs = 7 * 24 * 3_600_000 } = {}) {
+  const text = String(value ?? '').trim();
+  const match = /^every:([1-9][0-9]{0,2})h$/.exec(text);
+  if (!match || Number(match[1]) > 168) {
+    if (text && text !== 'off') console.warn('[rhea-telegram] inventory sync setting not understood; sync stays off');
+    return { mode: 'off', intervalMs: null, fullEveryMs: null };
+  }
+  return { mode: 'enabled', intervalMs: Number(match[1]) * 3_600_000, fullEveryMs };
+}
+
 export function inventoryOperations(config, readPage, { now = Date.now, minDelay = 200, limits: overrides,
-  failpoint = async () => {}, freeBytes, migration = process.env.RHEA_INVENTORY_MIGRATION } = {}) {
+  failpoint = async () => {}, freeBytes, migration = process.env.RHEA_INVENTORY_MIGRATION,
+  sync: syncSetting = process.env.RHEA_INVENTORY_SYNC, syncScopes = () => false } = {}) {
   const limits = { ...inventoryLimits, ...overrides };
   const policy = migrationPolicy(migration);
+  const autoSync = syncPolicy(syncSetting);
   const dir = join(dirname(config.file), 'inventory-operations-v1');
   const base = join(dir, 'v2');
   const filesOf = id => operationFiles(config, base, id);
@@ -110,7 +134,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   const channelFor = origin => (origin === 'backup' ? config.backupForum : config.forum)?.channelId;
   const allowed = entry => entry && channelFor(entry.root.origin) === entry.root.scopeId;
   const storeBytes = () => extraBytes + [...records.values()].reduce((sum, entry) => sum + entry.bytes, 0);
-  const generationBytes = root => live(root).reduce((sum, gen) => sum + gen.bytes, 0);
+  const generationBytes = root => heldGenerations(root).reduce((sum, gen) => sum + gen.bytes, 0);
 
   function serially(task) {
     const result = serial.then(task);
@@ -158,7 +182,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     entry.rootBytes = written.bytes;
     entry.bytes = written.bytes + generationBytes(next);
     await failpoint('after_root');
-    const keep = new Set(live(next).map(gen => gen.generation));
+    const keep = new Set(heldGenerations(next).map(gen => gen.generation));
     for (const gen of retire.filter(gen => gen && !keep.has(gen.generation))) {
       views.delete(next.id + ':' + gen.generation);
       await failpoint('before_retire');
@@ -504,6 +528,12 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (entry.status !== 'ok' || entry.root.owner !== 'v1') continue;
       await commit(entry, { owner: undefined, migratedFrom: { ...entry.root.migratedFrom, at: entry.root.version + 1 } });
     }
+    // Incremental reads that stopped mid-page resume from their last committed page: what is committed is a
+    // prefix of the delta, and the cursor in the same root says where it continues.
+    for (const entry of records.values()) {
+      if (entry.status !== 'ok' || entry.root.sync?.state !== 'running') continue;
+      if (!await commit(entry, { sync: { ...entry.root.sync, state: 'queued', reason: 'reader_restarted' } })) throw new Error('Inventory storage limit.');
+    }
     // Readers that stopped mid-page: their runs are interrupted, as in v1.
     for (const entry of records.values()) {
       if (entry.status !== 'ok' || !elapsedStates.has(entry.root.state)) continue;
@@ -517,13 +547,16 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     const rows = [...records.values()].filter(entry => entry.status === 'ok');
     const pending = rows.filter(entry =>
       allowed(entry) && ['queued', 'waiting_telegram', 'waiting_connector'].includes(entry.root.state));
-    const orphaned = rows.some(entry => elapsedStates.has(entry.root.state));
-    if (!pending.length && !orphaned) {
+    const syncing = rows.filter(entry => allowed(entry) && syncWaiting.has(entry.root.sync?.state));
+    const orphaned = rows.some(entry => elapsedStates.has(entry.root.state) || entry.root.sync?.state === 'running');
+    const dueAt = rows.map(entry => autonomousDue(entry)).filter(at => at !== null);
+    if (!pending.length && !syncing.length && !orphaned && !dueAt.length) {
       clearTimeout(timer);
       timer = undefined;
       return;
     }
-    const next = orphaned ? now() : Math.min(...pending.map(entry => entry.root.waitUntil ?? now()));
+    const next = orphaned ? now() : Math.min(...pending.map(entry => entry.root.waitUntil ?? now()),
+      ...syncing.map(entry => entry.root.sync.waitUntil ?? now()), ...dueAt);
     const delay = Math.max(minDelay, muteUntil - now(), next - now());
     const due = now() + delay;
     if (timer && timerDue <= due) return;
@@ -544,12 +577,12 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   // The page transaction: segment and manifest node (and a checkpoint every 64 pages) are written, synced and
   // made durable in their directory; then the root that references them replaces the previous one. Until that
   // rename, the operation is exactly as before.
-  async function appendPage(entry, page, forum) {
+  async function appendPage(entry, page, forum, target = entry.root.candidate) {
     const root = entry.root;
-    const gen = root.candidate;
+    const gen = target;
     const ordinal = gen.pages + 1;
     const view = await viewFor(root, gen);
-    const earlier = root.baseline ? (await viewFor(root, root.baseline)).ids : null;
+    const earlier = target === root.candidate && root.baseline ? (await viewFor(root, root.baseline)).ids : null;
     const ids = [...new Set(rowsOf(page).map(row => row.id))];
     const node = { generation: gen.generation, ordinal, runId: gen.runId, prev: gen.head, next: forum.next ?? null,
       ids, rows: rowsOf(page).length };
@@ -605,7 +638,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       // the traversal so far becomes the baseline and a new candidate generation starts.
       const generation = await nextGenerationFor(record.id, record);
       return commit(entry, { state: 'queued', cursor: null, baseline: record.candidate, pinned: false,
-        union: record.candidate.rows, candidate: emptyGeneration(generation, record.runId), nextGeneration: generation + 1 });
+        union: record.candidate.rows, candidate: emptyGeneration(generation, record.runId), nextGeneration: generation + 1,
+        ...deltaReset(record).patch }, deltaReset(record).retire);
     }
     const expected = record.topicId === undefined ? 'forum_topics' : 'forum_page';
     const forum = result.state === expected && forumResponse(expected, result.forum);
@@ -625,14 +659,17 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         const done = !forum.next;
         // A finished traversal supersedes the pages read before it: each record once, with its current data.
         // An unfinished one keeps them as the best evidence.
+        // A completed traversal replaces the base every delta extended: they are retired, and the frontier
+        // becomes the newest post this traversal confirmed.
         const patch = done ?
           { baseline: { ...candidate, complete: { runId: record.runId, at: now() } }, candidate: null, pinned: true,
-            union: candidate.rows } :
+            union: candidate.rows, ...deltaReset(record).patch,
+            ...(record.topicId !== undefined && { frontier: { through: newestOf(view.ids, rows), at: now(), delta: null } }) } :
           { candidate, union: record.union + appended.added };
         const coverage = forum.next ? 'partial' : candidate.rows ? 'verified' : 'empty';
         if (await commit(entry, { channelId: forum.channelId, cursor: forum.next, attempts: 0, ...patch,
           state: forum.next ? 'queued' : 'completed', coverage, prior: forum.next ? record.prior : undefined, reason: undefined,
-        }, done ? [record.baseline] : [])) {
+        }, done ? [record.baseline, ...deltaReset(record).retire] : [])) {
           appended.commitView();
           return true;
         }
@@ -679,28 +716,58 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (builder.gen.pages) baseline = builder.gen;
       await failpoint('consolidated');
     }
-    const patch = { ...reset, prior: prior && { ...prior, pages: baselinePages },
+    // A full traversal takes precedence over incremental reads: a delta being read is abandoned. Completed
+    // deltas stay only while the baseline they extend is still the one shown.
+    const keepDeltas = baseline === root.baseline && Boolean(root.baseline?.complete);
+    const incremental = keepDeltas ? { sync: undefined } : deltaReset(root).patch;
+    const patch = { ...reset, ...incremental, prior: prior && { ...prior, pages: baselinePages },
       ...(baseline ?
         { baseline, pinned: true, union: baseline.rows, coverage: 'partial',
           candidate: emptyGeneration(nextGeneration, runId), nextGeneration: nextGeneration + 1 } :
         { baseline: null, candidate: emptyGeneration(nextGeneration, runId), nextGeneration: nextGeneration + 1,
           pinned: false, union: 0, channelId: undefined, coverage: 'not_queried' }) };
-    return commit(entry, patch, live(root));
+    return commit(entry, patch, [...live(root), ...(keepDeltas ? [root.sync?.gen] : deltaReset(root).retire)]);
   }
 
   async function advance() {
     const job = await serially(async () => {
       if (execution || closed) return;
       for (const entry of records.values()) {
-        if (entry.status !== 'ok' || !elapsedStates.has(entry.root.state)) continue;
+        if (entry.status !== 'ok') continue;
+        if (entry.root.sync?.state === 'running') {
+          if (!await commit(entry, { sync: { ...entry.root.sync, state: 'queued' } })) throw new Error('Inventory storage limit.');
+        }
+        if (!elapsedStates.has(entry.root.state)) continue;
         const state = entry.root.state === 'cancelling' ? 'cancelled' : 'interrupted';
         if (!await commit(entry, { state, reason: 'connector_unavailable' })) throw new Error('Inventory storage limit.');
       }
-      // Give other scopes a turn between pages.
-      const entry = [...records.values()].filter(row => row.status === 'ok' && allowed(row) &&
+      await autonomous();
+      // Give other scopes a turn between pages. Full traversals and incremental reads share one queue and one
+      // reader: one page at a time, oldest first, so neither can monopolise the connector.
+      const full = [...records.values()].filter(row => row.status === 'ok' && allowed(row) &&
         ['queued', 'waiting_connector', 'waiting_telegram'].includes(row.root.state) && !(row.root.waitUntil > now()))
-        .sort((a, b) => a.root.updatedAt - b.root.updatedAt)[0];
-      if (!entry) return;
+        .map(entry => ({ entry, at: entry.root.updatedAt }));
+      const incremental = [...records.values()].filter(row => row.status === 'ok' && allowed(row) && row.root.state === 'completed' &&
+        syncWaiting.has(row.root.sync?.state) && !(row.root.sync.waitUntil > now()))
+        .map(entry => ({ entry, at: entry.root.sync.updatedAt, sync: true }));
+      const pick = [...full, ...incremental].sort((a, b) => a.at - b.at)[0];
+      if (!pick) return;
+      const entry = pick.entry;
+      if (pick.sync) {
+        try {
+          await viewFor(entry.root, entry.root.baseline);
+          await viewFor(entry.root, entry.root.sync.gen);
+        } catch (failure) {
+          if (!(failure instanceof IntegrityError)) throw failure;
+          integrityFailed(entry, failure);
+          return;
+        }
+        if (!await commit(entry, { sync: { ...entry.root.sync, state: 'running', waitUntil: undefined, updatedAt: now() } })) {
+          throw new Error('Inventory storage limit.');
+        }
+        execution = { id: entry.root.id, controller: new AbortController(), sync: entry.root.sync.id };
+        return { entry, ...execution };
+      }
       if (!entry.root.candidate) {
         // A run with no traversal yet (a v1 record migrated before its first page).
         const generation = await nextGenerationFor(entry.root.id, entry.root);
@@ -721,17 +788,20 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     });
     if (!job) return schedule();
     const { entry, controller } = job;
-    const { cursor, topicId, origin } = entry.root;
+    const { topicId, origin } = entry.root;
+    const cursor = job.sync ? entry.root.sync.cursor : entry.root.cursor;
     try {
       const result = await readPage(topicId === undefined ? 'forumtopics' : 'forumpage',
         { cursor, ...(topicId !== undefined && { topicId }), ...(origin === 'backup' && { scope: 'backup' }) },
         controller.signal).catch(() => ({ state: 'unavailable' }));
-      await failpoint('read_returned');
+      await failpoint(job.sync ? 'sync_read_returned' : 'read_returned');
       await serially(async () => {
         try {
           if (closed) return;
-          const saved = entry.root.state === 'cancelling' ? await commit(entry, { state: 'cancelled' }) :
-            entry.root.state === 'running' ? await apply(entry, result) : true;
+          const saved = job.sync ? (entry.root.sync?.id === job.sync && entry.root.sync.state === 'running' ?
+            await applySync(entry, result) : true) :
+            entry.root.state === 'cancelling' ? await commit(entry, { state: 'cancelled' }) :
+              entry.root.state === 'running' ? await apply(entry, result) : true;
           if (!saved) throw new Error('Inventory storage limit.');
         } catch (failure) {
           if (!(failure instanceof IntegrityError) || closed) throw failure;
@@ -912,6 +982,196 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     return { ok: true, bytes: sealed.length };
   }
 
+
+  // ---- Incremental reads (Foundation III-F) -------------------------------------------------------------
+  //
+  // A delta extends the confirmed baseline of a publications scope with the posts published after its frontier.
+  // Semantics of the fields kept in the root:
+  //   frontier.through  the highest message ID durably confirmed for this baseline (by the full traversal or the
+  //                     last completed delta). Message IDs grow with every new post in a channel but have gaps
+  //                     (deletions, other topics): the frontier is a bound, never a count.
+  //   delta.base        the baseline watermark it extends (runId, generation, head). `head` is the digest chain of
+  //                     the baseline's pages, not a message ID.
+  //   delta.prev        the delta before it on the same base (null for the first): deltas apply in this order.
+  //   delta.after       the frontier when it started; delta.through the frontier it confirmed.
+  // Topic pages come newest first with strictly decreasing IDs (`topicPageRows` refuses anything else), so the
+  // read can stop at the first page that reaches a post at or below `after`: every newer post was on an earlier
+  // page. A page that breaks that order, a repeated cursor or an invalid cursor restarts the delta from the
+  // frontier (nothing it read is kept); repeated failures leave the scope needing a full traversal. Up to
+  // `deltaOverlap` older posts on the stopping page are re-read as revisions (recent edits). A delta never
+  // reports anything about posts it did not see: absence in a delta means nothing.
+  const newestOf = (ids, rows = []) => {
+    let newest = 0;
+    for (const id of ids) if (id > newest) newest = id;
+    for (const row of rows) if (row.id > newest) newest = row.id;
+    return newest;
+  };
+  function deltaReset(root) {
+    return { patch: { sync: undefined, deltas: undefined, frontier: undefined },
+      retire: [root.sync?.gen, ...(root.deltas ?? []).map(delta => delta.gen)].filter(Boolean) };
+  }
+  const syncable = entry => entry && !entry.legacy && entry.status === 'ok' && allowed(entry) && entry.root.topicId !== undefined &&
+    entry.root.state === 'completed' && entry.root.baseline?.complete && !entry.root.candidate;
+
+  async function startSync(entry, { overlap = limits.deltaOverlap } = {}) {
+    const root = entry.root;
+    if (root.sync) return { state: root.sync.state, delta: root.sync.id };
+    const base = watermarkOf(root.baseline);
+    const deltas = (root.deltas ?? []).filter(delta => sameBase(delta.base, base));
+    let after = root.frontier?.through;
+    if (!Number.isSafeInteger(after) || after < 0) after = newestOf((await viewFor(root, root.baseline)).ids);
+    const generation = await nextGenerationFor(root.id, root);
+    const id = randomUUID();
+    const sync = { id, base, prev: deltas.at(-1)?.id ?? null, after, overlap: Math.max(0, Math.min(200, overlap)), cursor: null,
+      gen: emptyGeneration(generation, id), state: 'queued', attempts: 0, restarts: 0, newest: after, lowest: null,
+      added: 0, revisited: 0, requestedAt: now(), updatedAt: now() };
+    if (!await commit(entry, { sync, nextGeneration: generation + 1 })) return { refused: 'capacity' };
+    return { state: 'queued', delta: id };
+  }
+
+  // Reader-side schedule (off by default): when a completed scope is due for a delta or a full traversal.
+  function autonomousDue(entry) {
+    if (autoSync.mode !== 'enabled' || !syncable(entry) || entry.root.sync || !syncScopes(scopeOfRoot(entry.root))) return null;
+    const last = Math.max(entry.root.frontier?.at ?? 0, entry.root.baseline.complete.at);
+    return Math.min(last + autoSync.intervalMs, entry.root.baseline.complete.at + autoSync.fullEveryMs);
+  }
+  async function autonomous() {
+    if (autoSync.mode !== 'enabled') return;
+    for (const entry of records.values()) {
+      const due = autonomousDue(entry);
+      if (due === null || due > now()) continue;
+      // A full traversal is due weekly: it is the only evidence that can show removals.
+      if (entry.root.baseline.complete.at + autoSync.fullEveryMs <= now()) await retry(entry);
+      else await startSync(entry);
+      return;
+    }
+  }
+
+  async function applySync(entry, result) {
+    const root = entry.root;
+    const sync = root.sync;
+    const end = (state, reason, extra = {}) => commit(entry, { sync: undefined,
+      syncResult: { state, reason, delta: sync.id, at: now(), ...extra } }, [sync.gen]);
+    const restart = async reason => {
+      if (sync.restarts >= 2) return end('failed', 'reconciliation_required', { cause: reason, needsFull: true });
+      const generation = await nextGenerationFor(root.id, root);
+      return commit(entry, { nextGeneration: generation + 1, sync: { ...sync, cursor: null, gen: emptyGeneration(generation, sync.id),
+        state: 'queued', restarts: sync.restarts + 1, newest: sync.after, lowest: null, added: 0, revisited: 0, reason,
+        updatedAt: now() } }, [sync.gen]);
+    };
+    if (transient.has(result.state)) {
+      const attempts = sync.attempts + 1;
+      if (result.state === 'rate_limited' && result.retryAt > now()) {
+        return commit(entry, { sync: { ...sync, state: 'waiting_telegram', waitUntil: result.retryAt, reason: 'rate_limited', updatedAt: now() } });
+      }
+      if (attempts <= 8) return commit(entry, { sync: { ...sync, attempts, state: 'waiting_connector',
+        waitUntil: now() + Math.min(30_000, 1000 * 2 ** (attempts - 1)), reason: result.state === 'busy' ? 'busy' : 'connector_unavailable',
+        updatedAt: now() } });
+      return end('failed', 'connector_unavailable');
+    }
+    if (blocked.has(result.state) || result.state === 'forum_unavailable') return end('blocked', result.state);
+    if (reconciliation.has(result.state)) return restart(result.state);
+    const forum = result.state === 'forum_page' && forumResponse('forum_page', result.forum);
+    if (!forum || forum.channelId !== root.scopeId || forum.topicId !== root.topicId) return restart('forum_changed');
+    const view = await viewFor(root, sync.gen);
+    if (forum.next && (view.cursors.has(forum.next) || forum.next === sync.cursor)) return restart('repeated_page');
+    const posts = forum.posts;
+    let lowest = sync.lowest;
+    for (const post of posts) {
+      // Strictly decreasing across the whole read: anything else means the order assumption does not hold.
+      if (lowest !== null && post.id >= lowest) return restart('order');
+      lowest = post.id;
+    }
+    const newer = posts.filter(post => post.id > sync.after && !view.ids.has(post.id));
+    const older = posts.filter(post => post.id <= sync.after);
+    const crossing = older.length > 0 || !forum.next;
+    const revisions = older.slice(0, Math.max(0, sync.overlap - sync.revisited)).filter(post => !view.ids.has(post.id));
+    const rows = [...newer, ...revisions];
+    if (!crossing && sync.gen.pages + 1 >= limits.deltaPages) return end('failed', 'reconciliation_required', { cause: 'page_limit', needsFull: true });
+    let gen = sync.gen;
+    let appended = null;
+    if (rows.length) {
+      appended = await appendPage(entry, { state: 'forum_page', forum: { ...forum, next: null, posts: rows } }, forum, sync.gen);
+      if (!appended) return end('failed', 'storage_limit');
+      gen = appended.gen;
+    }
+    await failpoint('sync_page_written');
+    const newest = newestOf([], [...newer, { id: sync.newest }]);
+    const progress = { added: sync.added + newer.length, revisited: sync.revisited + revisions.length };
+    let saved;
+    if (crossing) {
+      const completed = { id: sync.id, base: sync.base, prev: sync.prev, after: sync.after, through: newest, gen,
+        pages: gen.pages, rows: gen.rows, ...progress, completedAt: now() };
+      const kept = [...(root.deltas ?? []).filter(delta => sameBase(delta.base, sync.base)), completed];
+      const dropped = kept.slice(0, Math.max(0, kept.length - limits.deltas));
+      saved = await commit(entry, { sync: undefined, deltas: kept.slice(-limits.deltas),
+        frontier: { through: newest, at: now(), delta: sync.id },
+        syncResult: { state: 'completed', delta: sync.id, at: now(), added: progress.added } }, dropped.map(delta => delta.gen));
+    } else {
+      saved = await commit(entry, { sync: { ...sync, gen, cursor: forum.next, attempts: 0, state: 'queued', newest, lowest, ...progress,
+        reason: undefined, updatedAt: now() } });
+    }
+    if (saved && appended) appended.commitView();
+    return saved || end('failed', 'storage_limit');
+  }
+
+  const scopeOfRoot = root => root.topicId !== undefined ?
+    { kind: 'publications', origin: root.origin, channelId: root.scopeId, topicId: root.topicId } :
+    { kind: 'directory', origin: root.origin, channelId: root.scopeId };
+
+  async function genPage(root, gen, ordinal) {
+    const files = filesOf(root.id);
+    const scope = physicalScope(root);
+    const view = await viewFor(root, gen);
+    const manifest = await files.readManifest(scope, gen.generation, ordinal, view.digests.get(ordinal));
+    return (await files.readSegment(scope, gen.generation, ordinal, manifest.value.segment.digest)).value;
+  }
+
+  // Delta evidence (format rhea-inventory-delta-v1): one page of a completed delta of the current baseline. It is
+  // never a traversal: it can add or update occurrences and says nothing about posts it did not observe.
+  async function deltaEvidence(id, { delta, page = 0 } = {}) {
+    const entry = records.get(id);
+    const root = entry?.root;
+    if (!entry || entry.legacy || entry.status !== 'ok' || !root.baseline?.complete || !allowed(entry) || root.topicId === undefined) return null;
+    const base = watermarkOf(root.baseline);
+    const found = (root.deltas ?? []).find(item => item.id === delta && sameBase(item.base, base));
+    if (!found) return null;
+    if (!Number.isSafeInteger(page) || page < 0 || page >= Math.max(1, found.pages)) return null;
+    const stored = found.pages ? await genPage(root, found.gen, page + 1) : null;
+    const occurrences = (stored ? rowsOf(stored) : []).map(row => ({ origin: root.origin, channelId: root.scopeId, topicId: root.topicId,
+      messageId: row.id, kind: row.kind, ...(row.filename && { filename: row.filename }), ...(row.sizeBytes !== undefined && { sizeBytes: row.sizeBytes }),
+      ...(row.albumId && { albumId: row.albumId }), ...(row.replyToId && { replyToId: row.replyToId }) }));
+    return { format: 'rhea-inventory-delta-v1', kind: 'delta', scope: scopeOfRoot(root), base, deltaId: found.id, prev: found.prev,
+      range: { after: found.after, through: found.through }, count: found.rows, added: found.added, pages: found.pages, page,
+      next: page + 1 < found.pages ? page + 1 : null, completedAt: found.completedAt, occurrences };
+  }
+
+  // Owner-facing state of incremental reads, without titles, filenames or cursors.
+  function syncStatus(id) {
+    const entry = records.get(id);
+    if (!entry || entry.legacy || !allowed(entry)) return null;
+    const root = entry.root;
+    const base = root.baseline?.complete ? watermarkOf(root.baseline) : null;
+    return { id, scope: scopeOfRoot(root), incremental: root.topicId !== undefined,
+      fullCompletedAt: root.baseline?.complete?.at ?? null,
+      frontierAt: root.frontier?.at ?? null,
+      sync: root.sync ? { state: root.sync.state, reason: root.sync.reason ?? null, pages: root.sync.gen.pages, waitUntil: root.sync.waitUntil ?? null } : null,
+      last: root.syncResult ?? null,
+      deltas: (root.deltas ?? []).filter(delta => sameBase(delta.base, base)).map(delta => ({ deltaId: delta.id, pages: delta.pages,
+        count: delta.rows, added: delta.added, completedAt: delta.completedAt })),
+      policy: autoSync.mode, nextDue: autonomousDue(entry) };
+  }
+
+  async function synchronize(id, options) {
+    const entry = records.get(id);
+    if (!entry || entry.legacy || !allowed(entry)) return { refused: 'not_found' };
+    if (entry.root.topicId === undefined) return { refused: 'full_only' };
+    if (!syncable(entry)) return { refused: entry.root.candidate ? 'full_in_progress' : 'not_completed' };
+    const started = await startSync(entry, options);
+    schedule();
+    return started;
+  }
+
   // The evidence contract for the collection index (Convergence): the last completed traversal of one scope,
   // read from its confirmed generation only, one stored page at a time so a large scope is never held in
   // memory. A candidate, a consolidated baseline or a partial run never produces evidence. `watermark`
@@ -952,9 +1212,13 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         { kind: 'directory', origin: root.origin, channelId: root.scopeId };
       if (!approved(scope)) continue;
       const gen = root.baseline;
-      rows.push({ operationId: root.id, scope, coverage: gen.rows ? 'verified' : 'empty',
-        watermark: { runId: gen.complete.runId, generation: gen.generation, head: gen.head, completedAt: gen.complete.at },
-        pages: gen.pages, count: gen.rows, inProgress: Boolean(root.candidate?.pages) });
+      const base = watermarkOf(gen);
+      const deltas = (root.deltas ?? []).filter(delta => sameBase(delta.base, base));
+      rows.push({ operationId: root.id, scope, coverage: gen.rows ? 'verified' : 'empty', watermark: base,
+        pages: gen.pages, count: gen.rows, inProgress: Boolean(root.candidate?.pages),
+        // Completed deltas of this watermark, oldest first: identities and counts only.
+        ...(deltas.length && { deltas: deltas.map(delta => ({ deltaId: delta.id, prev: delta.prev, pages: delta.pages,
+          count: delta.rows, completedAt: delta.completedAt })) }) });
     }
     return rows.sort((a, b) => a.operationId.localeCompare(b.operationId));
   }
@@ -986,7 +1250,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         continue;
       }
       if (entry.legacy || entry.status !== 'ok') continue;
-      const keep = new Map(live(entry.root).map(gen => ['g' + gen.generation, gen]));
+      const keep = new Map(heldGenerations(entry.root).map(gen => ['g' + gen.generation, gen]));
       for (const child of names) {
         const at = join(path, child.name);
         if (!child.isDirectory()) {
@@ -1047,6 +1311,9 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       preflight: () => serially(async () => { await load(); return preflight(); }),
       evidence: (id, options) => serially(async () => { await load(); return evidence(id, options); }),
       evidenceIndex: approved => serially(async () => { await load(); return evidenceIndex(approved); }),
+      deltaEvidence: (id, options) => serially(async () => { await load(); return deltaEvidence(id, options); }),
+      synchronize: (id, options) => serially(async () => { await load(); return synchronize(id, options); }),
+      syncStatus: id => serially(async () => { await load(); return syncStatus(id); }),
       pruneCandidates: () => serially(async () => { await load(); return pruneCandidates(); }),
       prune: ({ token } = {}) => serially(async () => { await load(); return prune(token); }),
     },
