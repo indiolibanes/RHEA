@@ -141,3 +141,8 @@ Center polls one endpoint instead of each panel polling its own.
    as a state.
 2. `/v1/operations` over inventory, rebuild and check.
 3. The Operations Center UI (Sol).
+
+## Foundation II implementation
+
+See [Durable Telegram inventory and Operations Center](telegram-inventory-operations.md)
+for the inventory contract, state authority, Private integration and review checklist.

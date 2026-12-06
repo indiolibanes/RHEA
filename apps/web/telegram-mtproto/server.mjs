@@ -78,11 +78,11 @@ export function configuration(env) {
   const cloud = cloudId && !invalidCloud ? { channelId: cloudId, inviteHash: cloudHash } :
     forum && { ...forum, readOnly: true };
   const rebuildEnabled = Boolean(forumId && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot');
-  if (rebuildEnabled && env.RAILWAY_ENVIRONMENT_ID) {
+  if (forumId && env.RAILWAY_ENVIRONMENT_ID) {
     const mount = env.RAILWAY_VOLUME_MOUNT_PATH;
     const directory = isAbsolute(mount ?? '') && relative(mount, dirname(env.RHEA_TELEGRAM_SESSION_FILE));
     if (directory === false || isAbsolute(directory) || directory === '..' || directory.startsWith('..' + sep)) {
-      throw new Error('Telegram reconstruction requires the session and journal on the Railway Volume.');
+      throw new Error('Telegram operations require the session and journals on the Railway Volume.');
     }
   }
   return {
@@ -109,6 +109,7 @@ function start() {
   const store = sessionStore(config.file, config.encryptionKey, [config.actor, config.ownerId, config.channelId, config.apiId]);
   const handle = mtprotoControl(config, store, telegramClient(config));
   void handle.resumeRebuilds();
+  void handle.startInventory()?.catch(() => console.warn('[rhea-telegram] inventory recovery unavailable'));
   createServer({ requestTimeout: 12_000, headersTimeout: 8000, maxHeaderSize: 8192 }, async (incoming, outgoing) => {
     try {
       if (!incoming.url?.startsWith('/') || incoming.url.startsWith('//')) throw new Error('Invalid request target.');

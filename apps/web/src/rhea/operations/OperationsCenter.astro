@@ -1,0 +1,39 @@
+<div class="operations-center" lang="en" data-operations-center>
+  <button type="button" class="operations-toggle" aria-haspopup="dialog" data-open>Operations</button>
+  <dialog aria-label="Operations Center">
+    <header>
+      <h2>Operations Center</h2>
+      <button type="button" data-close aria-label="Close Operations Center">Close</button>
+    </header>
+    <p role="status" data-summary></p>
+    <div class="operations-actions">
+      <button type="button" data-start="primary">Scan primary topics</button>
+      <button type="button" data-start="backup">Scan backup topics</button>
+    </div>
+    <ul data-list></ul>
+    <button type="button" data-more hidden>Show older operations</button>
+  </dialog>
+</div>
+<script>
+  import './center.mjs';
+</script>
+<style>
+  .operations-center { color-scheme: dark; }
+  button { font: inherit; color: inherit; border: 1px solid #6c947d; border-radius: .5rem; background: #19372c; padding: .6rem .9rem; min-height: 44px; cursor: pointer; }
+  button:focus-visible, summary:focus-visible { outline: 3px solid #a2eabb; outline-offset: 3px; }
+  button:disabled { opacity: .65; cursor: wait; }
+  [hidden] { display: none; }
+  .operations-toggle { position: fixed; inset: auto 1rem max(1rem, env(safe-area-inset-bottom)) auto; z-index: 10; color: #f1fff6; box-shadow: 0 .35rem 1.8rem #0008; }
+  dialog { width: min(42rem, calc(100% - 2rem)); max-height: min(85dvh, 48rem); padding: clamp(1rem, 3vw, 1.75rem); border: 1px solid #6c947d; border-radius: 1rem; background: #13271f; color: #f1fff6; box-sizing: border-box; }
+  dialog::backdrop { background: #09130ec9; }
+  h2 { font-size: 1.4rem; margin: 0; }
+  header, .operations-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+  header { justify-content: space-between; }
+  [data-summary], li :global(p) { color: #d3e8d9; }
+  ul { list-style: none; padding: 0; display: grid; gap: .75rem; }
+  [data-list] > :global(li) { overflow-wrap: anywhere; border: 1px solid #5d816c; border-radius: .65rem; padding: .8rem; }
+  li :global(summary) { cursor: pointer; padding: .25rem 0; }
+  li :global(progress) { display: block; margin: .45rem 0; max-width: 100%; accent-color: #a2eabb; }
+  li :global(.operation-buttons) { display: flex; flex-wrap: wrap; gap: .45rem; }
+  @media (prefers-reduced-motion: reduce) { li :global(progress) { visibility: hidden; } }
+</style>
