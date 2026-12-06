@@ -88,16 +88,19 @@ async function authorizedScopes(security) {
   return visible;
 }
 
-const generation = async (visible, actor, filters) => stamp([collectionContract, actor, filters, 'origin_scope_item',
-  visible.map(({ row, token }) => [row.scope_key, row.approved_at, row.available, token, row.history_run, row.history_seq])]);
+// The published annotation revision of each scope joins the fingerprint (Foundation IV-A): a search started before
+// a correction ends with 'changed' instead of mixing semantic results of two revisions.
+const generation = async (visible, actor, filters, revisions = null) => stamp([collectionContract, actor, filters, 'origin_scope_item',
+  visible.map(({ row, token }) => [row.scope_key, row.approved_at, row.available, token, row.history_run, row.history_seq]), revisions]);
 
-function occurrence(item, source, annotation) {
+function occurrence(item, source, annotation, materialized) {
   const { scope, row, token } = source;
   const ref = item.messageId ?? item.topicId;
   const isMessage = item.messageId != null;
-  // Seeded annotations are only accepted from a private, generation-pinned source.
+  // Seeded annotations are only accepted from a private, generation-pinned source; materialized ones only from
+  // the Foundation IV-A provider (eligible at the published generation).
   // Real registry identity is deliberately not joined by title or by an unpinned work ID.
-  const meta = item.messageId && annotation?.(scope, token, ref);
+  const meta = item.messageId && (materialized ? materialized.get(item.messageId) : annotation?.(scope, token, ref));
   const category = categories.includes(meta?.category) ? meta.category : 'unclassified';
   const identity = identities.includes(meta?.identity) ? meta.identity : 'unclassified';
   const title = clean(meta?.title) ?? clean(item.title) ?? clean(item.filename) ?? 'Untitled publication';
@@ -187,7 +190,7 @@ async function operationReadout(db, visible, readerStatus) {
 }
 
 export async function collectionRequest(request, options) {
-  const { actor, owner, db, membership, secret, annotation, enabled, now = Date.now } = options;
+  const { actor, owner, db, membership, secret, annotation, annotations, enabled, now = Date.now } = options;
   if (!enabled) return respond(404, { state: 'unsupported' });
   if (!actor || actor !== owner) return respond(403, { state: 'access_unavailable' });
   if (request.method !== 'GET') return respond(405, { state: 'invalid_request' });
@@ -205,7 +208,8 @@ export async function collectionRequest(request, options) {
     const security = { db, scopes: ordered, actor, membership };
     const visible = await authorizedScopes(security);
     if (!visible.length) return cursor ? respond(409, { state: 'changed' }) : respond(403, { state: 'access_unavailable' });
-    const fingerprint = await generation(visible, actor, filters);
+    const revisions = annotations ? await annotations.revisions(visible) : null;
+    const fingerprint = await generation(visible, actor, filters, revisions);
     const key = await cursorKey(secret);
     const prior = cursor ? await open(key, cursor) : null;
     const time = now();
@@ -224,10 +228,11 @@ export async function collectionRequest(request, options) {
       const page = await scopePage(db, source.scope, { run: source.token, after });
       if (page.state !== 'ok' || page.run !== source.token) return respond(409, { state: 'changed' });
       let consumed = 0;
+      const materialized = annotations ? await annotations.forPage(source, page.items) : null;
       for (const item of page.items) {
         consumed++;
         after = item.messageId ?? item.topicId;
-        const entry = occurrence(item, source, annotation);
+        const entry = occurrence(item, source, annotation, materialized);
         if (matches(entry, filters)) items.push(entry);
         if (items.length === pageSize) break;
       }
@@ -237,12 +242,14 @@ export async function collectionRequest(request, options) {
       }
     }
     const operations = cursor ? [] : await operationReadout(db, visible, options.readerStatus);
-    if (fingerprint !== await generation(await authorizedScopes(security), actor, filters)) {
+    const recheck = await authorizedScopes(security);
+    if (fingerprint !== await generation(recheck, actor, filters, annotations ? await annotations.revisions(recheck) : null)) {
       return respond(409, { state: 'changed' });
     }
     // The external membership calls may have yielded while a local approval or pointer changed.
     const closing = await approvedScopes({ ...security, scopes: visible.map(source => source.scope) });
-    if (fingerprint !== await generation(closing, actor, filters) || (prior && prior.expires <= now())) {
+    if (fingerprint !== await generation(closing, actor, filters, annotations ? await annotations.revisions(closing) : null) ||
+        (prior && prior.expires <= now())) {
       return respond(409, { state: 'changed' });
     }
     // Preserve the original expiry across continuation; the browser cannot extend a snapshot.
