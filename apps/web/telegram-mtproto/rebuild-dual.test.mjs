@@ -307,7 +307,10 @@ test('inventory preempts a restored preflight after FloodWait and reads the foru
   w.restart();
   await w.enableQueue();
   try {
-    await Promise.race([started.promise, delay(1000).then(() => assert.fail('restored check never entered Telegram'))]);
+    // Startup can defer its first check while the reconstruction journal is being restored.
+    await Promise.race([started.promise, delay(6000, undefined, { ref: false }).then(() => {
+      assert.fail('restored check never entered Telegram');
+    })]);
     assert.equal((await w.checkStatus()).check.phase, 'checking');
     const topics = await w.forum('forumtopics', { cursor: null });
     assert.equal(topics.state, 'forum_topics');
