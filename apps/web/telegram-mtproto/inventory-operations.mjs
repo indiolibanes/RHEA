@@ -940,6 +940,25 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     next: page + 1 < gen.pages ? page + 1 : null, occurrences };
   }
 
+  // Discovery for the evidence gateway: operations whose confirmed generation is a completed traversal, with
+  // their scope, watermark and counts only (no titles, cursors or rows). `scopes` limits it to approved scopes.
+  function evidenceIndex(approved = () => false) {
+    const rows = [];
+    for (const entry of records.values()) {
+      const root = entry.root;
+      if (entry.legacy || entry.status !== 'ok' || !allowed(entry) || !root.baseline?.complete) continue;
+      const scope = root.topicId !== undefined ?
+        { kind: 'publications', origin: root.origin, channelId: root.scopeId, topicId: root.topicId } :
+        { kind: 'directory', origin: root.origin, channelId: root.scopeId };
+      if (!approved(scope)) continue;
+      const gen = root.baseline;
+      rows.push({ operationId: root.id, scope, coverage: gen.rows ? 'verified' : 'empty',
+        watermark: { runId: gen.complete.runId, generation: gen.generation, head: gen.head, completedAt: gen.complete.at },
+        pages: gen.pages, count: gen.rows, inProgress: Boolean(root.candidate?.pages) });
+    }
+    return rows.sort((a, b) => a.operationId.localeCompare(b.operationId));
+  }
+
   // Files that no committed root references, in operations whose state is known: candidates for approved
   // maintenance. Operations that are unreadable, read-only for review (blocked, integrity failure, exported) or
   // served from v1 are left out, so evidence is never removed while it is being examined.
@@ -1027,6 +1046,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       exportLegacy: id => serially(async () => { await load(); return exportLegacy(id); }),
       preflight: () => serially(async () => { await load(); return preflight(); }),
       evidence: (id, options) => serially(async () => { await load(); return evidence(id, options); }),
+      evidenceIndex: approved => serially(async () => { await load(); return evidenceIndex(approved); }),
       pruneCandidates: () => serially(async () => { await load(); return pruneCandidates(); }),
       prune: ({ token } = {}) => serially(async () => { await load(); return prune(token); }),
     },

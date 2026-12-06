@@ -63,7 +63,8 @@ Rules for the importer:
 
 ## Foundation III implementation contract
 
-The isolated prototype is in `foundation-iii.md` (branch `feat/foundation-convergence-index`). It refines the
+The isolated prototype is in `foundation-iii.md`, and the transport and ingestion engine are in
+`convergence-transport.md` (both on branch `feat/foundation-convergence-index`). It refines the
 schema below: non-null scope keys with an explicit kind, per-run snapshots published by a pointer swap, a
 permanent registry with history, and a separate logical-identity migration. Where the two differ, the prototype
 and its tests are authoritative.

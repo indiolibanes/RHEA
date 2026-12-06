@@ -350,11 +350,14 @@ test('reads use indexes, the view cannot write, and the authorized handler check
   const run = (await view(s.db, scope)).run;
   const plans = [
     s.local.plan('SELECT item_id FROM snapshot_item WHERE run_key = ? AND item_id > ? ORDER BY item_id LIMIT 101', run, 0),
-    s.local.plan("SELECT message_id FROM occurrence WHERE scope_key = ? AND last_run <> ? AND removed_run IS NULL ORDER BY message_id LIMIT 400", scopeKey(scope), run),
+    s.local.plan('SELECT message_id FROM occurrence WHERE scope_key = ? AND removed_run IS NULL AND message_id > ? ORDER BY message_id LIMIT 400', scopeKey(scope), 0),
+    s.local.plan(`SELECT message_id FROM occurrence WHERE scope_key = ? AND removed_run IS NULL AND message_id > ? AND message_id <= ?
+      AND NOT EXISTS (SELECT 1 FROM snapshot_item i WHERE i.run_key = ? AND i.item_id = occurrence.message_id)`, scopeKey(scope), 0, 400, run),
     s.local.plan('SELECT published_run FROM scope WHERE scope_key = ?', scopeKey(scope)),
   ];
   for (const plan of plans) assert.ok(plan.every(line => !/^SCAN (snapshot_item|occurrence|scope)\b/.test(line)), plan.join(' / '));
-  assert.ok(plans[1].some(line => /occurrence_scope/.test(line)), plans[1].join(' / '));
+  assert.ok(plans[1].some(line => /occurrence_scope_live/.test(line)), plans[1].join(' / '));
+  assert.ok(plans[2].some(line => /occurrence_scope_live/.test(line)) && plans[2].some(line => /SEARCH i USING PRIMARY KEY/.test(line)), plans[2].join(' / '));
   // The view works through a binding that refuses writes.
   assert.equal((await view(s.local.reader, scope)).items.length, 300);
   assert.throws(() => s.local.reader.prepare('DELETE FROM occurrence'));

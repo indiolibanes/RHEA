@@ -84,7 +84,9 @@ export function localD1({ path = ':memory:', migrations, queriesPerInvocation = 
       if (/^\s*(SELECT|WITH|EXPLAIN)\b/i.test(sql)) return { success: true, results: prepared.all(...params).map(row => ({ ...row })), meta: { changes: 0 } };
       const result = prepared.run(...params);
       metrics.rowsWritten += Number(result.changes);
-      return { success: true, results: [], meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+      // rows_written here is SQLite's change count: D1 also counts index entries, so real figures are higher.
+      return { success: true, results: [], meta: { changes: Number(result.changes), rows_written: Number(result.changes),
+        last_row_id: Number(result.lastInsertRowid), emulated: true } };
     }
     return self;
   }

@@ -548,3 +548,30 @@ test('cancelling an inventory RPC beside a batch lets the batch continue and clo
   assert.equal(await next, 'new');
   assert.equal(state.connections, 2, 'that connection was not handed out again');
 });
+
+test('the evidence gateway is separate: the connector key does not open it and its key opens nothing else', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'rhea-evidence-route-'));
+  try {
+    const gatewayKey = 'g'.repeat(43);
+    const config = { ...testConfig, file: join(folder, 'session.enc'), encryptionKey: randomBytes(32), forum: { channelId: '4100' },
+      evidenceGateway: { key: gatewayKey, scopes: new Set(['publications:primary:4100:7']) } };
+    const store = sessionStore(config.file, config.encryptionKey, ['test'], 64 * 1024);
+    const handle = mtprotoControl(config, store, async () => ({ state: 'disconnected' }), () => Date.now());
+    // The connector's credentials on a gateway route: refused by the gateway's own authentication.
+    const withConnector = await handle(new Request('https://mtproto.example.test/v1/evidence', {
+      headers: { Authorization: 'Bearer ' + testConfig.key, 'X-Rhea-Access-Subject': testConfig.actor } }));
+    assert.equal(withConnector.status, 401);
+    assert.equal((await withConnector.json()).contract, 'rhea-evidence-gateway-v1');
+    // The gateway key as a bearer token on the operations and connector routes: refused there.
+    for (const path of ['/v1/operations', '/v1/status']) {
+      const response = await handle(new Request('https://mtproto.example.test' + path, { headers: { Authorization: 'Bearer ' + gatewayKey,
+        'X-Rhea-Access-Subject': testConfig.actor } }));
+      assert.ok([401, 403].includes(response.status) || (await response.clone().json()).state === 'not_allowed', path);
+    }
+    // Without a gateway configuration the route does not exist.
+    const disabled = mtprotoControl({ ...config, evidenceGateway: null }, store, async () => ({ state: 'disconnected' }), () => Date.now());
+    assert.equal((await disabled(new Request('https://mtproto.example.test/v1/evidence'))).status, 404);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

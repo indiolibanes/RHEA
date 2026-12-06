@@ -31,6 +31,12 @@ jobs:
       - name: Test the web app and gateway
         working-directory: apps/web
         run: npm test
+      - name: Validate the collection index on Cloudflare's local D1 runtime (Miniflare)
+        working-directory: apps/web
+        run: |
+          mkdir -p "$RUNNER_TEMP/miniflare"
+          npm install --prefix "$RUNNER_TEMP/miniflare" --no-audit --no-fund --no-save miniflare@4 > /dev/null
+          MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/miniflare-check.mjs
       - name: Test the isolated Telegram MTProto adapter
         working-directory: apps/web/telegram-mtproto
         run: |

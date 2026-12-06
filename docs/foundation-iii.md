@@ -1,7 +1,8 @@
 # Foundation III — Convergence prototype
 
-Status: an isolated prototype on branch `feat/foundation-convergence-index`. Nothing is provisioned, imported,
-migrated or deployed. Production needs the owner's decision (see the end of this document). The design rules
+Status: an isolated prototype on branch `feat/foundation-convergence-index` (PR #178). Foundation III-C added the
+Secure Evidence Gateway, the remote adapter, the ingestion engine, write budgeting and lease fencing on the same
+branch: see `convergence-transport.md`. Nothing is provisioned, imported, migrated or deployed. Production needs the owner's decision (see the end of this document). The design rules
 are in `convergence-index-design.md`; this document records what was built, how it behaves and what it costs.
 
 ## What is here
@@ -14,7 +15,11 @@ are in `convergence-index-design.md`; this document records what was built, how 
 | `apps/web/convergence/view.mjs` | Read path: one scope's published page, coverage by origin, an authorized view handler (not wired to a route) |
 | `apps/web/convergence/identity.mjs` | Topic identity through title changes, provider-confirmed and provisional title matches, links to release versions |
 | `apps/web/convergence/testing/local-d1.mjs` | Local D1 stand-in on SQLite (`node:sqlite`) with D1's per-query limits, batch transactions, a per-invocation query budget, crash injection and a read-only binding |
-| `apps/web/convergence/testing/capacity.mjs` | Capacity measurement |
+| `apps/web/convergence/testing/capacity.mjs`, `scenarios.mjs` | Capacity and per-scenario write measurements |
+| `apps/web/convergence/migrations/0003_ingestion.sql` | Lease epoch and fence, approved scopes, ingestion jobs, daily budget, live-item indexes |
+| `apps/web/convergence/gateway-client.mjs`, `ingestion.mjs`, `worker/` | Remote adapter, job engine and budget, the importer Worker (template, not deployed) |
+| `apps/web/telegram-mtproto/evidence-gateway.mjs` | The reader's Secure Evidence Gateway |
+| `apps/web/convergence/testing/miniflare-check.mjs` | Checks on Cloudflare's local D1 runtime (run in CI) |
 | `apps/web/tests/convergence-index.test.mjs`, `convergence-reader.test.mjs` | Fixtures and an integration test against the published reader's `maintenance.evidence` |
 
 The code lives outside `src/rhea/` on purpose: it is not part of the interface mirrored to the Private.
@@ -42,8 +47,9 @@ The code lives outside `src/rhea/` on purpose: it is not part of the interface m
 
 For one scope, `importScope({ operationId, scope })`:
 
-1. **Writer lease.** The scope row is leased (`writer`, `writer_until`), renewed page by page. A competing import
-   or a restarted worker waits for the lease to expire. Publication also checks the lease.
+1. **Writer lease and fence.** The scope row is leased (`writer`, `writer_until`), renewed page by page. A
+   competing import or a restarted worker waits for the lease to expire. Since III-C, every mutation is fenced by
+   the lease epoch, so a writer whose lease was taken changes nothing.
 2. **Access.** The live membership check runs before any evidence is read and again before publication. Losing
    access abandons the run (`denied`) and marks the scope unavailable. The published run and the history do not
    change, and readers get nothing from that scope until access returns.
@@ -61,9 +67,11 @@ For one scope, `importScope({ operationId, scope })`:
    pointer moved, nothing changes (`stale`). Until the swap, readers see the previous run.
 6. **Reconciliation.** This step brings the permanent registry to the published run in bounded, resumable steps
    of 400 items:
-   - first and last observation, `appeared`, `reappeared` and `retitled`;
-   - then tombstones: items of the same scope that this complete traversal did not find are marked
-     `removed`, with the run and the time they were found absent.
+   - `appeared`, `reappeared` and `retitled` events, with a registry row written only when the item is new, came
+     back or changed. Since III-C, `last_run` is the last run that added, changed or restored the item; that an
+     item is still present is shown by its being in the published snapshot.
+   - then tombstones: the scope's live items are walked in ID order with a cursor, and those absent from this
+     complete traversal's snapshot are marked `removed`, with the run and the time they were found absent.
 
    Partial, stale, denied, unauthorized and cross-scope evidence never reaches this step, so it never creates
    tombstones. `scope.history_run` shows how far the registry has caught up.
