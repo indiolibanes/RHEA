@@ -108,7 +108,7 @@ function occurrence(item, source, annotation, materialized) {
     key: [scope.origin, scope.channelId, scope.topicId ?? 'directory', ref].join(':'),
     workKey: clean(meta?.workKey) ?? [scope.origin, scope.channelId, scope.topicId ?? 'directory', ref].join(':'),
     title, alternateTitle: clean(meta?.alternateTitle), category, identity, letter: letter(title),
-    season: ordinal(meta?.season), episode: ordinal(meta?.episode), episodeTitle: clean(meta?.episodeTitle),
+    season: meta?.season === 0 ? 0 : ordinal(meta?.season), episode: ordinal(meta?.episode), episodeTitle: clean(meta?.episodeTitle),
     release: clean(meta?.release), releaseKey: clean(meta?.releaseKey),
     edition: clean(meta?.edition), slotKey: clean(meta?.slotKey), filename: clean(item.filename),
     sizeBytes: ordinal(item.sizeBytes), recent: item.recent === true,

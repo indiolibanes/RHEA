@@ -106,7 +106,7 @@ export async function storeBench(db, { count, scope, catalog, file }) {
   });
   const head = await db.prepare("SELECT h.decision_id, h.message_id, d.annotation_id FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id WHERE h.scope_key = ? AND h.field = 'work' LIMIT 1").bind(key).first();
   await measure('human_correction', metered => decide(metered, { scopeKey: key, messageId: head.message_id, field: 'work', expected: head.decision_id,
-    action: 'confirm', annotationId: head.annotation_id, reviewer: 'bench', decisionId: 'dec:bench-1', at: Date.now(), owner, authorized: async () => true }));
+    action: 'confirm', annotationId: head.annotation_id, decisionId: 'dec:bench-1' }, { principal: 'bench', owner, budget:{dailyRows:1e12,reserve:0}, authorized: async () => true }));
   await measure('replay', recognize);
   return results;
 }

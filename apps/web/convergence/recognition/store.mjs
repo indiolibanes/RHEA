@@ -30,12 +30,13 @@ const revisionBump = (db, scopeKey, at) => db.prepare(`INSERT INTO annotation_re
   ON CONFLICT (scope_key) DO UPDATE SET revision = revision + 1, updated_at = excluded.updated_at`).bind(scopeKey, at);
 
 // Daily D1 budget shared with ingestion (budget_day): recognition reserves its writes before it makes them.
-export async function reserveWrites(db, rows, { now = Date.now(), dailyRows = 5000, reserve = 2000 } = {}) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  await db.prepare('INSERT INTO budget_day (day, limit_rows, updated_at) VALUES (?, ?, ?) ON CONFLICT (day) DO NOTHING').bind(day, dailyRows, now).run();
-  const result = await db.prepare(`UPDATE budget_day SET estimated = estimated + ?, updated_at = ? WHERE day = ? AND exhausted_at IS NULL
-    AND max(estimated, reported) + ? <= min(limit_rows, ?) - ?`).bind(rows, now, day, rows, dailyRows, reserve).run();
-  return result.meta.changes === 1;
+export function budgetReservation(db,rows,at,{dailyRows:limit=5000,reserve=2000}={}) {
+  const day = new Date(at).toISOString().slice(0,10);
+  return [
+    db.prepare('INSERT INTO budget_day(day,limit_rows,updated_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(day,limit,at),
+    db.prepare(`INSERT INTO review_budget_fence(ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM budget_day
+      WHERE day=? AND exhausted_at IS NULL AND max(estimated,reported)+?<=min(limit_rows,?)-?)`).bind(day,rows,limit,reserve),
+    db.prepare('UPDATE budget_day SET estimated=estimated+?,updated_at=? WHERE day=?').bind(rows,at,day)];
 }
 
 export async function inputsFor(db, scopeKey, messages) {
@@ -135,50 +136,92 @@ export function contractRecord(annotation, decision) {
 //   reject   the target annotation's value is wrong for this evidence (it is never regenerated from it)
 //   correct  a reviewer-supplied value replaces the head (the previous head value is rejected on this evidence)
 // This module has no route: the review service (Sol, IV-B) must call it behind owner authentication.
-export async function decide(db, request) {
-  const { scopeKey, messageId, field, expected = null, action, reviewer, reason = null, decisionId, at, owner, authorized } = request;
-  if (!decisionFields.includes(field) || !['confirm', 'reject', 'correct'].includes(action) || typeof reviewer !== 'string' || !reviewer.trim() ||
-      reviewer.length > 240 || typeof decisionId !== 'string' || !/^dec:[\w-]{3,64}$/.test(decisionId) || !Number.isSafeInteger(at) ||
-      !Number.isSafeInteger(messageId) || messageId <= 0 || (reason !== null && (typeof reason !== 'string' || reason.length > 500)) ||
-      (expected !== null && typeof expected !== 'string')) return { error: 'invalid_request' };
-  if (typeof authorized !== 'function' || await authorized() !== true) return { error: 'denied' };
-  const existing = await db.prepare('SELECT * FROM annotation_decision WHERE decision_id = ?').bind(decisionId).first();
-  if (existing) {
-    if (existing.scope_key !== scopeKey || existing.message_id !== messageId || existing.field !== field || existing.kind !== action) return { error: 'invalid_request' };
-    const head = await db.prepare('SELECT decision_id FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = ?').bind(scopeKey, messageId, field).first('decision_id');
-    return { outcome: head === decisionId ? 'applied' : 'superseded', replay: true, decision: decisionId };
+export async function grantFor(db, scopeKey, context) {
+  if (typeof context?.principal !== 'string' || !context.principal.trim() || context.principal.length > 240 ||
+      typeof context.owner !== 'string' || !context.owner || typeof scopeKey !== 'string' || !scopeKey ||
+      typeof context.authorized !== 'function') return null;
+  try {
+    if (await context.authorized(context.principal, scopeKey) !== true) return null;
+  } catch { return null; }
+  return db.prepare(`SELECT g.grant_id FROM review_grant g JOIN approved_scope a USING(scope_key)
+    WHERE g.scope_key=? AND a.approved_by=? AND a.revoked_at IS NULL`).bind(scopeKey,context.owner).first('grant_id');
+}
+
+// The server supplies identity, clock and verifier separately from the client payload.
+export async function decide(db, request, context) {
+  const { scopeKey, messageId, field, expected = null, action, reason = null, decisionId: clientKey } = request;
+  const grant = await grantFor(db, scopeKey, context);
+  if (!grant) return { error: 'denied' };
+  const reviewer = context.principal;
+  const at = context.now?.() ?? Date.now();
+  const finish = async result => (await grantFor(db, scopeKey, context)) === grant ? result : { error: 'denied' };
+  const common = ['scopeKey','messageId','field','expected','action','reason','decisionId'];
+  const keys = action === 'correct' ? [...common,'candidate','value','run','seq'] : [...common,'annotationId'];
+  if (Object.keys(request).some(key => !keys.includes(key)) || !decisionFields.includes(field) ||
+      !['confirm','reject','correct'].includes(action) || !Number.isSafeInteger(messageId) || messageId <= 0 ||
+      typeof clientKey !== 'string' || !/^dec:[\w-]{3,64}$/.test(clientKey) ||
+      (reason !== null && (typeof reason !== 'string' || reason.length > 500)) ||
+      (expected !== null && typeof expected !== 'string') ||
+      (action === 'correct' ? !['string','number'].includes(typeof request.value) || typeof request.candidate !== 'string' ||
+       typeof request.run !== 'string' || !Number.isSafeInteger(request.seq) : typeof request.annotationId !== 'string')) {
+    return finish({ error: 'invalid_request' });
   }
+  const hash = await digestOf([1,scopeKey,messageId,field,expected,action,reason,request.annotationId ?? null,
+    request.run ?? null,request.seq ?? null,request.candidate ?? null,request.value ?? null],64);
+  const lookup = () => db.prepare(`SELECT r.*, h.decision_id AS head FROM review_receipt r
+    JOIN annotation_decision d ON d.decision_id=r.decision_id
+    LEFT JOIN annotation_head h ON h.scope_key=d.scope_key AND h.message_id=d.message_id AND h.field=d.field
+    WHERE r.principal=? AND r.scope_key=? AND r.client_key=?`).bind(reviewer,scopeKey,clientKey).first();
+  const replay = receipt => finish(receipt.grant_id !== grant ? {error:'denied'} :
+    receipt.request_hash !== hash ? {error:'invalid_request'} :
+    {outcome:receipt.head === receipt.decision_id ? 'applied' : 'superseded', replay:true, decision:receipt.decision_id});
+  const existing = await lookup();
+  if (existing) return replay(existing);
+  const decisionId = 'dec:' + crypto.randomUUID();
   // The occurrence as it is now in the registry: the evidence the decision is bound to.
-  const scope = await db.prepare('SELECT origin, channel_id, topic_id FROM scope WHERE scope_key = ?').bind(scopeKey).first();
-  if (!scope) return { error: 'not_found' };
+  const scope = await db.prepare('SELECT * FROM scope WHERE scope_key = ? AND available=1 AND published_run=history_run AND published_seq=history_seq').bind(scopeKey).first();
+  if (!scope) return finish({ error: 'evidence_changed' });
   const row = await db.prepare(`SELECT * FROM occurrence WHERE origin = ? AND channel_id = ? AND topic_id IS ? AND message_id = ?`)
     .bind(scope.origin, scope.channel_id, scope.topic_id, messageId).first();
-  if (!row) return { error: 'not_found' };
+  if (!row || row.removed_run !== null) return finish({ error: 'not_found' });
   const evidence = await evidenceDigest({ origin: row.origin, channelId: row.channel_id, topicId: row.topic_id, messageId, kind: row.kind,
     filename: row.filename, sizeBytes: row.size_bytes, albumId: row.album_id });
   const current = await db.prepare(`SELECT h.decision_id, a.* FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
     JOIN annotation a ON a.annotation_id = d.annotation_id WHERE h.scope_key = ? AND h.message_id = ? AND h.field = ?`).bind(scopeKey, messageId, field).first();
-  if ((current?.decision_id ?? null) !== expected) return { error: 'conflict', head: current?.decision_id ?? null };
+  if ((current?.decision_id ?? null) !== expected) {
+    const concurrent = await lookup();
+    return concurrent ? replay(concurrent) : finish({error:'conflict'});
+  }
   let target;
   if (action === 'correct') {
+    if (request.run !== scope.published_run || request.seq !== scope.published_seq) return finish({error:'evidence_changed'});
     target = { scope_key: scopeKey, run_key: request.run, seq: request.seq, message_id: messageId, candidate: request.candidate,
       field, value: JSON.stringify(request.value), evidence_digest: evidence };
   } else {
     target = await db.prepare('SELECT * FROM annotation WHERE annotation_id = ? AND scope_key = ? AND message_id = ? AND field = ?')
       .bind(request.annotationId ?? '', scopeKey, messageId, field).first();
-    if (!target) return { error: 'not_found' };
+    if (!target) return finish({ error: 'not_found' });
     // A decision is bound to the evidence it was made on: the target must be about the occurrence as it is now.
-    if (target.evidence_digest !== evidence) return { error: 'evidence_changed' };
+    if (target.evidence_digest !== evidence) return finish({ error: 'evidence_changed' });
   }
   const reviewed = { scope: scopeKey, run: target.run_key, seq: target.seq, message: messageId, candidate: target.candidate, field,
     value: JSON.parse(target.value), state: action === 'reject' ? 'rejected' : 'confirmed', confidence: 1,
     provenance: { method: reviewMethod, version: reviewVersion, evidence: 'evidence:' + evidence, basedOn: target.annotation_id ?? null,
       ...(action === 'correct' && { corrects: current?.annotation_id ?? null }) } };
   const record = { schema: contractSchema, id: 'pending', ...reviewed, decision: { id: decisionId, at, previous: expected, reviewer } };
-  if (!validateAnnotation(record)) return { error: 'invalid_request' };
+  if (!validateAnnotation(record)) return finish({ error: 'invalid_request' });
   const id = await annotationId(reviewed, evidence);
   const statements = [
-    approvalFence(db, scopeKey, owner),
+    db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS (
+      SELECT 1 FROM review_grant g JOIN approved_scope a USING(scope_key)
+      WHERE g.scope_key=? AND g.grant_id=? AND a.revoked_at IS NULL AND a.approved_by=?)`)
+      .bind(scopeKey,grant,context.owner),
+    db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS (
+      SELECT 1 FROM scope s JOIN occurrence o ON o.scope_key=s.scope_key WHERE s.scope_key=?
+      AND s.available=1 AND s.published_run=? AND s.published_seq=? AND s.history_run=s.published_run AND s.history_seq=s.published_seq
+      AND o.message_id=? AND o.removed_run IS NULL AND o.kind IS ? AND o.filename IS ? AND o.size_bytes IS ? AND o.album_id IS ?
+      AND o.last_seen_at=? AND o.last_run=?)`).bind(scopeKey,scope.published_run,scope.published_seq,messageId,row.kind,row.filename,
+        row.size_bytes,row.album_id,row.last_seen_at,row.last_run),
     // Compare-and-swap: the head must still be what the reviewer saw.
     expected === null ?
       db.prepare('INSERT INTO lease_fence (ok) SELECT 0 WHERE EXISTS (SELECT 1 FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = ?)')
@@ -194,28 +237,43 @@ export async function decide(db, request) {
     db.prepare(`INSERT INTO annotation_head (scope_key, message_id, field, decision_id, human, updated_at) VALUES (?, ?, ?, ?, 1, ?)
       ON CONFLICT (scope_key, message_id, field) DO UPDATE SET decision_id = excluded.decision_id, human = 1, updated_at = excluded.updated_at`)
       .bind(scopeKey, messageId, field, decisionId, at),
+    db.prepare(`INSERT INTO review_receipt(principal,scope_key,client_key,grant_id,request_hash,decision_id)
+      VALUES(?,?,?,?,?,?)`).bind(reviewer,scopeKey,clientKey,grant,hash,decisionId),
     revisionBump(db, scopeKey, at),
   ];
   const rejectedValue = action === 'reject' ? target.value : action === 'correct' && current && current.value !== target.value ? current.value : null;
   if (rejectedValue !== null) statements.push(db.prepare(`INSERT INTO annotation_rejection (scope_key, message_id, field, value, evidence_digest, decision_id)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).bind(scopeKey, messageId, field, rejectedValue, evidence, decisionId));
+  if (await grantFor(db,scopeKey,context) !== grant) return {error:'denied'};
+  // Reserve conservatively inside the same batch, so a failed CAS consumes no budget.
+  statements.unshift(...budgetReservation(db,32,at,context.budget));
   try {
     await db.batch(statements);
   } catch (error) {
-    if (!/lease_lost/.test(String(error?.message ?? error))) throw error;
-    const head = await db.prepare('SELECT decision_id FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = ?').bind(scopeKey, messageId, field).first('decision_id');
-    const approved = await db.prepare('SELECT 1 AS ok FROM approved_scope WHERE scope_key = ? AND revoked_at IS NULL').bind(scopeKey).first('ok');
-    return approved ? { error: 'conflict', head: head ?? null } : { error: 'denied' };
+    if (await grantFor(db,scopeKey,context) !== grant) return {error:'denied'};
+    const committed = await lookup();
+    if (committed) return replay(committed);
+    if (/review_quota/.test(String(error?.message))) return finish({error:'waiting_quota'});
+    if (!/lease_lost|constraint/i.test(String(error?.message))) throw error;
+    return finish({error:'conflict'});
   }
-  return { outcome: 'applied', decision: decisionId, annotation: id, previous: expected };
+  return finish({ outcome: 'applied', decision: decisionId, annotation: id, previous: expected });
 }
 
-// Full history of one field of an occurrence, oldest first (review service only: includes reviewers).
-export async function fieldHistory(db, scopeKey, messageId, field) {
-  const rows = await db.prepare(`SELECT d.*, a.value, a.state, a.method, a.method_version FROM annotation_decision d JOIN annotation a ON a.annotation_id = d.annotation_id
-    WHERE d.scope_key = ? AND d.message_id = ? AND d.field = ? ORDER BY d.at, d.decision_id`).bind(scopeKey, messageId, field).all();
-  return rows.results.map(row => ({ decision: row.decision_id, kind: row.kind, reviewer: row.reviewer, reason: row.reason, at: row.at,
-    previous: row.previous, value: JSON.parse(row.value), state: row.state, method: row.method, version: row.method_version }));
+// Legacy records have no proven transition order. New events exist only for committed head changes.
+export async function fieldHistory(db, scopeKey, messageId, field, context) {
+  const grant = await grantFor(db,scopeKey,context);
+  if (!grant) return {error:'denied'};
+  const rows = await db.prepare(`WITH events AS (
+    SELECT d.decision_id AS successor,d.previous,NULL AS seq,'legacy' AS origin FROM review_legacy l
+    JOIN annotation_decision d USING(decision_id) WHERE d.scope_key=?1 AND d.message_id=?2 AND d.field=?3
+    UNION ALL SELECT successor,previous,seq,'causal' FROM review_transition WHERE scope_key=?1 AND message_id=?2 AND field=?3)
+    SELECT e.*,d.kind,d.reviewer,d.reason,d.at,a.value,a.state,a.method,a.method_version FROM events e
+    LEFT JOIN annotation_decision d ON d.decision_id=e.successor LEFT JOIN annotation a ON a.annotation_id=d.annotation_id
+    ORDER BY e.seq,e.successor`).bind(scopeKey,messageId,field).all();
+  if (await grantFor(db,scopeKey,context) !== grant) return {error:'denied'};
+  return rows.results.map(row => ({decision:row.successor,kind:row.kind ?? 'withdraw',previous:row.previous,
+    origin:row.origin,sequence:row.seq,reviewer:row.reviewer,reason:row.reason,at:row.at,state:row.state,method:row.method,version:row.method_version,value:JSON.parse(row.value)}));
 }
 
 export { recognizerMethod };

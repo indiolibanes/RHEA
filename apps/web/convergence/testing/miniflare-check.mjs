@@ -42,7 +42,7 @@ try {
   const folder = join(import.meta.dirname, '..', 'migrations');
   for (const file of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) {
     const statements = readFileSync(join(folder, file), 'utf8').split('\n').filter(line => !line.trim().startsWith('--')).join('\n')
-      .split(';').map(text => text.trim()).filter(Boolean);
+      .split(/;(?!\s*END;)/i).map(text => text.trim()).filter(Boolean);
     await db.batch(statements.map(sql => db.prepare(sql)));
     report.checks[file] = statements.length + ' statements';
   }

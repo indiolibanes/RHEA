@@ -18,7 +18,7 @@
 import { eligibleField } from '../../../../docs/contracts/foundation-iv-annotation.mjs';
 import { scopeKey } from '../importer.mjs';
 import { evidenceDigest } from './assertions.mjs';
-import { contractRecord } from './store.mjs';
+import { contractRecord, grantFor } from './store.mjs';
 
 export async function annotationRevision(db, key) {
   return (await db.prepare('SELECT revision FROM annotation_revision WHERE scope_key = ?').bind(key).first('revision')) ?? 0;
@@ -121,21 +121,27 @@ export function annotationProvider(db, { sources }) {
 // so they include candidates and explanations; callers must prove owner authorization for the scope first.
 
 // Occurrences that need a human: ambiguous, weak, refused or conflicting recognitions, oldest first.
-export async function reviewQueue(db, key, { limit = 50, after = 0 } = {}) {
+export async function reviewQueue(db, key, context, { limit = 50, after = 0 } = {}) {
+  const grant = await grantFor(db,key,context);
+  if (!grant) return {error:'denied'};
   const rows = await db.prepare(`SELECT message_id, outcome, reason, updated_at FROM recognition_input WHERE scope_key = ? AND message_id > ?
     AND outcome IN ('ambiguous', 'weak', 'refused', 'invalid') ORDER BY message_id LIMIT ?`).bind(key, after, Math.min(200, limit)).all();
+  if (await grantFor(db,key,context) !== grant) return {error:'denied'};
   return rows.results.map(row => ({ message: row.message_id, outcome: row.outcome, reason: row.reason, updatedAt: row.updated_at }));
 }
 
 // Why the recognizer produced an interpretation: method and versions, the rule and span it read, the candidate and
 // its signals. Reproducible: the same evidence, rules and aliases give the same explanation.
-export async function explainAnnotation(db, annotationId) {
-  const row = await db.prepare('SELECT * FROM annotation WHERE annotation_id = ?').bind(annotationId).first();
-  if (!row) return null;
+export async function explainAnnotation(db, annotationId, key, context) {
+  const grant = await grantFor(db,key,context);
+  if (!grant) return {error:'denied'};
+  const row = await db.prepare('SELECT * FROM annotation WHERE annotation_id = ? AND scope_key=?').bind(annotationId,key).first();
+  if (!row) return await grantFor(db,key,context) === grant ? null : {error:'denied'};
   const provenance = JSON.parse(row.provenance);
   const candidates = row.recognition_id ? (await db.prepare(`SELECT rank, work_key, score, signals FROM recognition_candidate WHERE recognition_id = ?
     AND scope_key = ? AND message_id = ? AND evidence_digest = ? ORDER BY rank`).bind(row.recognition_id, row.scope_key, row.message_id, row.evidence_digest).all())
     .results.map(item => ({ rank: item.rank, work: item.work_key, score: item.score, signals: JSON.parse(item.signals) })) : [];
+  if (await grantFor(db,key,context) !== grant) return {error:'denied'};
   return { annotation: row.annotation_id, field: row.field, value: JSON.parse(row.value), state: row.state, confidence: row.confidence,
     method: provenance.method, version: provenance.version, rules: provenance.rules ?? null, normalizer: provenance.normalizer ?? null,
     ranking: provenance.ranking ?? null, evidence: provenance.evidence, span: provenance.source ?? null, rule: provenance.rule ?? null,

@@ -18,7 +18,7 @@ import { generateCandidates } from './candidates.mjs';
 import { defaultLimits } from './normalize.mjs';
 import { parseName, rulesVersion } from './parse.mjs';
 import { rankCandidates } from './rank.mjs';
-import { approvalFence, headsFor, inputsFor, insertMany, interpretationStatements, rejectionsFor, reserveWrites } from './store.mjs';
+import { approvalFence, grantFor, headsFor, inputsFor, insertMany, interpretationStatements, rejectionsFor, budgetReservation } from './store.mjs';
 
 // statementsPerBatch keeps each atomic write well inside D1's per-call statement limits; one occurrence's
 // statements are never split across batches.
@@ -91,10 +91,17 @@ export async function retireAlias(db, aliasId, { owner, now = Date.now() } = {})
 export async function recognizeScope({ db, scope, authorize, owner, now = Date.now, limits = recognitionLimits, budget = {}, resume = null,
   recognitionId: requested } = {}) {
   const key = keyOf(scope);
-  if (typeof authorize !== 'function' || await authorize() !== true) return { outcome: 'denied' };
+  const authority = {owner,principal:owner,authorized:authorize};
+  const grant = await grantFor(db,key,authority);
+  if (!grant) return {outcome:'denied'};
   const state = await db.prepare('SELECT published_run, published_seq, available FROM scope WHERE scope_key = ?').bind(key).first();
-  if (!state?.published_run) return { outcome: 'not_indexed' };
-  if (!state.available) return { outcome: 'unavailable' };
+  if (!state?.published_run || !state.available) {
+    if (await grantFor(db,key,authority) !== grant) return {outcome:'denied'};
+    return {outcome:state?.published_run ? 'unavailable' : 'not_indexed'};
+  }
+  const fence = () => db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS (
+    SELECT 1 FROM scope s JOIN review_grant g USING(scope_key) WHERE s.scope_key=? AND s.published_run=? AND s.published_seq=?
+    AND s.available=1 AND g.grant_id=?)`).bind(key,state.published_run,state.published_seq,grant);
   const sources = typeof authorize.sources === 'function' ? await authorize.sources() : new Set([key]);
   if (!(sources instanceof Set)) return { outcome: 'denied' };
   const index = await buildAliasIndex(await loadCatalog(db, sources), { authorized: sources, rulesVersion });
@@ -106,10 +113,11 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
   const recognitionId = run?.recognition_id ?? requested ?? 'rec:' + crypto.randomUUID();
   if (!run) {
     try {
-      await db.batch([approvalFence(db, key, owner), db.prepare(`INSERT INTO recognition_run (recognition_id, scope_key, run_key, seq, recognizer, rules, contract,
+      await db.batch([approvalFence(db, key, owner), fence(), ...budgetReservation(db,8,now(),budget), db.prepare(`INSERT INTO recognition_run (recognition_id, scope_key, run_key, seq, recognizer, rules, contract,
         config_digest, alias_digest, status, started_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'running', ?)`)
         .bind(recognitionId, key, state.published_run, state.published_seq, recognizerVersion, rulesVersion, configDigest, aliasDigest, now())]);
     } catch (error) {
+      if (/review_quota/.test(String(error?.message))) return {outcome:'waiting_quota'};
       if (/lease_lost/.test(String(error?.message ?? error))) return { outcome: 'denied' };
       throw error;
     }
@@ -118,9 +126,17 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
   let after = run?.cursor ?? 0;
   const totals = { examined: 0, recognized: 0, skipped: 0, writes: 0 };
   const finish = async (status, outcome) => {
-    await db.batch([approvalFence(db, key, owner), db.prepare(`UPDATE recognition_run SET status = ?, finished_at = ?, examined = examined + ?, recognized = recognized + ?,
+    if (outcome === 'denied' || await authorize() !== true) return {outcome:'denied'};
+    try {
+    await db.batch([approvalFence(db, key, owner), fence(), ...budgetReservation(db,8,now(),budget), db.prepare(`UPDATE recognition_run SET status = ?, finished_at = ?, examined = examined + ?, recognized = recognized + ?,
       skipped = skipped + ?, cursor = ? WHERE recognition_id = ?`).bind(status, status === 'running' ? null : now(), totals.examined, totals.recognized,
-      totals.skipped, after, recognitionId)]).catch(() => {});
+      totals.skipped, after, recognitionId)]);
+    } catch (error) {
+      if (/review_quota/.test(String(error?.message))) return {outcome:'waiting_quota'};
+      if (/lease_lost/.test(String(error?.message))) return {outcome:'changed'};
+      throw error;
+    }
+    if (await grantFor(db,key,authority) !== grant) return {outcome:'denied'};
     return { outcome, recognitionId, ...totals, next: outcome === 'in_progress' ? after : null };
   };
   for (;;) {
@@ -139,6 +155,7 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
     });
     totals.examined += occurrences.length;
     totals.skipped += occurrences.length - todo.length;
+    let revision = (await db.prepare('SELECT revision FROM annotation_revision WHERE scope_key=?').bind(key).first('revision')) ?? 0;
     const rejections = await rejectionsFor(db, key, new Map(todo.map(item => [item.messageId, digests.get(item.messageId)])));
     const heads = await headsFor(db, key, todo.map(item => item.messageId));
     const groups = [];
@@ -156,11 +173,10 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
         rejected: rejected.same, rejectedEarlier: rejected.earlier });
       const built = await interpretationStatements(db, { scopeKey: key, recognitionId, occurrence, result, heads: heads.get(occurrence.messageId),
         at, rules: rulesVersion, recognizer: recognizerVersion });
-      groups.push(built.statements);
+      groups.push(built);
       writes += built.writes;
     }
     if (todo.length) {
-      if (!await reserveWrites(db, writes, { now: at, ...budget })) return finish('running', 'waiting_quota');
       // Revocation during recognition: checked again just before writing, and fenced inside the batch.
       if (await authorize() !== true) return finish('interrupted', 'denied');
       // Each batch: approval fence, whole occurrences, revision bump. Atomic per batch; a retry re-derives the same
@@ -168,17 +184,26 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
       const bump = () => db.prepare(`INSERT INTO annotation_revision (scope_key, revision, updated_at) VALUES (?, 1, ?)
         ON CONFLICT (scope_key) DO UPDATE SET revision = revision + 1, updated_at = excluded.updated_at`).bind(key, at);
       const batches = [];
-      let current = [];
+      let current = {statements:[], reserve:8};
       for (const group of groups) {
-        if (current.length && current.length + group.length > limits.statementsPerBatch - 2) { batches.push(current); current = []; }
-        current.push(...group);
+        if (current.statements.length && current.statements.length+group.statements.length > limits.statementsPerBatch-7) {
+          batches.push(current);
+          current={statements:[],reserve:8};
+        }
+        current.statements.push(...group.statements);
+        current.reserve += 6*group.writes + 12;
       }
-      if (current.length) batches.push(current);
+      if (current.statements.length) batches.push(current);
       for (const batch of batches) {
         try {
-          await db.batch([approvalFence(db, key, owner), ...batch, bump()]);
+          if (await authorize() !== true) return finish('interrupted','denied');
+          await db.batch([approvalFence(db, key, owner), fence(), db.prepare(`INSERT INTO lease_fence(ok)
+            SELECT 0 WHERE coalesce((SELECT revision FROM annotation_revision WHERE scope_key=?),0)<>?`).bind(key,revision),
+            ...budgetReservation(db,batch.reserve,at,budget), ...batch.statements, bump()]);
+          revision++;
         } catch (error) {
-          if (/lease_lost/.test(String(error?.message ?? error))) return finish('interrupted', 'denied');
+          if (/review_quota/.test(String(error?.message))) return {outcome:'waiting_quota'};
+          if (/lease_lost/.test(String(error?.message ?? error))) return finish('interrupted', await authorize() === true ? 'changed' : 'denied');
           throw error;
         }
       }

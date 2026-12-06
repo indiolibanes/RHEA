@@ -17,7 +17,7 @@ try {
   const directory = join(import.meta.dirname, '../migrations');
   for (const file of readdirSync(directory).filter(name => name.endsWith('.sql')).sort()) {
     const statements = readFileSync(join(directory, file), 'utf8').split('\n').filter(line => !line.trim().startsWith('--'))
-      .join('\n').split(';').map(line => line.trim()).filter(Boolean);
+      .join('\n').split(/;(?!\s*END;)/i).map(line => line.trim()).filter(Boolean);
     await db.batch(statements.map(sql => db.prepare(sql)));
   }
   const key = 'publications:primary:90001:1';

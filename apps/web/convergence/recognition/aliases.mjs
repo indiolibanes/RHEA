@@ -55,7 +55,8 @@ export async function buildAliasIndex(works, { authorized, rulesVersion = 'rules
     map.set(key, list);
   };
   for (const work of works) {
-    if (!validWork(work) || !authorized.has(work.sourceScope)) { index.dropped++; continue; }
+    if (!authorized.has(work?.sourceScope)) continue;
+    if (!validWork(work)) { index.dropped++; continue; }
     if (index.works.size >= limits.maxWorks) break;
     // One work key may be vouched for by several authorized sources; its reference data merges, sources kept.
     const known = index.works.get(work.workKey);

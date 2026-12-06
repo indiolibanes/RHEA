@@ -15,10 +15,16 @@ import { parseName } from '../convergence/recognition/parse.mjs';
 import { rankCandidates } from '../convergence/recognition/rank.mjs';
 import { annotationProvider, annotationRevision, displayMeta, explainAnnotation, hierarchyKeys, materializePage, reviewQueue } from '../convergence/recognition/project.mjs';
 import { recognizeScope, retireAlias, storeCatalog } from '../convergence/recognition/recognize.mjs';
-import { contractRecord, decide, fieldHistory } from '../convergence/recognition/store.mjs';
+import { contractRecord, decide as submitReview, fieldHistory } from '../convergence/recognition/store.mjs';
+
+// Test driver supplies the authenticated fixture identity separately from the payload.
+function decide(db, {owner, reviewer, authorized, at, ...payload}) {
+  return submitReview(db,payload,{owner,principal:reviewer,authorized,now:()=>at});
+}
 
 const migrations = join(import.meta.dirname, '..', 'convergence', 'migrations');
 const owner = 'owner@example.invalid';
+const reviewContext = {owner,principal:'alice',authorized:async()=>true};
 const scope = { kind: 'publications', origin: 'primary', channelId: '41', topicId: 7 };
 const key = scopeKey(scope);
 const other = { kind: 'publications', origin: 'primary', channelId: '42', topicId: 9 };
@@ -100,7 +106,7 @@ test('adversarial names stay bounded in time and are never interpreted as instru
 
 test('candidates come only from authorized sources; homonyms stay ambiguous; abstention has explicit states', async () => {
   const index = await buildAliasIndex(works, { authorized: new Set([key]) });
-  assert.equal(index.dropped, 1, 'the other forum is not indexed for this caller');
+  assert.equal(index.dropped, 0, 'the other forum is not indexed for this caller');
   const run = name => {
     const parsed = parseName(name);
     return rankCandidates(generateCandidates(parsed, index), parsed, index);
@@ -227,11 +233,11 @@ test('recognition persists provisional assertions, alternatives and attributes; 
   // Contract records reassemble from storage.
   const row = s.q("SELECT a.*, d.decision_id, d.at, d.previous, d.reviewer FROM annotation a JOIN annotation_decision d ON d.annotation_id = a.annotation_id WHERE a.field = 'episode' LIMIT 1")[0];
   assert.ok(validateAnnotation(contractRecord(row, row)));
-  const explained = await explainAnnotation(s.db, s.q("SELECT annotation_id FROM annotation WHERE field = 'work' AND message_id = 101")[0].annotation_id);
+  const explained = await explainAnnotation(s.db, s.q("SELECT annotation_id FROM annotation WHERE field = 'work' AND message_id = 101")[0].annotation_id, key, reviewContext);
   assert.equal(explained.rules, 'rules-1');
   assert.equal(explained.candidates[0].work, 'work:skies');
   assert.ok(explained.candidates[0].signals.some(signal => signal.name === 'exact_title'));
-  assert.deepEqual((await reviewQueue(s.db, key)).map(item => [item.message, item.outcome]), [[103, 'ambiguous']]);
+  assert.deepEqual((await reviewQueue(s.db, key, reviewContext)).map(item => [item.message, item.outcome]), [[103, 'ambiguous']]);
 });
 
 test('a page interrupted by revocation leaves nothing half-written and resumes deterministically', async () => {
@@ -291,26 +297,26 @@ test('human decisions: compare-and-swap, stale tabs, retries, corrections and re
   const a = await decide(s.db, { ...base, expected: seen, action: 'confirm', annotationId: work101, reviewer: 'alice', decisionId: 'dec:alice-1', at: s.now() });
   assert.equal(a.outcome, 'applied', JSON.stringify(a));
   const b = await decide(s.db, { ...base, expected: seen, action: 'reject', annotationId: work101, reviewer: 'bob', decisionId: 'dec:bob-1', at: s.now() });
-  assert.deepEqual(b, { error: 'conflict', head: 'dec:alice-1' });
+  assert.deepEqual(b, { error: 'conflict' });
   // Lost response: the same decision id again returns the stored outcome, nothing new is written.
   const decisions = s.count('annotation_decision');
   assert.deepEqual(await decide(s.db, { ...base, expected: seen, action: 'confirm', annotationId: work101, reviewer: 'alice', decisionId: 'dec:alice-1', at: s.now() }),
-    { outcome: 'applied', replay: true, decision: 'dec:alice-1' });
+    { outcome: 'applied', replay: true, decision: a.decision });
   assert.equal(s.count('annotation_decision'), decisions);
   // A confirmed head survives re-recognition (new rules or aliases never replace a human decision).
   s.local.sqlite.prepare("UPDATE recognition_input SET alias_digest = 'stale'").run();
   await s.recognize();
-  assert.equal(head(101, 'work'), 'dec:alice-1');
+  assert.equal(head(101, 'work'), a.decision);
   let fields = await s.materialized();
   assert.equal(fields.get(101).work.state, 'confirmed');
   // Later rejection replaces the confirmation; the rejected value never comes back from the same evidence.
-  const r = await decide(s.db, { ...base, expected: 'dec:alice-1', action: 'reject', annotationId: work101, reviewer: 'bob', decisionId: 'dec:bob-2',
+  const r = await decide(s.db, { ...base, expected: a.decision, action: 'reject', annotationId: work101, reviewer: 'bob', decisionId: 'dec:bob-2',
     at: s.now(), reason: 'wrong series' });
   assert.equal(r.outcome, 'applied');
   assert.equal((await s.materialized()).get(101).work, undefined, 'rejected never shows');
   s.local.sqlite.prepare("UPDATE recognition_input SET alias_digest = 'stale'").run();
   await s.recognize();
-  assert.equal(head(101, 'work'), 'dec:bob-2', 'still the rejection');
+  assert.equal(head(101, 'work'), r.decision, 'still the rejection');
   assert.equal(s.q("SELECT count(*) AS n FROM annotation WHERE message_id = 101 AND field = 'work' AND state = 'provisional'")[0].n, 1, 'no new provisional row');
   // Correction: a reviewer supplies the value; the previous head's value is rejected on this evidence.
   const corrected = await decide(s.db, { ...base, field: 'episode', messageId: 101, expected: head(101, 'episode'), action: 'correct', value: 8,
@@ -320,17 +326,17 @@ test('human decisions: compare-and-swap, stale tabs, retries, corrections and re
   assert.equal((await s.materialized()).get(101).episode.value, 8);
   assert.equal(s.q("SELECT value FROM annotation_rejection WHERE message_id = 101 AND field = 'episode'")[0].value, '7');
   // History is never erased.
-  const history = await fieldHistory(s.db, key, 101, 'work');
+  const history = await fieldHistory(s.db, key, 101, 'work', {owner,principal:'alice',authorized:async()=>true});
   assert.deepEqual(history.map(item => item.kind), ['recognizer', 'confirm', 'reject']);
-  assert.equal(history[2].previous, 'dec:alice-1');
+  assert.equal(history[2].previous, a.decision);
   // Invalid decisions: no reviewer, unknown field, unauthorized, revoked.
-  assert.equal((await decide(s.db, { ...base, expected: 'dec:bob-2', action: 'confirm', annotationId: work101, reviewer: '', decisionId: 'dec:x-1', at: s.now() })).error, 'invalid_request');
+  assert.equal((await decide(s.db, { ...base, expected: r.decision, action: 'confirm', annotationId: work101, reviewer: '', decisionId: 'dec:x-1', at: s.now() })).error, 'denied');
   assert.equal((await decide(s.db, { ...base, field: 'title', expected: null, action: 'confirm', reviewer: 'a', decisionId: 'dec:x-2', at: s.now() })).error, 'invalid_request');
-  assert.equal((await decide(s.db, { ...base, authorized: async () => false, expected: 'dec:bob-2', action: 'confirm', annotationId: work101, reviewer: 'a',
+  assert.equal((await decide(s.db, { ...base, authorized: async () => false, expected: r.decision, action: 'confirm', annotationId: work101, reviewer: 'a',
     decisionId: 'dec:x-3', at: s.now() })).error, 'denied');
   s.local.sqlite.prepare('UPDATE approved_scope SET revoked_at = 1 WHERE scope_key = ?').run(key);
-  assert.equal((await decide(s.db, { ...base, expected: 'dec:bob-2', action: 'confirm', annotationId: work101, reviewer: 'a', decisionId: 'dec:x-4', at: s.now() })).error, 'denied');
-  assert.equal(head(101, 'work'), 'dec:bob-2');
+  assert.equal((await decide(s.db, { ...base, expected: r.decision, action: 'confirm', annotationId: work101, reviewer: 'a', decisionId: 'dec:x-4', at: s.now() })).error, 'denied');
+  assert.equal(head(101, 'work'), r.decision);
 });
 
 test('generations: a full run, a delta and a reappearance keep decisions on the same evidence; a rename does not inherit them', async () => {
