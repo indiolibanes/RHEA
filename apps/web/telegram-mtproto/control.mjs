@@ -53,7 +53,35 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let organization;
   let cleanupApproval;
   let pending;
+  // The lane serializes Telegram work. `holder` names what holds it: 'check' (read-only destination check),
+  // 'background' (reconstruction or hosting batch), 'maintenance' (local journal work) or 'request' (an HTTP
+  // operation). A read-only inventory page may run beside a 'background' holder, one at a time, instead of waiting
+  // behind a slow send: Telegram throttles reads and writes separately, and the batch already yields at its next
+  // boundary. Everything else stays exclusive.
   let busy = false;
+  let holder;
+  let inventoryReading = false;
+  const occupied = () => busy || inventoryReading;
+  const take = (kind, operation) => {
+    busy = true;
+    holder = { kind, operation, since: now() };
+  };
+  // Refusals are logged by operation and holder only, at most once per 10 s for each pair, so a stuck lane shows in
+  // the logs without echoing a retry loop. No topic, file, group or credential.
+  const refusals = new Map();
+  function refuse(operation) {
+    const key = operation + ':' + (inventoryReading && !busy ? 'inventory' : holder?.kind ?? 'none');
+    const last = refusals.get(key);
+    const at = now();
+    if (!last || at - last.at >= 10_000) {
+      console.info('[rhea-telegram] lane busy', { operation, holder: holder?.kind ?? (inventoryReading ? 'inventory' : 'none'),
+        ...(holder && { holderOperation: holder.operation, heldMs: at - holder.since }),
+        ...(last?.suppressed && { suppressed: last.suppressed }) });
+      refusals.set(key, { at, suppressed: 0 });
+    } else last.suppressed++;
+    if (refusals.size > 64) refusals.delete(refusals.keys().next().value);
+    return mtprotoResult('busy');
+  }
   let inventoryWaiter;
   let inventoryUntil = 0;
   let activeCheck;
@@ -64,6 +92,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
 
   function releaseLane() {
     busy = false;
+    holder = undefined;
     inventoryWaiter?.();
   }
 
@@ -78,7 +107,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         inventoryWaiter = resolve;
         timer = setTimeout(resolve, inventoryWaitMs);
       });
-      return !busy;
+      return !occupied();
     } finally {
       clearTimeout(timer);
       inventoryWaiter = undefined;
@@ -116,8 +145,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     rebuildCheck(config, verifyCheck, until => holdUntil('read', until), now) : undefined;
 
   async function verifyCheck(plan, checkSignal) {
-    if (busy || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
-    busy = true;
+    if (occupied() || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
+    take('check', 'rebuildpreview');
     const controller = activeCheck = new AbortController();
     try {
       const result = await operate('rebuildpreview', plan, { checkSignal: AbortSignal.any([controller.signal, checkSignal]) });
@@ -146,8 +175,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   }
 
   async function advanceHosting() {
-    if (busy || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return scheduleHosting(3000);
-    busy = true;
+    if (occupied() || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return scheduleHosting(3000);
+    take('background', 'hosting');
     try {
       // A restart may occur after the reconstruction finished but before its cloud job was released.
       await hostingQueue.release(await rebuildRecord(config));
@@ -173,8 +202,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   }
 
   async function finishCancellation() {
-    if (busy || !cancellation) return;
-    busy = true;
+    if (occupied() || !cancellation) return;
+    take('maintenance', 'rebuildcancel');
     const job = cancellation;
     try {
       if (await archiveCancelledRebuild(config, job)) {
@@ -294,14 +323,14 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   }
 
   async function advanceRebuild() {
-    if (busy || cancellationRequest || suspensionRequest) return scheduleRebuild(1000);
+    if (occupied() || cancellationRequest || suspensionRequest) return scheduleRebuild(1000);
     if (cancellation) return finishCancellation();
     if (suspension) return stopSuspendedRebuild();
     if (inventoryPending()) return scheduleRebuild(1000);
     const wait = waitFor('read', 'write') - now();
     if (wait > 0) return scheduleRebuild(wait);
     if (!queuedPlan) return;
-    busy = true;
+    take('background', 'rebuildnext');
     let result;
     const started = now();
     let before = 0;
@@ -712,10 +741,13 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   const cloud = cloudControl(config, {
     saved: () => store.read(), withClient, now,
     async exclusive(scopes, task) {
-      if (busy || inventoryWaiter || cancellationRequest) return { state: 'busy' };
+      if (occupied() || inventoryWaiter || cancellationRequest) {
+        refuse('cloud');
+        return { state: 'busy' };
+      }
       const held = waitFor(...scopes);
       if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
-      busy = true;
+      take('request', 'cloud');
       try {
         return await task();
       } catch (error) {
@@ -829,10 +861,15 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         reserveInventoryTurn(held);
         return mtprotoResult('rate_limited', { retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) }, operation);
       }
-      if (busy && !await awaitInventoryLane()) return mtprotoResult('busy');
     }
-    if (busy || inventoryWaiter || cancellationRequest) return mtprotoResult('busy');
-    busy = true;
+    // A read-only inventory page runs beside a background batch; otherwise it takes the next turn of the lane.
+    const beside = inventory && busy && holder?.kind === 'background' && !inventoryReading && !inventoryWaiter && !cancellationRequest;
+    if (beside) inventoryReading = true;
+    else {
+      if (inventory && occupied() && !await awaitInventoryLane()) return refuse(operation);
+      if (occupied() || inventoryWaiter || cancellationRequest) return refuse(operation);
+      take('request', operation);
+    }
     if (inventory) reserveInventoryTurn();
     try {
       if (operation === 'rebuildnext') executingRebuild = input;
@@ -854,8 +891,13 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       }
       return mtprotoResult(result.state, result, operation);
     } finally {
-      executingRebuild = undefined;
-      releaseLane();
+      if (beside) {
+        inventoryReading = false;
+        inventoryWaiter?.();
+      } else {
+        executingRebuild = undefined;
+        releaseLane();
+      }
       if (cancellation) void finishCancellation();
     }
   }

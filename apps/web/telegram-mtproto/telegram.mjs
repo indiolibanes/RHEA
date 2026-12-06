@@ -11,6 +11,7 @@ import { editCatalogCaptions } from './catalog-captions.mjs';
 import { openMirror } from './mirror-messages.mjs';
 import { cloudSession } from './cloud.mjs';
 import { cloudCatalog } from './cloud-catalog.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 function stagePost(post) {
   const document = post.media?.document;
@@ -44,11 +45,16 @@ const writeMethods = new Set(['messages.SendMedia', 'messages.SendMultiMedia', '
 // request, and the owner check and the invite resolution (messages.CheckChatInvite, which Telegram rate-limits
 // hard) are reused for peerCacheMs. Every later RPC on a cached peer still fails closed if access is lost, and
 // that failure drops the cache. Both default to 0: one connection and fresh checks per operation.
+const operationContext = new AsyncLocalStorage();
+
 export function telegramClient(config, makeClient = (session, options) =>
   new TelegramClient(session, config.apiId, config.apiHash, options)) {
   const keepAliveMs = config.keepAliveMs ?? 0;
   const peerCacheMs = config.peerCacheMs ?? 0;
   let pool;
+  // The connection attempt in progress for the pooled session. Operations that start while it connects wait for
+  // it instead of opening a second connection; it is abandoned only when every waiting operation has gone.
+  let connecting;
 
   function close(entry) {
     if (!entry || entry.closed) return;
@@ -58,48 +64,112 @@ export function telegramClient(config, makeClient = (session, options) =>
     void entry.client.destroy().catch(() => {});
   }
 
-  async function open(saved, signal) {
+  // A connection that failed or timed out is never handed out again, but operations already running on it keep it
+  // until the last one ends: one operation's deadline does not cut a read that runs beside it.
+  function retire(entry) {
+    entry.broken = true;
+    if (pool === entry) pool = undefined;
+    if (!entry.users) close(entry);
+  }
+
+  // A healthy pooled connection that no operation uses closes after keepAliveMs.
+  function idle(entry) {
+    clearTimeout(entry.idle);
+    entry.idle = setTimeout(() => close(entry), keepAliveMs);
+    entry.idle.unref?.();
+  }
+
+  // Hands a connection to an operation. `slot.entry` is set in the same step that counts the user, so a
+  // cancellation at any later point releases exactly what was claimed.
+  function claim(entry, slot) {
+    clearTimeout(entry.idle);
+    entry.users++;
+    slot.entry = entry;
+    return entry;
+  }
+
+  function join(attempt, signal, slot) {
+    attempt.waiters++;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const settle = () => {
+        if (settled) return false;
+        settled = true;
+        attempt.waiters--;
+        signal.removeEventListener('abort', abort);
+        return true;
+      };
+      const abort = () => {
+        if (!settle()) return;
+        reject(signal.reason);
+        if (attempt.waiters) return;
+        // The last waiter left: stop a pending attempt, or let a finished one idle like any pooled connection.
+        if (!attempt.ready) {
+          if (connecting === attempt) connecting = undefined;
+          close(attempt.entry);
+        } else if (!attempt.entry.users) pool === attempt.entry ? idle(attempt.entry) : close(attempt.entry);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      attempt.promise.then(entry => {
+        if (settle()) resolve(claim(entry, slot));
+      }, error => {
+        if (settle()) reject(error);
+      });
+    });
+  }
+
+  async function open(saved, signal, slot) {
     signal.throwIfAborted();
-    if (pool && pool.saved === saved && !pool.broken) {
-      clearTimeout(pool.idle);
-      return pool;
-    }
-    close(pool);
+    if (pool && pool.saved === saved && !pool.broken) return claim(pool, slot);
+    // Enrollment (no saved session) always gets its own short-lived connection.
+    const shared = keepAliveMs > 0 && Boolean(saved);
+    if (shared && connecting?.saved === saved && !connecting.entry.closed) return join(connecting, signal, slot);
+    if (pool) retire(pool);
     const session = new StringSession(saved);
     const client = makeClient(session, {
       baseLogger: new Logger(LogLevel.NONE), connectionRetries: 1, requestRetries: 1,
       autoReconnect: false, catchUp: false, floodSleepThreshold: 0, timeout: 8,
       deviceModel: 'RHEA Telegram Sandbox',
     });
-    const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0 };
-    const abort = () => close(entry);
-    signal.addEventListener('abort', abort, { once: true });
-    try {
-      await client.connect();
-      signal.throwIfAborted();
-    } catch (error) {
-      close(entry);
-      throw error;
-    } finally {
-      signal.removeEventListener('abort', abort);
-    }
-    // The adapter has no subscriptions. Prevent the client from repairing or polling account-wide updates.
-    client.updateManager.stop();
-    entry.api = api(entry);
-    // Enrollment (no saved session) always gets its own short-lived connection.
-    if (keepAliveMs > 0 && saved) pool = entry;
-    return entry;
+    const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0, users: 0 };
+    const attempt = { saved, entry, waiters: 0, ready: false };
+    attempt.promise = (async () => {
+      try {
+        await client.connect();
+      } catch (error) {
+        close(entry);
+        throw error;
+      }
+      if (entry.closed) throw new Error('The reader connection closed while connecting.');
+      // The adapter has no subscriptions. Prevent the client from repairing or polling account-wide updates.
+      client.updateManager.stop();
+      entry.api = api(entry);
+      attempt.ready = true;
+      if (shared) pool = entry;
+      return entry;
+    })();
+    if (shared) {
+      connecting = attempt;
+      attempt.promise.catch(() => {}).finally(() => { if (connecting === attempt) connecting = undefined; });
+    } else attempt.promise.catch(() => {});
+    return join(attempt, signal, slot);
   }
 
+  // One API per connection keeps its peer, owner and catalog caches. The signal and RPC counter of each call come
+  // from the operation that made it (an async context), so two operations sharing the pooled connection never
+  // abort or count each other's RPCs.
   function api(entry) {
     const { client, session } = entry;
     const invoke = async (query, options) => {
-      entry.signal.throwIfAborted();
+      const operation = operationContext.getStore();
+      if (!operation) throw new Error('Telegram RPC outside an operation.');
+      operation.signal.throwIfAborted();
+      operation.sent++;
       entry.rpc++;
       const kind = writeMethods.has(query.className) ? 'write' : 'read';
-      entry.onRpc?.(kind);
+      operation.onRpc?.(kind);
       try {
-        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, { ...options, abortSignal: entry.signal });
+        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, { ...options, abortSignal: operation.signal });
       } catch (error) {
         const code = error?.errorMessage;
         if (peerErrors.has(code)) entry.chats.clear();
@@ -346,13 +416,15 @@ export function telegramClient(config, makeClient = (session, options) =>
         };
   }
 
-  // One operation at a time (the control serializes them). The deadline bounds the whole operation; a background
-  // batch may ask for a longer one. A timed-out or failed connection is never reused.
+  // The control decides which operations may overlap (a read-only inventory beside a background batch). The deadline
+  // bounds each operation; a background batch may ask for a longer one. A timed-out or failed connection is never
+  // reused, and it closes when its last operation ends.
   return async function withClient(saved, operation, { deadline = 22_000, onRpc, signal } = {}) {
     const controller = new AbortController();
     const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     let abort;
-    let entry;
+    const slot = {};
+    const context = { signal: active, onRpc, sent: 0 };
     let reusable = true;
     const timer = setTimeout(() => controller.abort(new Error('Provider deadline exceeded.')), deadline);
     try {
@@ -362,27 +434,24 @@ export function telegramClient(config, makeClient = (session, options) =>
         active.addEventListener('abort', abort, { once: true });
       });
       const task = (async () => {
-        entry = await open(saved, active);
-        if (active.aborted) close(entry);
+        const entry = await open(saved, active, slot);
         active.throwIfAborted();
-        entry.signal = active;
-        entry.onRpc = onRpc;
-        return operation(entry.api);
+        return operationContext.run(context, () => operation(entry.api));
       })();
       return await Promise.race([task, interrupted]);
     } catch (error) {
-      reusable = !active.aborted && typeof error?.errorMessage === 'string';
+      // An operation that never sent an RPC leaves the connection as it found it (for example, one cancelled while
+      // it waited for the connection). After an RPC, only a Telegram answer proves the connection is still sound.
+      reusable = context.sent === 0 || (!active.aborted && typeof error?.errorMessage === 'string');
       throw error;
     } finally {
       clearTimeout(timer);
       if (abort) active.removeEventListener('abort', abort);
+      const { entry } = slot;
       if (entry) {
-        entry.onRpc = undefined;
-        if (pool !== entry || entry.broken || !reusable) close(entry);
-        else {
-          entry.idle = setTimeout(() => close(entry), keepAliveMs);
-          entry.idle.unref?.();
-        }
+        entry.users--;
+        if (pool !== entry || entry.broken || !reusable) retire(entry);
+        else if (!entry.users) idle(entry);
       }
     }
   };
