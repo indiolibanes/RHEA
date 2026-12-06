@@ -57,6 +57,9 @@ export function operationSummary(value) {
     ...(value.topicId !== undefined && { topicId: value.topicId }),
     coverage: value.coverage, processed: value.processed, pages: value.pages, version: value.version,
     createdAt: value.createdAt, updatedAt: value.updatedAt, actions: value.actions,
+    ...(operationId(value.prior?.runId) && Number.isSafeInteger(value.prior.count) && value.prior.count >= 0 &&
+      Number.isSafeInteger(value.prior.pages) && value.prior.pages >= 0 && value.prior.pages <= value.pages &&
+      { prior: { runId: value.prior.runId, count: value.prior.count, pages: value.prior.pages } }),
     ...(Number.isSafeInteger(value.waitUntil) && { waitUntil: value.waitUntil }),
     ...(reasons.includes(value.reason) && { reason: value.reason }),
   };
@@ -65,7 +68,7 @@ export function operationSummary(value) {
 export function operationPayload(value, query, command) {
   if (!value || typeof value !== 'object') return null;
   if (value.error) return ['invalid_request', 'not_allowed', 'not_found', 'conflict', 'capacity', 'rate_limited',
-    'unavailable'].includes(value.error) ? { error: value.error } : null;
+    'unavailable', 'unsupported_reader'].includes(value.error) ? { error: value.error } : null;
   if (query && !query.id) {
     if (!Array.isArray(value.operations) || value.operations.length > 20 || !Number.isSafeInteger(value.active) ||
         value.active < 0 || !(value.next === null || integer(String(value.next), 96))) return null;

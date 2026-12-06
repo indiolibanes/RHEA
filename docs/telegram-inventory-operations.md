@@ -111,18 +111,15 @@ left by an interrupted write are removed at load.
 
 ## Single writer
 
-Railway prevents two deployments of a service with a volume from running at once
-(<https://docs.railway.com/deployments/healthchecks#services-with-attached-volumes>), and the
-service runs one replica. The code does not rely on that alone: each process that loads the
-store writes a fresh random token to `writer.enc` and checks it before every write and every
-request. A newer process supersedes an older one, which stops writing, aborts its read,
-answers `unavailable` and logs `inventory writer superseded`. No timeout is taken as proof
-that a writer stopped. Residual window: a write that passed its token check a moment before
-the takeover can still land once; the newer process converts any `running` record to
-`interrupted` when it loads, so that write cannot advance a run on its own. Demonstrated with
-two real processes on one directory and, in CI, two containers of the Railway image on one
-volume (`deploy/test-railway-image.sh`). The rebuild journals keep their own single-writer
-assumption.
+The reader acquires an exclusive nonblocking Linux flock on the inventory directory before
+loading records, cleaning temporary files, scheduling reconstruction or listening on HTTP.
+An inherited directory descriptor carries the lock back from util-linux flock into Node.
+The holder keeps the descriptor through record rename and directory sync. Suspension retains
+the lock. Kernel descriptor teardown releases it on process death. Contenders refuse startup.
+The directory inode must remain stable on a filesystem supporting coherent cross-process flock.
+Never unlink, replace or remount that directory under a live reader. Drain older binaries
+that do not honor the lock before upgrading or rolling back. Legacy writer.enc is inert.
+A response committed before shutdown can still be delivered later by the network.
 
 ## Capacity and retention
 
@@ -164,7 +161,7 @@ its mirror and `vault/functions/api/relay/operations.js` are merged.
 
 | Situation | Behavior |
 | --- | --- |
-| New reader, old Private | `/v1/operations` exists but nothing calls it. The store directory and writer token are created on the volume. |
+| New reader, old Private | `/v1/operations` exists but nothing calls it. The store directory is created on the volume. |
 | New Private, old reader | The old reader answers `invalid_request`; the Operations Center hides itself and stops polling. |
 | Both new | Panel available. |
 | Reader rolled back | The old reader ignores `inventory-operations-v1/`; records stay for the next upgrade, where `running` becomes `interrupted`. The panel hides itself. |

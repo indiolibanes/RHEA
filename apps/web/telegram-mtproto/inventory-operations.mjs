@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { boundedTelegramJson } from '../src/rhea/library/telegram-contract.mjs';
@@ -37,9 +39,11 @@ function projected(record, index) {
 
 // A retry reads the scope again but keeps the current result, each record once, until its traversal completes.
 function retryPatch(record) {
+  const prior = record.state === 'completed' ? { runId: record.runId, count: record.ids.length, pages: record.pages.length } : record.prior;
+  const baselinePages = prior && record.pages.slice(0, prior.pages).filter((_, i) => rowsOf(projected(record, i)).length).length;
   const pages = record.pages.map((_, index) => projected(record, index)).filter(page => rowsOf(page).length);
   const ids = pages.flatMap(page => rowsOf(page).map(row => row.id));
-  return { runId: randomUUID(), state: 'queued', dismissed: false, attempts: 0, cursor: null, seen: [], visited: [],
+  return { prior: prior && { ...prior, pages: baselinePages }, runId: randomUUID(), state: 'queued', dismissed: false, attempts: 0, cursor: null, seen: [], visited: [],
     reason: undefined, ...(pages.length ?
       { pages, ids, confirmedIds: ids, reconciling: true, base: pages.length, coverage: 'partial' } :
       { pages: [], ids: [], confirmedIds: undefined, reconciling: false, base: undefined, channelId: undefined,
@@ -56,6 +60,7 @@ function summary(record) {
   }
   if (['completed', 'failed', 'cancelled', 'partial'].includes(state)) actions.push('retry', 'dismiss');
   return { id, runId, module: 'telegram', kind: 'inventory', origin, topicId, state, coverage,
+    ...(record.prior && { prior: record.prior }),
     processed: (record.confirmedIds ?? ids).length, pages: pages.length, version, createdAt, updatedAt, waitUntil, reason, actions };
 }
 
@@ -63,23 +68,20 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   const dir = join(dirname(config.file), 'inventory-operations-v1');
   const files = id => sessionStore(join(dir, id + '.enc'), config.encryptionKey,
     ['inventory-v1', config.actor, config.ownerId, id], maxRecordBytes);
-  // Single writer, verified: each process that loads the store writes a fresh token to `writer.enc`, and checks
-  // it before every write and request. A newer process (an overlapping deployment, an extra replica, a stuck
-  // old one) supersedes this one, which then stops writing and serving. No timeout is taken as proof that a
-  // writer stopped. Residual window: a write already past its check may still land (see the documentation).
-  const writer = sessionStore(join(dir, 'writer.enc'), config.encryptionKey, ['inventory-writer-v1', config.actor, config.ownerId], 256);
-  const token = randomUUID();
-  let superseded = false;
-  async function assertWriter() {
-    if (!superseded && await writer.read().catch(() => null) === token) return;
-    if (!superseded) {
-      superseded = true;
-      console.warn('[rhea-telegram] inventory writer superseded by another reader process');
-      closed = true;
-      clearTimeout(timer);
-      execution?.controller.abort(new Error('Reader superseded.'));
+  // flock(1) locks the inherited open file description. The parent retains that
+  // descriptor until its serialized work drains, including rename and fsync.
+  let directoryFd;
+  function claimDirectory() {
+    if (directoryFd !== undefined) return;
+    const fd = openSync(dir, 'r');
+    const result = spawnSync('flock', ['--exclusive', '--nonblock', '3'], {
+      stdio: ['ignore', 'ignore', 'ignore', fd],
+    });
+    if (result.status !== 0) {
+      closeSync(fd);
+      throw new Error('Inventory volume lock unavailable.');
     }
-    throw new Error('Inventory writer superseded.');
+    directoryFd = fd;
   }
   const records = new Map();
   const sizes = new Map();
@@ -114,7 +116,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         total - (sizes.get(next.id) ?? 0) + bytes > maxStoreBytes + (patch.pages ? -4096 : 0)) {
       return false;
     }
-    await assertWriter();
+    if (closed || directoryFd === undefined) throw new Error('Inventory writer stopped.');
     await files(next.id).write(text);
     records.set(next.id, next);
     sizes.set(next.id, bytes);
@@ -122,9 +124,10 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   }
 
   async function load() {
-    if (loaded) return assertWriter();
+    if (closed) throw new Error('Inventory writer stopped.');
+    if (loaded) return;
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writer.write(token);
+    claimDirectory();
     for (const filename of await readdir(dir)) {
       // A write interrupted before its rename leaves a private temporary file; the record kept its previous state.
       if (/^\.(?:[a-f0-9-]{36}|writer)\.enc\.[a-f0-9]{16}$/.test(filename)) {
@@ -144,7 +147,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
           failure.message === 'Invalid session envelope.' ? 'envelope' :
             /authenticate/.test(failure.message ?? '') ? 'authentication' : 'io');
         unreadable.set(id, reason);
-        sizes.set(id, await stat(join(dir, filename)).then(info => info.size, () => 0));
+        sizes.set(id, (await stat(join(dir, filename))).size);
         // The operation UUID and a reason only: no content, owner or key material.
         console.warn('[rhea-telegram] inventory record unreadable', { id, reason });
         continue;
@@ -208,8 +211,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         (record.topicId === undefined ? forum.scope === (record.origin === 'backup' ? 'backup' : undefined) :
           forum.topicId === record.topicId) && (!forum.next || (!record.seen.includes(forum.next) && forum.next !== record.cursor))) {
       const rows = forum.topics ?? forum.posts;
-      const known = new Set(record.ids);
-      const newRows = record.reconciling ? rows : rows.filter(row => !known.has(row.id));
+      const known = new Set(record.reconciling ? record.visited : record.ids);
+      const newRows = rows.filter(row => !known.has(row.id));
       const page = { state: expected, forum: { ...forum, next: null,
         [forum.topics ? 'topics' : 'posts']: newRows } };
       const visited = [...new Set([...record.visited, ...rows.map(row => row.id)])];
@@ -224,7 +227,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         channelId: forum.channelId, pages, ids, visited, cursor: forum.next, reconciling: replaced ? false : record.reconciling,
         base: replaced ? undefined : record.base, seen: forum.next ? [...record.seen, forum.next] : [], attempts: 0,
         state: forum.next ? 'queued' : 'completed', coverage: forum.next ? 'partial' : visited.length ? 'verified' : 'empty',
-        confirmedIds: forum.next ? undefined : visited, reason: undefined,
+        prior: forum.next ? record.prior : undefined, confirmedIds: forum.next ? undefined : visited, reason: undefined,
       })) return true;
       return save(record, { state: 'partial', coverage: record.pages.length ? 'partial' : 'unavailable', reason: 'storage_limit' });
     }
@@ -357,6 +360,10 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       closed = true;
       clearTimeout(timer);
       execution?.controller.abort(new Error('Reader stopped.'));
+      return serially(() => {
+        if (directoryFd !== undefined) closeSync(directoryFd);
+        directoryFd = undefined;
+      });
     },
   };
 }

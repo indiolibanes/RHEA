@@ -24,7 +24,10 @@ export async function operationsPage({ request, data, env }, fetcher = fetch) {
         ...(command && { 'Content-Type': 'application/json' }) },
       ...(command && { body: JSON.stringify(command) }),
     });
-    const payload = operationPayload(await boundedTelegramJson(response, 512 * 1024), query, command);
+    const raw = await boundedTelegramJson(response, 512 * 1024);
+    if (query && !url.search && response.status === 400 && raw?.state === 'invalid_request' &&
+        Object.keys(raw).length === 1) return operationReply({ error: 'unsupported_reader' }, 501);
+    const payload = operationPayload(raw, query, command);
     const statuses = { invalid_request: 400, not_allowed: 403, not_found: 404, conflict: 409, capacity: 409,
       rate_limited: 429, unavailable: 503 };
     if (payload && response.status === (payload.error ? statuses[payload.error] : 200)) {

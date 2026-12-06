@@ -199,7 +199,7 @@ for (const [point, committed] of [['before_rename', false], ['after_rename', tru
   });
 }
 
-test('a second reader process on the same volume fences the first; the first writes nothing after that', async t => {
+test('a suspended writer excludes two contenders and releases the volume on death', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'rhea-writers-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const first = reader(directory, { RHEA_READ_MODE: 'hold', RHEA_HOLD_READ: '2' });
@@ -209,18 +209,16 @@ test('a second reader process on the same volume fences the first; the first wri
   await first.held;
   const before = await stored(directory);
   assert.equal(before.pages.length, 1);
-  // A second process (a stuck old deployment, an extra replica or a maintenance script) opens the same volume.
+  first.child.kill('SIGSTOP');
+  const rejected = [reader(directory), reader(directory)];
+  await Promise.all(rejected.map(other => assert.rejects(other.ready)));
+  assert.deepEqual(await stored(directory), before);
+  first.child.kill('SIGCONT');
+  assert.equal((await first.get(operation.id)).version, before.version);
+  await first.kill();
   const second = reader(directory, { RHEA_READ_MODE: 'hold', RHEA_HOLD_READ: '1' });
   t.after(() => second.stop());
   await second.ready;
-  const adopted = await until(() => stored(directory), row => row.state === 'interrupted', 'second reader adoption');
-  // The first reader's read now returns; it must not commit over the second reader's record.
-  first.release();
-  await new Promise(resolve => setTimeout(resolve, 300));
-  const after = await stored(directory);
-  assert.equal(after.version, adopted.version, 'the superseded reader wrote nothing');
-  assert.equal(after.pages.length, 1);
-  assert.equal((await first.get(operation.id).catch(() => undefined)), undefined, 'the superseded reader stops serving');
   const resumed = await second.command(await second.get(operation.id), 'resume');
   assert.equal(resumed.status, 200);
   await second.held;
@@ -229,4 +227,20 @@ test('a second reader process on the same volume fences the first; the first wri
   const ids = [];
   for (let page = 0; page < done.pages; page++) ids.push(...(await second.page(done, page)).page.forum.topics.map(row => row.id));
   assert.deepEqual(ids.toSorted((a, b) => a - b), Array.from({ length: total }, (_, i) => i + 1));
+});
+
+test('writer contention cannot replace a checkpoint paused immediately before rename', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'rhea-commit-lock-'));
+  const owner = reader(directory, { RHEA_HOLD_COMMIT: '1' });
+  t.after(async () => { await owner.kill(); await rm(directory, { recursive: true, force: true }); });
+  await owner.ready;
+  const committing = owner.start();
+  await owner.held;
+  const others = [reader(directory), reader(directory)];
+  await Promise.all(others.map(other => assert.rejects(other.ready)));
+  assert.equal(await stored(directory), null);
+  owner.release();
+  assert.equal((await committing).operation.id, id);
+  await until(() => owner.get(id), row => row.state === 'completed', 'committed result');
+  assertCheckpoint(await stored(directory));
 });

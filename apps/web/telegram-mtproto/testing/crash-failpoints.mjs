@@ -52,6 +52,17 @@ files.open = async function open(path, flags, mode) {
   return handle;
 };
 files.rename = async function rename(from, to) {
+  if (process.env.RHEA_HOLD_COMMIT === '1' && inside(to) && !renamedRecord) {
+    await new Promise(resolve => {
+      const release = message => {
+        if (!message.release) return;
+        process.off('message', release);
+        resolve();
+      };
+      process.on('message', release);
+      process.send({ holding: true });
+    });
+  }
   await originalRename.call(this, from, to);
   renamedRecord = inside(to);
   if (renamedRecord) crash('after_rename');

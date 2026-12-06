@@ -92,3 +92,10 @@ test('Pages ignores browser identity headers, refuses manipulated input and neve
     assert.deepEqual(await reply.json(), { error: 'unavailable' });
   }
 });
+
+test('only the legacy reader envelope disables the center on an unfiltered list', async () => {
+  const request = new Request(origin + '/api/rhea/operations', { headers: { 'Sec-Fetch-Site': 'same-origin' } });
+  const probe = body => operationsPage({ request, data, env }, async () => Response.json(body, { status: 400 }));
+  assert.equal((await probe({ state: 'invalid_request' })).status, 501);
+  assert.deepEqual(await (await probe({ error: 'invalid_request' })).json(), { error: 'invalid_request' });
+});

@@ -53,7 +53,8 @@ if (root) {
       ' · ' + label(operation.state);
     row.progress.hidden = operation.state !== 'running';
     row.content.textContent = [
-      'Telegram', operation.topicId !== undefined && 'Topic ' + operation.topicId,
+      'Telegram', operation.prior && ('Previous confirmed inventory: ' + operation.prior.count + ' records'),
+      operation.topicId !== undefined && 'Topic ' + operation.topicId,
       operation.processed + ' records', 'Coverage: ' + label(operation.coverage),
       'Updated ' + new Date(operation.updatedAt).toLocaleString(),
       operation.reason && label(operation.reason),
@@ -76,12 +77,16 @@ if (root) {
   async function showResults(row, operation) {
     row.view.disabled = true;
     try {
-      const { page } = await operationsRequest({ query: { id: operation.id, runId: operation.runId, page: row.page } });
-      if (row.runId !== operation.runId) return;
+      const { page, operation: snapshot } = await operationsRequest({ query: { id: operation.id, runId: operation.runId, page: row.page } });
+      if (row.runId !== operation.runId || snapshot.version !== operation.version) {
+        await update();
+        return;
+      }
       const posts = page.forum.posts;
       for (const item of posts ?? page.forum.topics) {
         const result = document.createElement('li');
         result.textContent = posts ? item.filename ?? item.heading ?? label(item.kind) + ' ' + item.id : item.title;
+        if (operation.prior) result.prepend(row.page < operation.prior.pages ? 'Previously confirmed · ' : 'Current traversal · ');
         if (!posts && operation.origin === 'primary') {
           const start = document.createElement('button');
           start.type = 'button';
@@ -181,7 +186,7 @@ if (root) {
     } catch (error) {
       // A reader without /v1/operations (an older deployment) answers invalid_request: hide the center and stop
       // asking, so a staged rollout never shows a control that cannot work.
-      if (error.message === 'invalid_request') {
+      if (error.message === 'unsupported_reader') {
         root.hidden = true;
         if (dialog.open) dialog.close();
         interval = 0;

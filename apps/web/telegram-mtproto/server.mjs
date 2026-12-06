@@ -102,14 +102,14 @@ export function configuration(env) {
   };
 }
 
-function start() {
+async function start() {
   const config = configuration(process.env);
   if (config.invalidMirror) console.warn('Telegram mirror is disabled because its configuration is incomplete or invalid.');
   if (config.invalidCloud) console.warn('Dedicated Telegram cloud configuration is incomplete or invalid. Cloud writes are disabled.');
   const store = sessionStore(config.file, config.encryptionKey, [config.actor, config.ownerId, config.channelId, config.apiId]);
   const handle = mtprotoControl(config, store, telegramClient(config));
+  await handle.startInventory();
   void handle.resumeRebuilds();
-  void handle.startInventory()?.catch(() => console.warn('[rhea-telegram] inventory recovery unavailable'));
   createServer({ requestTimeout: 12_000, headersTimeout: 8000, maxHeaderSize: 8192 }, async (incoming, outgoing) => {
     try {
       if (!incoming.url?.startsWith('/') || incoming.url.startsWith('//')) throw new Error('Invalid request target.');
@@ -128,4 +128,4 @@ function start() {
   }).listen(config.port, config.bindHost);
 }
 
-if (import.meta.main) start();
+if (import.meta.main) await start();

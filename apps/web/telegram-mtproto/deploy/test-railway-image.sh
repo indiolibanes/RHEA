@@ -65,7 +65,7 @@ assert.equal(operation.reason, 'disconnected');
 const folder = '/var/lib/rhea/inventory-operations-v1';
 assert.equal((await stat(folder)).mode & 0o777, 0o700);
 const files = await readdir(folder);
-assert.deepEqual(files.toSorted(), ['11111111-2222-4333-8444-555555555555.enc', 'writer.enc']);
+assert.deepEqual(files.toSorted(), ['11111111-2222-4333-8444-555555555555.enc']);
 for (const file of files) {
   const info = await stat(folder + '/' + file);
   assert.equal(info.mode & 0o777, 0o600);
@@ -88,23 +88,20 @@ assert.equal(operation.coverage, 'blocked');
 console.log('railway image: record recovered after restart', JSON.stringify({ state: operation.state, version: operation.version }));
 JS
 
-# A second container on the same volume (an overlapping deployment) takes over; the first stops serving.
+# Contenders exit before opening an HTTP listener. A dead writer releases the inode lock.
 run "$tag-b"
+test "$(docker wait "$tag-b")" != 0
+docker logs "$tag-b" 2>&1 | grep -q 'Inventory volume lock unavailable'
+docker stop "$tag-a" >/dev/null
+docker start "$tag-b" >/dev/null
 check "$tag-b" <<'JS'
 import assert from 'node:assert/strict';
-const base = 'http://127.0.0.1:8789/v1/operations';
 const auth = { Authorization: 'Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'X-Rhea-Access-Subject': 'fixture-owner' };
-let reply;
-for (let i = 0; i < 100; i++) { try { reply = await fetch(base, { headers: auth }); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
-assert.equal(reply.status, 200);
-assert.equal((await reply.json()).operations.length, 1);
+let result;
+for (let i = 0; i < 100; i++) {
+  try { result = await (await fetch('http://127.0.0.1:8789/v1/operations', { headers: auth })).json(); break; }
+  catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+}
+assert.equal(result.operations.length, 1);
 JS
-check "$tag-a" <<'JS'
-import assert from 'node:assert/strict';
-const reply = await fetch('http://127.0.0.1:8789/v1/operations', { headers: {
-  Authorization: 'Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'X-Rhea-Access-Subject': 'fixture-owner' } });
-assert.equal(reply.status, 503, 'the superseded container stops serving operations');
-console.log('railway image: superseded container fenced');
-JS
-docker logs "$tag-a" 2>&1 | grep -q 'inventory writer superseded' || { echo 'missing fence log'; exit 1; }
 echo 'Railway image checks passed.'

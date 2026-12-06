@@ -220,7 +220,7 @@ test('a completed reconciliation returns each observed record once, with its cur
       forum: { channelId: '41', next: cursor, topics: [{ id: 1, title: 'Renamed 1' }, { id: 2, title: 'Synthetic 2' }] } };
     if (current === cursor && invalid) { invalid = false; return { state: 'forum_cursor_invalid' }; }
     if (current === cursor) return topics([3], second);
-    return topics([4]);
+    return topics([2, 4]);
   });
   const operations = service();
   const { operation: { id } } = await start(operations);
@@ -261,7 +261,7 @@ test('a retry keeps the confirmed result until its own traversal completes', asy
     if (!current) return topics([1, 2], cursor);
     if (run === 0) return topics([3]);
     if (run === 1) return { state: 'not_allowed' };
-    return topics([4]);
+    return topics([2, 4]);
   });
   const operations = service();
   const { operation: { id } } = await start(operations);
@@ -278,6 +278,8 @@ test('a retry keeps the confirmed result until its own traversal completes', asy
   assert.notEqual(retried.runId, completed.runId);
   const stopped = await waitFor(operations, id, 'partial');
   assert.equal(stopped.coverage, 'blocked');
+  assert.equal(stopped.prior.runId, completed.runId);
+  assert.equal(stopped.prior.count, 3);
   assert.deepEqual(await rowsOf(stopped), [1, 2, 3], 'nothing confirmed was dropped by an unfinished retry');
   // A completed retry supersedes it: topic 3 is gone and topic 4 is new.
   run = 2;
