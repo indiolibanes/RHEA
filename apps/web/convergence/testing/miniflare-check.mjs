@@ -180,6 +180,15 @@ try {
     const values = sql.includes('?2') ? [run.published_run, run.published_seq] : [run.published_run];
     report.checks.viewReads.parts[name] = (await db.prepare(sql).bind(...values).all()).meta.rows_read;
   }
+  // Foundation IV-A: recognition on workerd's D1 (rows read and written as D1 counts them), 500 occurrences.
+  const { benchCatalog, storeBench } = await import('../recognition/bench.mjs');
+  const recognitionScope = { kind: 'publications', origin: 'primary', channelId: '77', topicId: 31 };
+  const recognition = await storeBench(db, { count: 500, scope: recognitionScope, catalog: benchCatalog(recognitionScope) });
+  const step = label => recognition.find(entry => entry.label === label);
+  assert.equal(step('initial').recognized, 500);
+  assert.ok(step('rerun_unchanged').rowsWritten <= 2 && step('replay').rowsWritten <= 2, 'unchanged evidence writes nothing but bookkeeping');
+  assert.ok(step('new_1').rowsWritten <= 60, 'one new occurrence costs a bounded number of rows');
+  report.checks.recognition = recognition.map(({ label, statements, rowsRead, rowsWritten, recognized }) => ({ label, statements, rowsRead, rowsWritten, recognized }));
   const small = report.checks.deltaBench[500].find(entry => entry.label === 'delta:20');
   const large = report.checks.deltaBench[5000].find(entry => entry.label === 'delta:20');
   assert.ok(large.rowsWritten <= small.rowsWritten * 1.2 && large.rowsRead <= small.rowsRead * 2 + 50, 'delta cost independent of the base');
