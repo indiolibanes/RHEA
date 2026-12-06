@@ -153,6 +153,32 @@ try {
     assert.ok(results.every(entry => entry.rowsRead !== null), 'workerd reports rows_read for every statement');
     report.checks.deltaBench[base] = results.map(({ label, outcome, statements, rowsRead, rowsWritten }) => ({ label, outcome, statements, rowsRead, rowsWritten }));
   }
+  // Where a layered page's reads go, statement by statement and for each side of the merge (diagnostic).
+  const recorded = [];
+  const recording = {
+    prepare: sql => {
+      const wrap = statement => ({ bind: (...values) => wrap(statement.bind(...values)),
+        first: async column => { const result = await statement.all(); recorded.push([sql.replace(/\s+/g, ' ').slice(0, 60), result.meta.rows_read]);
+          const row = result.results[0]; return row ? (column === undefined ? row : row[column]) : null; },
+        all: async () => { const result = await statement.all(); recorded.push([sql.replace(/\s+/g, ' ').slice(0, 60), result.meta.rows_read]); return result; } });
+      return wrap(db.prepare(sql));
+    },
+  };
+  const { scopePage: page } = await import('../view.mjs');
+  await page(recording, { kind: 'publications', origin: 'primary', channelId: '41', topicId: 22 });
+  const run = await db.prepare('SELECT published_run, published_seq FROM scope WHERE topic_id = 22').first();
+  const parts = {
+    snapshotSide: `SELECT i.item_id FROM snapshot_item i WHERE i.run_key = ?1 AND i.item_id > 0 ORDER BY i.item_id LIMIT 101`,
+    layerSeek: `SELECT d.item_id, d.filename FROM delta_item d INDEXED BY delta_item_order WHERE d.run_key = ?1 AND d.item_id > 0 ORDER BY d.item_id LIMIT 101`,
+    layerJoin: `SELECT d.item_id, d.filename FROM delta_item d INDEXED BY delta_item_order CROSS JOIN delta_layer l ON l.delta_id = d.delta_id
+      WHERE d.run_key = ?1 AND d.item_id > 0 AND l.status = 'published' AND l.seq <= ?2 ORDER BY d.item_id LIMIT 101`,
+    windowOnly: `SELECT item_id FROM (SELECT item_id, row_number() OVER (PARTITION BY item_id ORDER BY 0) AS pick FROM (SELECT item_id FROM snapshot_item
+      WHERE run_key = ?1 AND item_id > 0 ORDER BY item_id LIMIT 202)) WHERE pick = 1 ORDER BY item_id LIMIT 101`,
+  };
+  report.checks.viewReads = { statements: recorded, parts: {} };
+  for (const [name, sql] of Object.entries(parts)) {
+    report.checks.viewReads.parts[name] = (await db.prepare(sql).bind(run.published_run, run.published_seq).all()).meta.rows_read;
+  }
   const small = report.checks.deltaBench[500].find(entry => entry.label === 'delta:20');
   const large = report.checks.deltaBench[5000].find(entry => entry.label === 'delta:20');
   assert.ok(large.rowsWritten <= small.rowsWritten * 1.2 && large.rowsRead <= small.rowsRead * 2 + 50, 'delta cost independent of the base');
