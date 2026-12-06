@@ -19,7 +19,7 @@ export function getStaticPaths() {
   return rheaPages ? [{ params: { entry: undefined } }] : [];
 }
 
-const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/cloud', 'Nuvem'], ['/rhea/gdrive', 'Meu Drive']];
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/acervo', 'Nuvem'], ['/rhea/gdrive', 'Meu Drive']];
 // The recognition models (pinned MediaPipe weights) are the only cross-origin download. Images stay in the tab.
 Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
 ---

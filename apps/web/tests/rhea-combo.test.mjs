@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 const js = await read('public/rhea-ui/combo.js');
 const css = await read('public/rhea-ui/combo.css');
-const pages = ['src/pages/rhea/[...preview].astro', 'src/pages/rhea/library/[...entry].astro', 'src/pages/rhea/cloud/[...entry].astro',
+const pages = ['src/pages/rhea/[...preview].astro', 'src/pages/rhea/library/[...entry].astro',
   'src/pages/rhea/image-catalog/[...entry].astro', 'src/pages/rhea/acervo/[...entry].astro'];
 
 test('every page with a select (the library keeps its selects in components) loads the themed combobox', async () => {

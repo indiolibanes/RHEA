@@ -234,7 +234,7 @@ export function cloudControl(config, { saved, withClient, exclusive, now = Date.
         return withClient(token, async client => {
           const catalog = await client.cloudCatalog?.();
           if (!catalog) return { state: 'cloud_unavailable' };
-          return operation === 'catalog' ? catalog.inventory() : catalog.entries(input);
+          return operation === 'catalog' ? catalog.inventory(input) : catalog.entries(input);
         });
       });
       return cloudResult(result?.state, result, operation);

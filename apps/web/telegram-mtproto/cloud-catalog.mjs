@@ -72,31 +72,32 @@ export function cloudCatalog(config, { Api, invoke, privateChat, now = () => Mat
   }
 
   return {
-    async inventory() {
+    async inventory({ role } = {}) {
       const sources = [];
-      for (const key of scopes.keys()) {
+      for (const key of role === 'organized' ? ['archive'] : scopes.keys()) {
         const { topics = [], status } = await readSource(key, peer => listTopics(key, peer, true));
-        sources.push({ key, topics, status });
+        sources.push({ key, topics: role ? topics.filter(topic => topic.role === role) : topics, status });
       }
       return { state: 'cloud_catalog', checkedAt: now(), sources };
     },
-    async entries({ source, folder, before, q }) {
+    async entries({ source, role, folder, before, q }) {
       const result = await readSource(source, async peer => {
         const { reader } = peer;
         const { topics, status } = await listTopics(source, peer);
         const byId = new Map(topics.map(topic => [topic.id, topic]));
         // Scope a folder to a currently visible topic on the verified peer.
-        if (folder && !await reader.topicById(folder)) return { status: 'unavailable' };
+        if (folder && ((role && byId.get(folder)?.role !== role) || !await reader.topicById(folder))) {
+          return { status: 'unavailable' };
+        }
         const page = await reader.files({ folder, before, q });
         if (page.state !== 'cloud_files') return { status: 'unavailable' };
-        let partial = status === 'partial' || page.partial || Boolean(q);
-        const files = [];
-        const series = releaseMetadata(page.files);
-        for (const file of page.files) {
+        const partial = status === 'partial' || page.partial || Boolean(q) || page.files.some(file => !byId.has(file.folder));
+        const visible = page.files.filter(file => byId.has(file.folder) && (!role || byId.get(file.folder).role === role));
+        const series = releaseMetadata(visible);
+        const files = visible.map(file => {
           const topic = byId.get(file.folder);
-          if (!topic) { partial = true; continue; }
-          files.push({ ...file, ...series.get(file.id), link: link(source, file.id), role: topic.role, topic: topic.title });
-        }
+          return { ...file, ...series.get(file.id), link: link(source, file.id), role: topic.role, topic: topic.title };
+        });
         return { status: partial ? 'partial' : 'ready', next: page.next, files };
       });
       return { state: 'cloud_entries', source, checkedAt: now(), next: null, files: [], ...result };

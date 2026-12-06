@@ -78,6 +78,8 @@ const json = (value) => ({ method: 'POST', body: JSON.stringify(value), type: 'a
 export const cloud = {
   catalog: signal => call('catalog', { signal }),
   catalogEntries: (query, signal) => call('entries', { query, signal }),
+  organizedTopics: signal => call('catalog', { query: { role: 'organized' }, signal }),
+  organizedEntries: (query, signal) => call('entries', { query: { ...query, source: 'archive', role: 'organized' }, signal }),
   folders: signal => call('folders', { signal }),
   files: (query, signal) => call('files', { query, signal }),
   newFolder: name => call('newfolder', json({ name })),

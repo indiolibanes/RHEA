@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { cloudCatalog } from '../telegram-mtproto/cloud-catalog.mjs';
 import { cloudControl } from '../telegram-mtproto/cloud.mjs';
 import { bindCloudForward, planCloudSample, runCloudSample } from '../telegram-mtproto/cloud-transfer-plan.mjs';
-import { cloudInput, cloudResult } from '../src/rhea/cloud/contract.mjs';
+import { cloudInput, cloudPageSize, cloudResult } from '../src/rhea/cloud/contract.mjs';
 import { catalogLetter, catalogMedia, catalogQueries, catalogTopicLabel, compareCatalogCopies } from '../src/rhea/cloud/catalog.mjs';
 import { Api, fakeForum } from './support/fake-telegram-cloud.mjs';
 
@@ -98,6 +98,36 @@ test('federates only verified scopes and preserves independent topics, files and
   assert.equal((await call('download', '?id=11&offset=0&length=4096')).status, 409);
   assert.equal((await call('uploadstart', '', 'POST')).status, 409);
   assert.equal([archive, backup, hosting].flatMap(f => f.state.log).length, before);
+});
+
+test('organized Nuvem advertises and reads only organized topics, even across filtered pages', async () => {
+  const { archive, backup, hosting, call } = fixture();
+  const add = (id, folder) => archive.add({ id, folder, name: 'Aurora S01E01.mkv',
+    mime: 'video/x-matroska', bytes: Buffer.from('episode') });
+  add(16, 3);
+  for (let i = 0; i < cloudPageSize; i++) add(100 + i, 2);
+
+  const catalog = await (await call('catalog', '?role=organized')).json();
+  assert.deepEqual(catalog.sources.map(source => [source.key, source.topics.map(topic => topic.id)]), [['archive', [3]]]);
+  assert.equal((await call('catalog', '?role=original')).status, 400);
+  assert.equal((await call('entries', '?source=hosting&role=organized&q=Aurora')).status, 400);
+  for (const folder of [1, 2]) {
+    const before = archive.state.log.length;
+    const denied = await (await call('entries', '?source=archive&role=organized&folder=' + folder)).json();
+    assert.equal(denied.status, 'unavailable');
+    assert.deepEqual(denied.files, []);
+    assert.equal(archive.state.log.slice(before).includes('messages.GetReplies'), false);
+  }
+
+  const topic = await (await call('entries', '?source=archive&role=organized&folder=3')).json();
+  assert.deepEqual(topic.files.map(file => [file.id, file.role]), [[16, 'organized']]);
+  const first = await (await call('entries', '?source=archive&role=organized&q=Aurora')).json();
+  assert.deepEqual(first.files, []);
+  assert.equal(first.next, 100);
+  const next = await (await call('entries', '?source=archive&role=organized&q=Aurora&before=100')).json();
+  assert.deepEqual(next.files.map(file => file.id), [16]);
+  assert.deepEqual(backup.state.log, []);
+  assert.deepEqual(hosting.state.log, []);
 });
 
 test('unavailable sources remain explicit and scope or link spoofing is rejected', async () => {

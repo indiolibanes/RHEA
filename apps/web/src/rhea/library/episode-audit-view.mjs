@@ -6,7 +6,7 @@ export function appendEpisodeAudit(container, report, {origin=false, complete=fa
   const doc=container.ownerDocument;
   const block=doc.createElement('section');
   const locations=doc.createElement('a');
-  locations.href='/rhea/cloud/#'+new URLSearchParams({consulta:report.title});
+  locations.href='/rhea/acervo/#'+new URLSearchParams({consulta:report.title});
   locations.textContent='Conferir localizações na Nuvem';
   block.append(locations);
   const initial=doc.createElement('p');

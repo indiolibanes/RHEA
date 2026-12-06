@@ -3,17 +3,23 @@ import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
-const page = await read('src/pages/rhea/cloud/[...entry].astro');
+const page = await read('src/pages/rhea/acervo/[...entry].astro');
 const css = await read('src/rhea/cloud/cloud.css');
 const modules = Object.fromEntries(await Promise.all((await readdir(new URL('../src/rhea/cloud/', import.meta.url)))
   .filter(name => name.endsWith('.mjs')).map(async name => [name, await read('src/rhea/cloud/' + name)])));
 
-test('every element the controller looks up exists in the page', () => {
+test('the catalog exposes only the organized browsing controls', () => {
   const ids = new Set([...page.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
-  const wanted = new Set([...modules['browser.mjs'].matchAll(/\$\('([^']+)'\)/g)].map(match => match[1]));
-  for (const direction of ['down', 'up']) { wanted.add('tc-list-' + direction); }
-  for (const id of wanted) if (!/-\$|\+/.test(id)) assert.ok(ids.has(id), 'missing #' + id);
-  for (const id of ['tc-badge-down', 'tc-badge-up', 'tc-clear-down', 'tc-clear-up', 'tc-tab-down', 'tc-tab-up', 'tc-panel-down', 'tc-panel-up']) assert.ok(ids.has(id), id);
+  const controller = modules['catalog-browser.mjs'].split('export function mountOrganizedCatalog')[1];
+  for (const [, id] of controller.matchAll(/(?<![.\w])get\('([^']+)'\)/g)) assert.ok(ids.has('tc-catalog-' + id), id);
+  assert.doesNotMatch(page, /tc-catalog-(?:source|origins)|tc-tab-(?:down|up)/);
+  assert.match(page, /<h1[^>]*>.*Nuvem<\/h1>/);
+});
+
+test('legacy Nuvem links preserve the query string and fragment', async () => {
+  const legacy = await read('src/pages/rhea/cloud/[...entry].astro');
+  assert.match(legacy, /location\.replace\('\/rhea\/acervo\/' \+ location\.search \+ location\.hash\)/);
+  assert.match(legacy, /href="\/rhea\/acervo\/">Abrir a Nuvem/);
 });
 
 test('the page and its modules stay CSP-clean: no inline styles, markup strings, eval or foreign hosts', () => {
@@ -26,11 +32,10 @@ test('the page and its modules stay CSP-clean: no inline styles, markup strings,
   assert.match(page, /noindex,nofollow/);
 });
 
-test('the controls are labelled and the tabs follow the tabs pattern', () => {
-  assert.match(page, /role="tablist"[^>]*aria-label/);
-  for (const tab of ['down', 'up']) assert.match(page, new RegExp('id="tc-tab-' + tab + '" role="tab"[^>]*aria-controls="tc-panel-' + tab + '"'));
-  assert.match(page, /role="tabpanel" aria-labelledby="tc-tab-down"/);
-  assert.match(page, /<dialog class="tc-dialog" id="tc-dialog" aria-labelledby/);
+test('the controls and live status have accessible names', () => {
+  assert.match(page, /<label><span>Buscar<\/span><input[^>]*type="search"/);
+  assert.match(page, /<label><span>Tópico<\/span><select/);
+  assert.match(page, /id="tc-catalog-status" role="status"/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /:focus-visible/);
 });
@@ -83,5 +88,7 @@ test('the deployment manifests and headers cover the new files', async () => {
   const headers = await read('public/_headers');
   assert.match(headers, /\/rhea\/cloud\n {2}Cache-Control: no-store/);
   assert.match(headers, /\/rhea\/cloud\/\n {2}Cache-Control: no-store/);
+  assert.match(headers, /\/rhea\/acervo\n {2}Cache-Control: no-store/);
+  assert.match(headers, /\/rhea\/acervo\/\n {2}Cache-Control: no-store/);
   for (const file of ['Dockerfile', 'Dockerfile.railway']) assert.match(await read('telegram-mtproto/deploy/' + file), /COPY src\/rhea\/cloud\/contract\.mjs \.\/src\/rhea\/cloud\//);
 });
