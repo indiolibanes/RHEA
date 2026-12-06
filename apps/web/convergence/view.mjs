@@ -13,7 +13,7 @@ const parseToken = token => {
   const at = typeof token === 'string' ? token.lastIndexOf('#') : -1;
   if (at < 0) return { run: token, seq: 0 };
   const seq = Number(token.slice(at + 1));
-  return Number.isSafeInteger(seq) && seq > 0 ? { run: token.slice(0, at), seq } : { run: null, seq: -1 };
+  return /^[1-9][0-9]*$/.test(token.slice(at + 1)) && Number.isSafeInteger(seq) && seq > 0 ? { run: token.slice(0, at), seq } : { run: null, seq: -1 };
 };
 
 // One page of a scope's published view, by item ID (keyset pagination). The view is the published run's snapshot
@@ -36,28 +36,42 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
   const layers = seq ? await db.prepare(`SELECT count(*) AS layers, coalesce(sum(added), 0) AS added, max(range_through) AS through,
       max(completed_at) AS observed FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?`).bind(state.published_run, seq).first() :
     { layers: 0, added: 0, through: null, observed: null };
-  // Two disjoint sides, each an index seek bounded to one page: the newest published version of each layer item
-  // in the view, and the snapshot items no layer of the view replaced (an index probe that usually reads nothing).
-  // Any item among the page's first `pageSize + 1` IDs is among the first `pageSize + 1` of its side, so merging
-  // the two bounded sides is exact, and reads stay proportional to the page, not to the scope. (A window function
-  // to de-duplicate was measured on workerd's D1 at about 12 rows read per row; this form avoids it.)
-  const rows = seq ? await db.prepare(`SELECT * FROM (
-      SELECT * FROM (SELECT d.item_id, NULL AS title, d.kind, d.filename, d.size_bytes, d.album_id, d.reply_to_id,
-          NOT EXISTS (SELECT 1 FROM snapshot_item s WHERE s.run_key = ?1 AND s.item_id = d.item_id) AS recent
-        FROM delta_item d INDEXED BY delta_item_order CROSS JOIN delta_layer l ON l.delta_id = d.delta_id
-        WHERE d.run_key = ?1 AND d.item_id > ?2 AND l.status = 'published' AND l.seq <= ?3
-          AND NOT EXISTS (SELECT 1 FROM delta_item e INDEXED BY delta_item_order CROSS JOIN delta_layer n ON n.delta_id = e.delta_id
-            WHERE e.run_key = ?1 AND e.item_id = d.item_id AND n.status = 'published' AND n.seq > l.seq AND n.seq <= ?3)
-        ORDER BY d.item_id LIMIT ?4)
-      UNION ALL
-      SELECT * FROM (SELECT i.item_id, i.title, i.kind, i.filename, i.size_bytes, i.album_id, i.reply_to_id, 0 AS recent
-        FROM snapshot_item i WHERE i.run_key = ?1 AND i.item_id > ?2
-          AND NOT EXISTS (SELECT 1 FROM delta_item e INDEXED BY delta_item_order CROSS JOIN delta_layer n ON n.delta_id = e.delta_id
-            WHERE e.run_key = ?1 AND e.item_id = i.item_id AND n.status = 'published' AND n.seq <= ?3)
-        ORDER BY i.item_id LIMIT ?4))
-    ORDER BY item_id LIMIT ?4`).bind(state.published_run, after, seq, pageSize + 1).all() :
+  // Limit each ordered source before merging keys. Resolve the winning immutable layer
+  // once per returned key, including revisions to items already present in the full run.
+  const rows = seq ? await db.prepare(`WITH RECURSIVE
+    layer_keys(item_id, ordinal) AS (
+      SELECT ?2, 0 UNION ALL
+      SELECT (SELECT d.item_id FROM delta_item d INDEXED BY delta_item_order
+        CROSS JOIN delta_layer l ON l.delta_id=d.delta_id
+        WHERE d.run_key=?1 AND d.item_id>layer_keys.item_id AND d.layer_seq<=?3 AND l.status='published'
+        ORDER BY d.item_id LIMIT 1), ordinal+1 FROM layer_keys WHERE ordinal<?4 AND item_id IS NOT NULL
+    ), candidates AS MATERIALIZED (
+      SELECT item_id FROM (SELECT item_id FROM snapshot_item WHERE run_key=?1 AND item_id>?2 ORDER BY item_id LIMIT ?4)
+      UNION
+      SELECT item_id FROM layer_keys WHERE ordinal>0 AND item_id IS NOT NULL
+      ORDER BY item_id LIMIT ?4
+    ), versions AS MATERIALIZED (
+      SELECT c.item_id, (SELECT d.delta_id FROM delta_item d INDEXED BY delta_item_order
+        CROSS JOIN delta_layer l ON l.delta_id=d.delta_id
+        WHERE d.run_key=?1 AND d.item_id=c.item_id AND l.status='published' AND d.layer_seq<=?3
+        ORDER BY d.layer_seq DESC LIMIT 1) AS winner FROM candidates c
+    )
+    SELECT v.item_id,i.title,
+      CASE WHEN v.winner IS NULL THEN i.kind ELSE d.kind END AS kind,
+      CASE WHEN v.winner IS NULL THEN i.filename ELSE d.filename END AS filename,
+      CASE WHEN v.winner IS NULL THEN i.size_bytes ELSE d.size_bytes END AS size_bytes,
+      CASE WHEN v.winner IS NULL THEN i.album_id ELSE d.album_id END AS album_id,
+      CASE WHEN v.winner IS NULL THEN i.reply_to_id ELSE d.reply_to_id END AS reply_to_id,
+      i.item_id IS NULL AS recent FROM versions v
+      LEFT JOIN snapshot_item i ON i.run_key=?1 AND i.item_id=v.item_id
+      LEFT JOIN delta_item d ON d.delta_id=v.winner AND d.item_id=v.item_id ORDER BY v.item_id`).bind(state.published_run, after, seq, pageSize + 1).all() :
     await db.prepare(`SELECT item_id, title, kind, filename, size_bytes, album_id, reply_to_id, 0 AS recent FROM snapshot_item
       WHERE run_key = ? AND item_id > ? ORDER BY item_id LIMIT ?`).bind(state.published_run, after, pageSize + 1).all();
+  // A concurrent full publication may already have made the original snapshot eligible
+  // for retention. Reject that read before handing out its records or next cursor.
+  const latest = await db.prepare('SELECT published_run,published_seq,available,history_run,history_seq FROM scope WHERE scope_key=?').bind(key).first();
+  if (!latest?.available) return { state: 'unavailable' };
+  if (!meta || latest.published_run !== pinned.run) return { state: 'changed', run: viewToken(latest.published_run,latest.published_seq) };
   const items = rows.results.slice(0, pageSize).map(row => scope.kind === 'directory' ?
     { topicId: row.item_id, title: row.title, link: 'https://t.me/c/' + scope.channelId + '/' + row.item_id } :
     { messageId: row.item_id, kind: row.kind, filename: row.filename, sizeBytes: row.size_bytes,
@@ -65,8 +79,8 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
   return { state: 'ok', run: viewToken(state.published_run, seq), completedAt: meta.completed_at, coverage: meta.coverage,
     count: meta.expected_count + layers.added,
     // Incremental observations since the full traversal: never a claim of complete coverage.
-    ...(seq && { incremental: { layers: layers.layers, added: layers.added, observedAt: layers.observed, latest: seq === state.published_seq } }),
-    historyCurrent: state.history_run === state.published_run && state.history_seq >= seq, items,
+    ...(seq && { incremental: { layers: layers.layers, added: layers.added, observedAt: layers.observed, latest: seq === latest.published_seq } }),
+    historyCurrent: latest.history_run === pinned.run && latest.history_seq === seq, items,
     next: rows.results.length > pageSize ? rows.results[pageSize - 1].item_id : null };
 }
 
@@ -104,7 +118,7 @@ export async function syncState(db, scope, { now = Date.now() } = {}) {
     count: state?.published_run ? state.expected_count + layers.added : 0, recent: layers.added, layers: layers.layers,
     stale: Boolean(state?.completed_at && now - state.completed_at > 7 * 24 * 3_600_000),
     pending: pending.map(job => ({ kind: job.kind, state: job.state, ...(job.reason && { reason: job.reason }) })),
-    waiting: waiting ? { state: waiting.state, reason: waiting.reason ?? null } : null,
+    waiting: state?.delta_gap ? { state: 'waiting_evidence', reason: 'delta_gap' } : waiting ? { state: waiting.state, reason: waiting.reason ?? null } : null,
     nextRunAt: pending[0]?.next_run_at ?? null };
 }
 

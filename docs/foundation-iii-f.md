@@ -227,6 +227,8 @@ remote metric.**
 - every gateway check on the delta route;
 - directory renames and reorders by topic ID.
 
+The following original implementation measurements are historical. See the [independent audit](foundation-iii-f-audit.md) for corrected costs, safety findings, and the III-G contract.
+
 ### Benchmarks (local stand-in)
 
 Command: `node convergence/testing/delta-bench.mjs`. Rows written are SQLite change counts; D1 also counts index

@@ -28,7 +28,7 @@ const scopeOf = key => {
 // Estimated D1 rows written by one unit, conservatively (index entries included; see docs/foundation-iii.md).
 // page: snapshot rows + page, cursor and fence; reconcile: up to history + registry row + index entry per item;
 // tombstone: history + registry update + index entry per absent item (bounded by the chunk); publish: pointer and run.
-export const unitCost = ({ kind, rows }) => kind === 'page' ? rows + 8 : kind === 'reconcile' || kind === 'tombstone' ? rows * 6 + 12 : 8;
+export const unitCost = ({ kind, rows }) => kind === 'delta_page' ? 2 * rows + 8 : kind === 'page' ? rows + 8 : kind === 'reconcile' || kind === 'tombstone' ? rows * 6 + 12 : 8;
 
 // Wraps a D1 binding to sum what D1 reports (meta.rows_written, rows_read) for the budget ledger.
 export function meteredDb(db) {
@@ -95,7 +95,7 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     const result = await db.prepare(`UPDATE budget_day SET estimated = estimated + ?, updated_at = ?
       WHERE day = ? AND (? = 0 OR day = date('now')) AND exhausted_at IS NULL AND (? IS NULL OR EXISTS
         (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key)
-        WHERE j.job_id = ? AND j.runner = ? AND j.version = ? AND a.revoked_at IS NULL AND j.runner_until > ?))
+        WHERE j.job_id = ? AND j.runner = ? AND j.version = ? AND a.paused_at IS NULL AND a.revoked_at IS NULL AND j.runner_until > ?))
         AND max(estimated, reported) + ? <= min(limit_rows, ?) - ?`)
       .bind(cost, now(), day, Number(databaseClock), claim?.job_id ?? null, claim?.job_id ?? null, claim?.runner ?? null, claim?.version ?? null, now(), cost, dailyRows, reserveRows).run();
     return result.meta.changes === 1;
@@ -152,7 +152,7 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
   // Deltas are offered in their chain order only; a gap (the reader no longer has an earlier delta) is left for
   // the next full traversal, never bridged.
   async function offerDelta(item, key, runKey, priority) {
-    if (!Array.isArray(item.deltas) || !item.deltas.length) return null;
+    if (onlyRun || !Array.isArray(item.deltas) || !item.deltas.length) return null;
     const active = await db.prepare(`SELECT job_id FROM ingestion_job WHERE scope_key = ? AND state IN (${activeStates.map(() => '?').join(', ')}) LIMIT 1`)
       .bind(key, ...activeStates).first('job_id');
     if (active) return null;
@@ -162,7 +162,16 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     const tip = seq ? await db.prepare("SELECT delta_id FROM delta_layer WHERE run_key = ? AND seq = ? AND status = 'published'").bind(runKey, seq).first('delta_id') : null;
     const next = item.deltas.find(delta => (delta.prev ?? null) === tip && !published.has(delta.deltaId));
     if (!next) {
-      if (item.deltas.some(delta => !published.has(delta.deltaId))) log({ scope: key, outcome: 'delta_gap' });
+      if (item.deltas.some(delta => !published.has(delta.deltaId))) {
+        log({ scope: key, outcome: 'delta_gap' });
+        const gap = await db.prepare('SELECT delta_gap FROM scope WHERE scope_key=? AND published_run=?').bind(key,runKey).first('delta_gap');
+        if (gap === 0) {
+          const day = await budget();
+          if (await reserve(day.day, 4)) await db.prepare(`UPDATE scope SET delta_gap=1 WHERE scope_key=? AND published_run=? AND published_seq=?
+            AND delta_gap=0 AND EXISTS (SELECT 1 FROM approved_scope WHERE scope_key=? AND revoked_at IS NULL AND paused_at IS NULL AND (? IS NULL OR approved_by=?))
+            AND (?=0 OR date('now')=?)`).bind(key,runKey,seq,key,owner,owner,Number(databaseClock),day.day).run();
+        }
+      }
       return null;
     }
     const exists = await db.prepare("SELECT job_id FROM ingestion_job WHERE kind = 'delta' AND delta_id = ?").bind(next.deltaId).first('job_id');
@@ -187,13 +196,12 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     const done = [];
     for (let units = 0; units < maxUnits;) {
       const ledger = await budget();
-      // Primary before backup before optional, then the owner's priority, then oldest due first (no starvation
-      // within an origin; an optional origin can never hold back the primary one). Paused scopes are skipped.
+      // Give overdue work its oldest-due turn. Otherwise prefer primary, backup, then optional.
       const job = await db.prepare(`SELECT j.* FROM ingestion_job j JOIN approved_scope a ON a.scope_key = j.scope_key AND a.revoked_at IS NULL AND a.paused_at IS NULL
-        WHERE (? IS NULL OR j.operation_id = ?) AND (? IS NULL OR (j.scope_key || '|' || j.evidence_run || '|' || j.generation || '|' || j.head) = ?)
+        WHERE (? IS NULL OR j.operation_id = ?) AND (? IS NULL OR j.kind='full') AND (? IS NULL OR (j.scope_key || '|' || j.evidence_run || '|' || j.generation || '|' || j.head) = ?)
         AND (? IS NULL OR a.approved_by = ?) AND (? IS NULL OR j.scope_key = ?) AND j.state IN (${runnableStates.map(() => '?').join(', ')}) AND j.next_run_at <= ? AND (j.runner IS NULL OR j.runner_until < ?)
-        ORDER BY CASE WHEN j.scope_key LIKE '%:primary:%' THEN 0 WHEN j.scope_key LIKE '%:backup:%' THEN 1 ELSE 2 END,
-          j.priority DESC, j.next_run_at, j.created_at LIMIT 1`).bind(onlyOperation, onlyOperation, onlyRun, onlyRun, owner, owner, onlyScope, onlyScope, ...runnableStates, now(), now()).first();
+        ORDER BY CASE WHEN j.next_run_at <= ? THEN j.next_run_at ELSE NULL END ASC NULLS LAST, CASE WHEN j.scope_key LIKE '%:primary:%' THEN 0 WHEN j.scope_key LIKE '%:backup:%' THEN 1 ELSE 2 END,
+          j.priority DESC, j.next_run_at, j.created_at LIMIT 1`).bind(onlyOperation, onlyOperation, onlyRun, onlyRun, onlyRun, owner, owner, onlyScope, onlyScope, ...runnableStates, now(), now(), now() - maxBackoffMs).first();
       if (!job) break;
       if (ledger.exhausted || !await reserve(ledger.day, 32)) {
         await setState(job, 'waiting_quota', { reason: ledger.exhausted ? 'provider_quota' : 'daily_budget', nextRunAt: nextUtcMidnight(now()) });
@@ -202,8 +210,8 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
       }
       // Claim the job for this invocation (a second consumer skips it).
       const claimed = await db.prepare(`UPDATE ingestion_job SET runner = ?, runner_until = ?, state = CASE WHEN state = 'reconciling' THEN state ELSE 'running' END,
-        updated_at = ?, version = version + 1 WHERE job_id = ? AND version = ?`)
-        .bind(writer, now() + 120_000, now(), job.job_id, job.version).run();
+        updated_at = ?, version = version + 1 WHERE job_id = ? AND version = ? AND EXISTS (SELECT 1 FROM approved_scope a WHERE a.scope_key=ingestion_job.scope_key AND a.revoked_at IS NULL AND a.paused_at IS NULL AND (? IS NULL OR a.approved_by=?))`)
+        .bind(writer, now() + 120_000, now(), job.job_id, job.version, owner, owner).run();
       if (claimed.meta.changes !== 1) break;
       units++;
       const metered = meteredDb(db);
@@ -218,7 +226,7 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
       // Checked inside each content transaction, including after an asynchronous evidence read.
       const jobFence = () => metered.db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS
         (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key) WHERE j.job_id = ?
-        AND j.version = ? AND j.runner = ? AND a.revoked_at IS NULL AND (? IS NULL OR a.approved_by = ?) AND j.runner_until > ? AND ? = ? AND (? = 0 OR date('now') = ?))`)
+        AND j.version = ? AND j.runner = ? AND a.paused_at IS NULL AND a.revoked_at IS NULL AND (? IS NULL OR a.approved_by = ?) AND j.runner_until > ? AND ? = ? AND (? = 0 OR date('now') = ?))`)
         .bind(job.job_id, claim.version, writer, owner, owner, now(), ledger.day, utcDay(now()), Number(databaseClock), ledger.day);
       const pinnedEvidence = async (id, input) => {
         const response = await gateway.evidence(id, input);
@@ -344,9 +352,13 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
   // Telegram reads); the index only ingests what the reader confirmed.
   async function scopeControl(scopeKey, action) {
     if (!['pause', 'resume'].includes(action)) return { error: 'invalid_request' };
-    const changed = await db.prepare(`UPDATE approved_scope SET paused_at = ${action === 'pause' ? '?' : 'NULL'}
+    const update = db.prepare(`UPDATE approved_scope SET paused_at = ${action === 'pause' ? '?' : 'NULL'}
       WHERE scope_key = ? AND revoked_at IS NULL AND (? IS NULL OR approved_by = ?) AND paused_at IS ${action === 'pause' ? 'NULL' : 'NOT NULL'}`)
-      .bind(...(action === 'pause' ? [now()] : []), scopeKey, owner, owner).run();
+      .bind(...(action === 'pause' ? [now()] : []), scopeKey, owner, owner);
+    const changed = action === 'pause' ? (await db.batch([update,
+      db.prepare(`UPDATE ingestion_job SET version=version+1, runner=NULL, runner_until=NULL WHERE scope_key=? AND runner IS NOT NULL
+        AND EXISTS (SELECT 1 FROM approved_scope WHERE scope_key=? AND paused_at IS NOT NULL AND revoked_at IS NULL AND (? IS NULL OR approved_by=?))`)
+        .bind(scopeKey,scopeKey,owner,owner)]))[0] : await update.run();
     return changed.meta.changes === 1 ? { scope: scopeKey, paused: action === 'pause' } : { error: 'conflict' };
   }
 

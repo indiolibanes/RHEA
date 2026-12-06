@@ -10,6 +10,7 @@ ALTER TABLE scope ADD COLUMN published_seq INTEGER NOT NULL DEFAULT 0 CHECK (pub
 -- reconciliation (history_run = published_run).
 ALTER TABLE scope ADD COLUMN history_seq INTEGER NOT NULL DEFAULT 0 CHECK (history_seq >= 0);
 ALTER TABLE scope ADD COLUMN synced_at INTEGER;
+ALTER TABLE scope ADD COLUMN delta_gap INTEGER NOT NULL DEFAULT 0 CHECK (delta_gap IN (0,1));
 
 CREATE TABLE delta_layer (
   delta_id TEXT PRIMARY KEY,
@@ -21,6 +22,7 @@ CREATE TABLE delta_layer (
   completed_at INTEGER NOT NULL,
   expected_pages INTEGER NOT NULL CHECK (expected_pages >= 0),
   expected_count INTEGER NOT NULL CHECK (expected_count >= 0),
+  expected_added INTEGER NOT NULL CHECK (expected_added BETWEEN 0 AND expected_count),
   pages_staged INTEGER NOT NULL DEFAULT 0,
   rows_staged INTEGER NOT NULL DEFAULT 0,
   -- Items the layer added to the view (not in the run's snapshot nor an earlier layer), fixed at publication.
@@ -29,7 +31,8 @@ CREATE TABLE delta_layer (
   started_at INTEGER NOT NULL,
   published_at INTEGER,
   reconcile_cursor INTEGER NOT NULL DEFAULT 0,
-  reconciled_at INTEGER
+  reconciled_at INTEGER,
+  UNIQUE (delta_id, run_key, seq)
 ) STRICT;
 -- At most one published layer per position of a run.
 CREATE UNIQUE INDEX delta_layer_position ON delta_layer (run_key, seq) WHERE status = 'published';
@@ -46,6 +49,7 @@ CREATE TABLE delta_item (
   delta_id TEXT NOT NULL REFERENCES delta_layer (delta_id),
   -- The run the layer extends (denormalized from delta_layer) so a page can seek one run's items in order.
   run_key TEXT NOT NULL,
+  layer_seq INTEGER NOT NULL CHECK (layer_seq > 0),
   item_id INTEGER NOT NULL CHECK (item_id > 0),
   page INTEGER NOT NULL,
   kind TEXT,
@@ -53,11 +57,12 @@ CREATE TABLE delta_item (
   size_bytes INTEGER,
   album_id TEXT,
   reply_to_id INTEGER,
-  PRIMARY KEY (delta_id, item_id)
+  PRIMARY KEY (delta_id, item_id),
+  FOREIGN KEY (delta_id, run_key, layer_seq) REFERENCES delta_layer(delta_id, run_key, seq)
 ) STRICT, WITHOUT ROWID;
 -- Lets a view page seek one run's layer items in item order (reads bounded by the page) instead of walking
 -- every layer and sorting.
-CREATE INDEX delta_item_order ON delta_item (run_key, item_id, delta_id);
+CREATE INDEX delta_item_order ON delta_item (run_key, item_id, layer_seq DESC, delta_id);
 
 CREATE TABLE ingestion_job_v2 (
   job_id TEXT PRIMARY KEY,

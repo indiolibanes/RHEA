@@ -72,9 +72,11 @@ function deltaProblem(reply, scope, deltaId, page) {
   if (!r || !Number.isSafeInteger(r.after) || !Number.isSafeInteger(r.through) || r.after < 0 || r.through < r.after) return 'range';
   if (reply.page !== page || !Number.isSafeInteger(reply.pages) || reply.pages < 0 || (reply.pages && page >= reply.pages) ||
       !Number.isSafeInteger(reply.count) || reply.count < 0 || !Number.isSafeInteger(reply.completedAt)) return 'page';
-  if (!Array.isArray(reply.occurrences)) return 'occurrences';
+  if (!Number.isSafeInteger(reply.added) || reply.added < 0 || reply.added > reply.count ||
+      reply.next !== (page + 1 < reply.pages ? page + 1 : null) || !Array.isArray(reply.occurrences) ||
+      (reply.pages === 0 && (reply.count !== 0 || reply.occurrences.length))) return 'shape';
   for (const row of reply.occurrences) {
-    if (row.origin !== scope.origin || row.channelId !== scope.channelId || row.topicId !== scope.topicId || !(row.messageId > 0)) return 'occurrence_scope';
+    if (!Number.isSafeInteger(row?.messageId) || row.messageId > r.through || row.origin !== scope.origin || row.channelId !== scope.channelId || row.topicId !== scope.topicId || !(row.messageId > 0)) return 'occurrence_scope';
   }
   return null;
 }
@@ -90,8 +92,8 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
   // importer still holds the lease with the epoch it acquired. A writer that was suspended past its lease, while
   // another took the scope, can change nothing: not a page, the cursor, the published pointer, availability,
   // the registry, the history or a snapshot. `run` additionally requires that run to be the published one.
-  const fence = (lease, run) => db.prepare('INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM scope WHERE scope_key = ? AND writer = ? AND lease_epoch = ?' +
-    (run ? ' AND published_run = ?' : '') + ')').bind(lease.key, writer, lease.epoch, ...(run ? [run] : []));
+  const fence = (lease, run) => db.prepare('INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM scope WHERE scope_key = ? AND writer = ? AND lease_epoch = ? AND writer_until > ?' +
+    (run ? ' AND published_run = ?' : '') + ')').bind(lease.key, writer, lease.epoch, now(), ...(run ? [run] : []));
   async function mutate(lease, statements, run) {
     try {
       const guards = jobFence ? [jobFence(), fence(lease, run)] : [fence(lease, run)];
@@ -126,8 +128,8 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     return row?.writer === writer ? { key, epoch: row.lease_epoch } : null;
   }
   // Renewal keeps the epoch: it succeeds only if nobody took the scope since.
-  const renew = async lease => (await leaseWrite(db.prepare('UPDATE scope SET writer_until = ? WHERE scope_key = ? AND writer = ? AND lease_epoch = ?')
-    .bind(now() + leaseMs, lease.key, writer, lease.epoch))).meta.changes === 1;
+  const renew = async lease => (await leaseWrite(db.prepare('UPDATE scope SET writer_until = ? WHERE scope_key = ? AND writer = ? AND lease_epoch = ? AND writer_until > ?')
+    .bind(now() + leaseMs, lease.key, writer, lease.epoch, now()))).meta.changes === 1;
   const release = lease => db.prepare('UPDATE scope SET writer = NULL, writer_until = NULL WHERE scope_key = ? AND writer = ? AND lease_epoch = ?')
     .bind(lease.key, writer, lease.epoch).run();
 
@@ -238,7 +240,16 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     if (problem) return abandon(lease, staging, 'failed', problem);
     const watermark = first.watermark;
     const runKey = [key, watermark.runId, watermark.generation, watermark.head ?? ''].join('|');
-    const current = await db.prepare('SELECT published_run FROM scope WHERE scope_key = ?').bind(key).first('published_run');
+    const previous = await db.prepare('SELECT published_run, history_run, published_seq, history_seq FROM scope WHERE scope_key=?').bind(key).first();
+    const current = previous.published_run;
+    if (current && current !== runKey && (current !== previous.history_run || previous.history_seq < previous.published_seq)) {
+      // A new full may supersede the job, but every visible generation still owns its history.
+      const phase = current !== previous.history_run ? await reconcile(lease, current, { maxSteps: maxReconcileSteps }) :
+        await reconcileLayers(lease, current, { maxSteps: maxReconcileSteps });
+      if (quotaHit) return { outcome: 'waiting_quota', runKey };
+      if (separatePhases || phase !== 'done') return { outcome: 'in_progress', runKey };
+      if (previous.history_run !== current && previous.history_seq < previous.published_seq) return { outcome: 'in_progress', runKey };
+    }
     if (current === runKey) {
       // A replay avoids staging. Lease and outstanding reconciliation may still write.
       logOnly(key, 'replayed', 'published');
@@ -311,7 +322,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     // readable until this succeeds; if the pointer moved, nothing changes and the run is stale.
     const results = await mutate(lease, [
       // A newer traversal replaces the base and every layer over it: the view becomes (this run, 0).
-      db.prepare('UPDATE scope SET published_run = ?, published_seq = 0, history_seq = 0 WHERE scope_key = ? AND published_run IS ?').bind(runKey, key, base),
+      db.prepare('UPDATE scope SET published_run = ?, published_seq = 0, history_seq = 0, synced_at = NULL, delta_gap = 0 WHERE scope_key = ? AND published_run IS ?').bind(runKey, key, base),
       db.prepare("UPDATE import_run SET status = 'published', finished_at = ?, reconcile_phase = 'upsert', reconcile_cursor = 0 WHERE run_key = ? AND EXISTS (SELECT 1 FROM scope WHERE scope_key = ? AND published_run = ?)")
         .bind(now(), runKey, key, runKey),
       db.prepare("UPDATE import_run SET status = 'superseded' WHERE run_key IS ? AND EXISTS (SELECT 1 FROM scope WHERE scope_key = ? AND published_run = ?)")
@@ -447,7 +458,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     const view = () => db.prepare('SELECT published_run, published_seq, history_run, history_seq FROM scope WHERE scope_key = ?').bind(key).first();
     const end = async (status, reason) => {
       await mutate(lease, [
-        db.prepare("UPDATE delta_layer SET status = ? WHERE delta_id = ? AND status = 'staging'").bind(status, deltaId),
+        db.prepare("UPDATE delta_layer SET status = ? WHERE delta_id = ? AND status = 'staging' AND run_key IN (SELECT run_key FROM import_run WHERE scope_key=?)").bind(status, deltaId,key),
         event(key, null, status === 'failed' ? 'failed' : 'stale', 'delta:' + reason),
       ]);
       logOnly(key, status, 'delta:' + reason);
@@ -480,18 +491,25 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     // Never applied over another generation: the delta must extend the run that is published now.
     if (runKey !== current.published_run) return end('stale', 'base_changed');
     if (current.published_seq >= maxLayers) return { outcome: 'needs_full', reason: 'layers' };
-    const tip = current.published_seq ? await db.prepare("SELECT delta_id FROM delta_layer WHERE run_key = ? AND seq = ? AND status = 'published'")
-      .bind(runKey, current.published_seq).first('delta_id') : null;
-    if ((first.prev ?? null) !== tip) return { outcome: 'stale', reason: 'chain' };
+    const tip = current.published_seq ? await db.prepare("SELECT delta_id, range_through FROM delta_layer WHERE run_key = ? AND seq = ? AND status = 'published'")
+      .bind(runKey, current.published_seq).first() : null;
+    const frontier = tip?.range_through ?? await db.prepare('SELECT coalesce(max(item_id),0) AS frontier FROM snapshot_item WHERE run_key=?').bind(runKey).first('frontier');
+    if (first.range.after !== frontier || first.prev !== (tip?.delta_id ?? null)) return { outcome: 'stale', reason: 'chain' };
     const seq = current.published_seq + 1;
+    if (layer && (first.pages !== layer.expected_pages || first.count !== layer.expected_count ||
+        first.completedAt !== layer.completed_at || first.range.after !== layer.range_after ||
+        first.range.through !== layer.range_through || first.prev !== layer.prev_delta ||
+        first.added !== layer.expected_added || layer.run_key !== runKey || layer.seq !== seq)) return end('failed', 'shape');
+    if (layer?.pages_staged) {
+      const stored = await db.prepare('SELECT digest FROM delta_page WHERE delta_id=? AND page=0').bind(deltaId).first('digest');
+      if (stored !== await digest(first.occurrences)) return end('failed', 'digest');
+    }
     if (!layer) {
       await mutate(lease, [db.prepare(`INSERT INTO delta_layer (delta_id, run_key, seq, prev_delta, range_after, range_through, completed_at,
-        expected_pages, expected_count, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'staging', ?)`)
-        .bind(deltaId, runKey, seq, first.prev ?? null, first.range.after, first.range.through, first.completedAt, first.pages, first.count, now())], runKey);
-    } else if (layer.status !== 'staging' || layer.run_key !== runKey || layer.seq !== seq) {
-      // An earlier attempt (stale or failed) resumes from its staged pages, at the position it now takes.
-      if (layer.run_key !== runKey || layer.expected_pages !== first.pages || layer.expected_count !== first.count) return end('failed', 'shape');
-      await mutate(lease, [db.prepare("UPDATE delta_layer SET status = 'staging', seq = ? WHERE delta_id = ?").bind(seq, deltaId)], runKey);
+        expected_pages, expected_count, expected_added, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staging', ?)`)
+        .bind(deltaId, runKey, seq, first.prev ?? null, first.range.after, first.range.through, first.completedAt, first.pages, first.count, first.added, now())], runKey);
+    } else if (layer.status !== 'staging') {
+      await mutate(lease, [db.prepare("UPDATE delta_layer SET status = 'staging' WHERE delta_id = ?").bind(deltaId)], runKey);
     }
     layer = await layerOf(deltaId);
     let staged = layer.pages_staged;
@@ -509,19 +527,20 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
       if (!reply || reply.stale) return end('stale', 'no_evidence');
       const issue = deltaProblem(reply, scope, deltaId, staged);
       if (issue) return end('failed', issue);
-      if (reply.pages !== layer.expected_pages || reply.count !== layer.expected_count || (reply.prev ?? null) !== (layer.prev_delta ?? null) ||
+      if (reply.completedAt !== layer.completed_at || reply.range.after !== layer.range_after || reply.range.through !== layer.range_through ||
+          reply.added !== layer.expected_added || reply.pages !== layer.expected_pages || reply.count !== layer.expected_count || (reply.prev ?? null) !== (layer.prev_delta ?? null) ||
           [key, reply.base.runId, reply.base.generation, reply.base.head ?? ''].join('|') !== runKey) return end('failed', 'shape');
-      if (!await allowUnit({ kind: 'page', rows: reply.occurrences.length })) return { outcome: 'waiting_quota', pages: staged };
+      if (!await allowUnit({ kind: 'delta_page', rows: reply.occurrences.length })) return { outcome: 'waiting_quota', pages: staged };
       const pageDigest = await digest(reply.occurrences);
       const existing = await db.prepare('SELECT digest FROM delta_page WHERE delta_id = ? AND page = ?').bind(deltaId, staged).first('digest');
       if (existing && existing !== pageDigest) return end('failed', 'digest');
       if (!existing) {
         const statements = [db.prepare('INSERT INTO delta_page (delta_id, page, rows, digest) VALUES (?, ?, ?, ?)').bind(deltaId, staged, reply.occurrences.length, pageDigest)];
-        for (let index = 0; index < reply.occurrences.length; index += rowsPerStatement) {
-          const chunk = reply.occurrences.slice(index, index + rowsPerStatement);
-          statements.push(db.prepare('INSERT INTO delta_item (delta_id, run_key, item_id, page, kind, filename, size_bytes, album_id, reply_to_id) VALUES ' +
-            chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ') + ' ON CONFLICT (delta_id, item_id) DO NOTHING')
-            .bind(...chunk.flatMap(row => { const [id, , ...rest] = itemOf(scope, row); return [deltaId, runKey, id, staged, ...rest]; })));
+        for (let index = 0; index < reply.occurrences.length; index += 10) {
+          const chunk = reply.occurrences.slice(index, index + 10);
+          statements.push(db.prepare('INSERT INTO delta_item (delta_id, run_key, layer_seq, item_id, page, kind, filename, size_bytes, album_id, reply_to_id) VALUES ' +
+            chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ') + ' ON CONFLICT (delta_id, item_id) DO NOTHING')
+            .bind(...chunk.flatMap(row => { const [id, , ...rest] = itemOf(scope, row); return [deltaId, runKey, seq, id, staged, ...rest]; })));
         }
         statements.push(db.prepare("UPDATE delta_layer SET pages_staged = pages_staged + 1, rows_staged = rows_staged + ? WHERE delta_id = ? AND pages_staged = ? AND status = 'staging'")
           .bind(reply.occurrences.length, deltaId, staged));
@@ -534,6 +553,9 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
     const counted = await db.prepare('SELECT pages_staged, (SELECT count(*) FROM delta_item WHERE delta_id = ?) AS rows FROM delta_layer WHERE delta_id = ?')
       .bind(deltaId, deltaId).first();
     if (counted.pages_staged !== layer.expected_pages || counted.rows !== layer.expected_count) return end('failed', 'count');
+    const observed = await db.prepare('SELECT count(*) AS added, coalesce(max(item_id), ?) AS frontier FROM delta_item WHERE delta_id=? AND item_id>?')
+      .bind(layer.range_after, deltaId, layer.range_after).first();
+    if (observed.added !== layer.expected_added || observed.frontier !== layer.range_through) return end('failed', 'range');
     if (!await allowUnit({ kind: 'publish', rows: 0 })) return { outcome: 'waiting_quota', pages: staged };
     const still = await checkAccess(lease, scope, runKey);
     if (still === 'transient') return { outcome: 'waiting', reason: 'access_unconfirmed', pages: staged };

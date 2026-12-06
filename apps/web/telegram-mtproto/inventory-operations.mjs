@@ -1007,7 +1007,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     return newest;
   };
   function deltaReset(root) {
-    return { patch: { sync: undefined, deltas: undefined, frontier: undefined },
+    return { patch: { sync: undefined, deltas: undefined, frontier: undefined, syncResult: undefined },
       retire: [root.sync?.gen, ...(root.deltas ?? []).map(delta => delta.gen)].filter(Boolean) };
   }
   const syncable = entry => entry && !entry.legacy && entry.status === 'ok' && allowed(entry) && entry.root.topicId !== undefined &&
@@ -1032,7 +1032,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
   // Reader-side schedule (off by default): when a completed scope is due for a delta or a full traversal.
   function autonomousDue(entry) {
     if (autoSync.mode !== 'enabled' || !syncable(entry) || entry.root.sync || !syncScopes(scopeOfRoot(entry.root))) return null;
-    const last = Math.max(entry.root.frontier?.at ?? 0, entry.root.baseline.complete.at);
+    const last = Math.max(entry.root.frontier?.at ?? 0, entry.root.syncResult?.at ?? 0, entry.root.baseline.complete.at);
     return Math.min(last + autoSync.intervalMs, entry.root.baseline.complete.at + autoSync.fullEveryMs);
   }
   async function autonomous() {
@@ -1041,7 +1041,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       const due = autonomousDue(entry);
       if (due === null || due > now()) continue;
       // A full traversal is due weekly: it is the only evidence that can show removals.
-      if (entry.root.baseline.complete.at + autoSync.fullEveryMs <= now()) await retry(entry);
+      if (entry.root.syncResult?.needsFull || entry.root.baseline.complete.at + autoSync.fullEveryMs <= now()) await retry(entry);
       else await startSync(entry);
       return;
     }
@@ -1056,7 +1056,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (sync.restarts >= 2) return end('failed', 'reconciliation_required', { cause: reason, needsFull: true });
       const generation = await nextGenerationFor(root.id, root);
       return commit(entry, { nextGeneration: generation + 1, sync: { ...sync, cursor: null, gen: emptyGeneration(generation, sync.id),
-        state: 'queued', restarts: sync.restarts + 1, newest: sync.after, lowest: null, added: 0, revisited: 0, reason,
+        state: 'queued', restarts: sync.restarts + 1, fetchedPages: 0, newest: sync.after, lowest: null, added: 0, revisited: 0, reason,
         updatedAt: now() } }, [sync.gen]);
     };
     if (transient.has(result.state)) {
@@ -1087,7 +1087,8 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
     const crossing = older.length > 0 || !forum.next;
     const revisions = older.slice(0, Math.max(0, sync.overlap - sync.revisited)).filter(post => !view.ids.has(post.id));
     const rows = [...newer, ...revisions];
-    if (!crossing && sync.gen.pages + 1 >= limits.deltaPages) return end('failed', 'reconciliation_required', { cause: 'page_limit', needsFull: true });
+    const fetchedPages = (sync.fetchedPages ?? sync.gen.pages) + 1;
+    if (!crossing && fetchedPages >= limits.deltaPages) return end('failed', 'reconciliation_required', { cause: 'page_limit', needsFull: true });
     let gen = sync.gen;
     let appended = null;
     if (rows.length) {
@@ -1108,7 +1109,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
         frontier: { through: newest, at: now(), delta: sync.id },
         syncResult: { state: 'completed', delta: sync.id, at: now(), added: progress.added } }, dropped.map(delta => delta.gen));
     } else {
-      saved = await commit(entry, { sync: { ...sync, gen, cursor: forum.next, attempts: 0, state: 'queued', newest, lowest, ...progress,
+      saved = await commit(entry, { sync: { ...sync, gen, fetchedPages, cursor: forum.next, attempts: 0, state: 'queued', newest, lowest, ...progress,
         reason: undefined, updatedAt: now() } });
     }
     if (saved && appended) appended.commitView();

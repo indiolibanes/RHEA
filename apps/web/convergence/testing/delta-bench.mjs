@@ -44,7 +44,7 @@ export async function deltaBench(db, { base, topicId = 7, sizes = [1, 20, 60, 30
     const delta = deltas.get(deltaId);
     const pages = Math.ceil(delta.rows.length / pageRows);
     return { format: 'rhea-inventory-delta-v1', kind: 'delta', scope: { ...scope }, base: watermark, deltaId, prev: delta.prev,
-      range: { after: delta.after, through: delta.through }, count: delta.rows.length, added: 0, pages, page,
+      range: { after: delta.after, through: delta.through }, count: delta.rows.length, added: delta.rows.filter(item => item.messageId > delta.after).length, pages, page,
       next: page + 1 < pages ? page + 1 : null, completedAt: 2, occurrences: delta.rows.slice(page * pageRows, (page + 1) * pageRows) };
   };
   const measure = async (label, task) => {

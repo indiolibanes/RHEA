@@ -322,3 +322,35 @@ test('autonomous sync is off by default and needs an approved scope when enabled
   await service.instance.start();
   await until(async () => (await service.call({ id: full.id })).operation.runId !== full.runId, 'weekly full traversal');
 });
+
+test('a publication arriving below the time of the next request but above its ID cursor remains eligible', async t => {
+  let inject = false;
+  const {reader,state} = topic({script: (_n,input) => {
+    if (inject && input.cursor) { state.ids.push(999); inject = false; }
+  }});
+  const service = (await fixture(t,reader)).open();
+  const full = await completedFull(service);
+  state.ids.push(200,201,202,203,204,205);
+  inject = true;
+  const first = await service.m.synchronize(full.id,{overlap:0});
+  await synced(service,full.id);
+  assert.equal((await deltaRows(service,full.id,first.delta)).evidence.range.through,205);
+  const second = await service.m.synchronize(full.id,{overlap:0});
+  await synced(service,full.id);
+  assert.deepEqual((await deltaRows(service,full.id,second.delta)).rows.map(row=>row.messageId),[999]);
+});
+
+test('empty transport pages with a next cursor consume the traversal limit', async t => {
+  let incremental=false;
+  const {reader}=topic({script:(n)=>{
+    if (incremental) return {state:'forum_page',forum:{channelId:'41',topicId,
+      next:'i'+(10000-n)+'.'+'A'.repeat(43),posts:[]}};
+  }});
+  const service=(await fixture(t,reader,{limits:{deltaPages:3}})).open();
+  const full=await completedFull(service);
+  incremental=true;
+  await service.m.synchronize(full.id);
+  const status=await synced(service,full.id);
+  assert.equal(status.last.needsFull,true);
+  assert.equal(status.deltas.length,0);
+});

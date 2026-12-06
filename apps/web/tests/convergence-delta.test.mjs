@@ -434,3 +434,106 @@ test('layered pages equal a naive merge of the snapshot and every layer, newest 
   const plan = s.prepare(`EXPLAIN QUERY PLAN SELECT * FROM snapshot_item i WHERE i.run_key = 'x' AND i.item_id > 0 ORDER BY i.item_id LIMIT 101`).all();
   assert.ok(plan.every(step => !/^SCAN i\b/.test(step.detail)), 'the snapshot side is a range seek, not a scan');
 });
+
+test('a matching predecessor cannot bridge a different frontier or change range between pages', async t => {
+  const s = await setup(t);
+  const full = await s.full();
+  await s.drain();
+  s.topic.ids.push(2001);
+  await s.sync(full.id);
+  await s.drain();
+  s.topic.ids.push(...Array.from({length:70}, (_, i) => 3000 + i));
+  const deltaId = await s.sync(full.id);
+  for (const mode of ['gap', 'page-range', 'frontier-without-row']) {
+    const importer = collectionImporter({db:s.local.db, access:s.client.access, evidence:s.client.evidence,
+      deltaEvidence: async (...args) => {
+        const page = await s.client.delta(...args);
+        if (mode === 'gap') page.range.after++;
+        if (mode === 'frontier-without-row' || (mode === 'page-range' && page.page > 0)) page.range.through++;
+        return page;
+      }});
+    const result = await importer.applyDelta({operationId:full.id, deltaId, scope});
+    assert.ok(['stale','failed'].includes(result.outcome), mode + ': ' + result.outcome);
+    assert.equal((await s.view()).incremental.layers, 1);
+  }
+});
+
+test('nine unseen reader deltas preserve the published view until a new full traversal', async t => {
+  const s = await setup(t);
+  const full = await s.full();
+  await s.drain();
+  const pinned = await s.view();
+  for (let i=0; i<9; i++) { s.topic.ids.push(9000+i); await s.sync(full.id); }
+  const offered = await s.client.discover();
+  assert.equal(offered[0].deltas.length, 8);
+  assert.notEqual(offered[0].deltas[0].prev, null);
+  assert.equal((await s.drain()).created.length, 0);
+  assert.deepEqual(await s.view(), pinned);
+  assert.equal((await syncState(s.local.db,scope)).waiting.reason,'delta_gap');
+  await s.full();
+  await s.drain();
+  assert.equal((await s.view()).count, pinned.count+9);
+});
+
+test('a scope pause while evidence is in flight fences the unit even after immediate resume', async t => {
+  const s=await setup(t);
+  const full=await s.full();
+  await s.drain();
+  s.topic.ids.push(9901);
+  await s.sync(full.id);
+  const controls=s.engine();
+  await controls.discover();
+  const gateway={...s.client, delta:async (...args)=>{
+    const page=await s.client.delta(...args);
+    assert.equal((await controls.scopeControl(scopeKey,'pause')).paused,true);
+    assert.equal((await controls.scopeControl(scopeKey,'resume')).paused,false);
+    return page;
+  }};
+  await s.engine({gateway}).tick({maxUnits:1});
+  assert.equal(s.q('SELECT count(*) AS n FROM delta_page')[0].n,0);
+  assert.equal(s.q('SELECT published_seq FROM scope')[0].published_seq,0);
+  await s.drain();
+  assert.equal((await s.view()).items.at(-1).messageId,9901);
+});
+
+test('the sixty-fifth layer requests a full traversal and preserves the sixty-fourth view', async () => {
+  const {deltaBench}=await import('../convergence/testing/delta-bench.mjs');
+  const local=localD1({migrations,queriesPerInvocation:1e9});
+  const result=await deltaBench(local.db,{base:10,sizes:Array(65).fill(1),revisions:0});
+  const layers=result.filter(x=>x.label==='delta:1');
+  assert.ok(layers.slice(0,64).every(x=>x.outcome==='published'));
+  assert.equal(layers[64].outcome,'needs_full');
+  assert.equal((await scopePage(local.db,scope)).count,74);
+  assert.equal(local.sqlite.prepare('SELECT published_seq FROM scope').get().published_seq,64);
+});
+
+test('a replacement full preserves the history of a published layer still awaiting reconciliation', async t => {
+  const s=await setup(t);
+  const full=await s.full();
+  await s.drain();
+  s.topic.ids.push(9903);
+  const deltaId=await s.sync(full.id);
+  const stepper=collectionImporter({db:s.local.db,evidence:s.client.evidence,deltaEvidence:s.client.delta,access:s.client.access,separatePhases:true});
+  const input={operationId:full.id,scope,deltaId};
+  assert.equal((await stepper.applyDelta(input)).outcome,'in_progress');
+  assert.equal((await stepper.applyDelta(input)).outcome,'published');
+  assert.equal((await s.view()).historyCurrent,false);
+  s.topic.ids.pop();
+  await s.full();
+  await s.drain();
+  assert.deepEqual(s.q('SELECT event FROM item_history WHERE item_id=9903 ORDER BY observed_at,event').map(x=>x.event),['appeared','removed']);
+});
+
+test('overdue approved backup work gets a turn while fresh primary work is runnable', async t => {
+  const s=await setup(t);
+  await s.full();
+  const engine=s.engine();
+  const [primary]=await engine.discover();
+  assert.ok(primary);
+  const backup='publications:backup:42:7';
+  s.local.sqlite.prepare('INSERT INTO approved_scope(scope_key,approved_at,approved_by) VALUES (?,1,?)').run(backup,owner);
+  s.local.sqlite.prepare(`INSERT INTO ingestion_job(job_id,scope_key,operation_id,evidence_run,generation,head,pages,count,state,created_at,updated_at,next_run_at)
+    SELECT 'overdue',?,operation_id,evidence_run,generation,head,pages,count,'queued',created_at,updated_at,? FROM ingestion_job WHERE job_id=?`).run(backup,s.now()-3600001,primary);
+  const [unit]=await engine.tick({maxUnits:1});
+  assert.equal(unit.jobId,'overdue');
+});
