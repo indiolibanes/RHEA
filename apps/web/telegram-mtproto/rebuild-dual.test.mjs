@@ -42,7 +42,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
   const fault = { sendFlood: 0, backupSendFlood: 0, accessRevoked: false, pauseAfter: -1, loseReceipt: false, readFlood: 0, omitReceipt: false, hidePublicationReads: 0, shortReceipt: false };
   const names = { 8: 'Letter K', 9: 'Letter K [NEW]', 18: 'Letter K', ...titles };
   const provider = () => ({ connect: async () => {}, destroy: async () => {}, updateManager: { stop() {} },
-    async invoke({ query }) {
+    async invoke({ query }, _dc, options) {
       if (query instanceof Api.users.GetUsers) return [{ id: 700n }];
       if (query instanceof Api.messages.CheckChatInvite) {
         if (fault.accessRevoked && query.hash === 'test-backup') throw Object.assign(Error('private'), { errorMessage: 'CHANNEL_PRIVATE' });
@@ -98,6 +98,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
       }
       if (query instanceof Api.messages.GetReplies) {
         reads.count++;
+        if (query.msgId === 8 && fault.holdLetter) await fault.holdLetter(options?.abortSignal);
         if (fault.readFlood) { const seconds = fault.readFlood; fault.readFlood = 0; throw new FloodWaitError({ capture: seconds, request: query }); }
         const backup = query.peer.channelId.toString() === '22222';
         const all = store[backup ? 18 : query.msgId];
@@ -166,6 +167,10 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor }, body: JSON.stringify(body) }))).json();
   const queue = async () => (await adapter(new Request('https://adapter.example/v1/rebuildqueue', { method: 'GET',
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor } }))).json();
+  const forum = async (operation, input) => (await adapter(new Request('https://adapter.example/v1/' + operation, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': config.actor },
+    body: JSON.stringify(input),
+  }))).json();
   const checkStatus = async (actor = config.actor) => (await adapter(new Request('https://adapter.example/v1/rebuildcheckstatus', {
     headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': actor } }))).json();
   const plan = { sourceTopicId: 1, currentTopicId: 8, replacementTopicId: 9, backupTopicId: 18, beforeId: null, letter: 'K', ids: picked };
@@ -173,7 +178,7 @@ async function world(t, { current = 206, selected = 37, requests = 120, backupCo
     'https://adapter.example/v1/rebuildcancel', { method: 'POST',
       headers: { Authorization: 'Bearer ' + config.key, 'X-Rhea-Access-Subject': subject },
       body: JSON.stringify({ job, confirm }) }))).json();
-  return { plan, call, queue, checkStatus, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
+  return { plan, call, queue, forum, checkStatus, cancel, config, store, sends, reads, fault, names, closed, picked, restart: () => { adapter = start(); }, enableQueue: () => adapter.resumeRebuilds(), advance: ms => { clock += ms; },
     attempts, journal: join(directory, 'letter-rebuild-pilot.jsonl') };
 }
 
@@ -239,6 +244,51 @@ test('a reader restart restores a check and honors the saved Telegram cooldown',
   assert.equal(w.reads.count, finalReads, 'the saved outcome is available without a new Telegram read');
   assert.deepEqual(w.sends, { 9: [], 18: [] });
   await assert.rejects(stat(w.journal), { code: 'ENOENT' });
+});
+
+test('inventory preempts a restored preflight after FloodWait and reads the forum without changing the saved check', async t => {
+  const w = await world(t, { checks: true, current: 2, selected: 2, requests: 2, titles: { 1: 'Requests' } });
+  const plan = { ...w.plan, order: [...w.store[8].map(post => post.id), ...w.picked] };
+  await w.enableQueue();
+  w.fault.readFlood = 30;
+  await w.call('check', { selection: plan });
+  const waiting = await awaitCheck(w, 'waiting');
+  const checkPath = join(w.journal, '..', 'letter-rebuild-check.sealed');
+  const saved = await readFile(checkPath);
+  w.restart();
+  await w.enableQueue();
+  const reads = w.reads.count;
+  const paused = await w.forum('forumtopics', { cursor: null });
+  assert.equal(paused.state, 'rate_limited');
+  assert.equal(paused.retryAfter, 30);
+  assert.equal(w.reads.count, reads);
+  w.advance(30_001);
+
+  const started = Promise.withResolvers();
+  w.fault.holdLetter = signal => {
+    delete w.fault.holdLetter;
+    started.resolve();
+    return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  };
+  w.restart();
+  await w.enableQueue();
+  try {
+    await Promise.race([started.promise, delay(1000).then(() => assert.fail('restored check never entered Telegram'))]);
+    assert.equal((await w.checkStatus()).check.phase, 'checking');
+    const topics = await w.forum('forumtopics', { cursor: null });
+    assert.equal(topics.state, 'forum_topics');
+    assert.ok(topics.forum.topics.some(topic => topic.title === 'Requests'));
+    const page = await w.forum('forumpage', { topicId: 1, cursor: null });
+    assert.equal(page.state, 'forum_page');
+    assert.deepEqual(page.forum.posts.map(post => post.id), w.picked.toReversed());
+    assert.deepEqual(await readFile(checkPath), saved);
+    assert.equal((await w.checkStatus()).check.id, waiting.check.id);
+    assert.deepEqual(w.sends, { 9: [], 18: [] });
+    await assert.rejects(stat(w.journal), { code: 'ENOENT' });
+  } finally {
+    w.advance(4001);
+  }
+  assert.equal((await awaitCheck(w, 'ready')).check.id, waiting.check.id);
 });
 
 test('the completed dual reconstruction automatically copies to its hosting topic through Telegram references', async t => {

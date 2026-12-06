@@ -96,7 +96,7 @@ export function cloudRebuildQueue(config, now = Date.now) {
     return candidates.filter(Boolean).sort((a, b) => a.at - b.at)[0];
   }
 
-  async function advance(job, client) {
+  async function advance(job, client, shouldYield) {
     if (job.retryAt > now()) return { state: 'pending' };
     if (!Array.isArray(job.units) || job.units.some(unit => !Array.isArray(unit) || unit.length < 1 || unit.length > 10) ||
         !distinctIds(job.units.flat()) || job.units.flat().length > rebuildPublicationLimit ||
@@ -126,7 +126,7 @@ export function cloudRebuildQueue(config, now = Date.now) {
     const mapped = new Map(job.receipts.flatMap((unit, i) => unit.map((id, j) => [job.units[i][j], id])));
     const relation = unit => unit[0].parent === null ? null : mapped.get(unit[0].parent);
     // Keep the lease short so another use of the reader can proceed between batches.
-    for (let n = 0; n < 12 && job.receipts.length < job.units.length; n++) {
+    for (let n = 0; n < 12 && job.receipts.length < job.units.length && !shouldYield(); n++) {
       const unit = cache.sourceUnits[job.receipts.length];
       const parent = relation(unit);
       if (parent === undefined) return blocked('parent_missing');
@@ -165,7 +165,7 @@ export function cloudRebuildQueue(config, now = Date.now) {
       delete job.retryAt;
       await save(job);
     }
-    if (job.receipts.length < job.units.length) return { state: 'pending' };
+    if (job.receipts.length < job.units.length || shouldYield()) return { state: 'pending' };
 
     const targetUnits = mirrorUnits(await transport.readDestination());
     const verified = new Map(targetUnits?.map(unit => [unit[0].id, unit]));
@@ -177,9 +177,9 @@ export function cloudRebuildQueue(config, now = Date.now) {
     return { state: 'done' };
   }
 
-  async function run(job, client) {
+  async function run(job, client, shouldYield = () => false) {
     try {
-      const result = await advance(job, client);
+      const result = await advance(job, client, shouldYield);
       if (result.state !== 'pending') {
         cache = undefined;
         await save({ ...job, ...result, finishedAt: now() });
