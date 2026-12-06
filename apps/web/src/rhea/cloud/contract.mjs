@@ -91,15 +91,18 @@ export function cloudInput(operation, query, value) {
   const only = allowed => keys.every(key => allowed.includes(key)) && new Set(keys).size === keys.length;
   switch (operation) {
     case 'folders': return keys.length === 0 ? {} : null;
-    case 'catalog': return keys.length === 0 ? {} : null;
+    case 'catalog': return keys.length === 0 ? {} :
+      only(['role']) && params.get('role') === 'organized' ? { role: 'organized' } : null;
     case 'entries': {
-      if (!only(['source', 'folder', 'before', 'q'])) return null;
+      if (!only(['source', 'folder', 'before', 'q', 'role'])) return null;
       const source = params.get('source');
+      const role = params.get('role');
+      if (role !== null && (role !== 'organized' || source !== 'archive')) return null;
       const folder = params.has('folder') ? identifier(params.get('folder')) : null;
       const before = params.has('before') ? integer(params.get('before'), 2_147_483_647) : 0;
       const q = cloudName(params.get('q') ?? '', 80);
       return catalogSources.includes(source) && (!params.has('folder') || folder) && before !== null && (folder || q) ?
-        { source, ...(folder && { folder }), before, ...(q && { q }) } : null;
+        { source, ...(role && { role }), ...(folder && { folder }), before, ...(q && { q }) } : null;
     }
     case 'files': {
       if (!only(['folder', 'before', 'q'])) return null;

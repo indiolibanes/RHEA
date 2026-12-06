@@ -17,7 +17,7 @@ export function getStaticPaths() {
   return rheaPages ? [{ params: { entry: undefined } }] : [];
 }
 
-const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/gdrive', 'Meu Drive']];
+const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/acervo', 'Nuvem'], ['/rhea/gdrive', 'Meu Drive']];
 ---
 <!doctype html>
 <html lang="pt-BR" data-rhea-page="telegram" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="off">
@@ -40,20 +40,20 @@ const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], 
     <aside class="sidebar prism-surface">
       <a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a>
       <nav class="side-nav" aria-label="Navegação da RHEA">
-        {links.map(([href, label]) => <a href={href} aria-current={label === 'Telegram' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}
+        {links.map(([href, label]) => <a href={href} aria-current={label === 'Telegram' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' || label === 'Nuvem' ? 'telegram' : 'drive'} />}{label}</a>)}
       </nav>
     </aside>
     <div class="workspace">
       <header class="mobile-head prism-surface">
         <div class="mobile-masthead"><a class="brand" href="/rhea" aria-label="Voltar à RHEA"><RheaFace rows={7} /><span><strong>{host.name}</strong>{host.context && <small>{host.context}</small>}</span></a></div>
-        <nav class="section-nav" aria-label="Navegação da RHEA">{links.map(([href, label]) => <a href={href} aria-current={label === 'Telegram' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' ? 'telegram' : 'drive'} />}{label}</a>)}</nav>
+        <nav class="section-nav" aria-label="Navegação da RHEA">{links.map(([href, label]) => <a href={href} aria-current={label === 'Telegram' ? 'page' : undefined}>{label === 'Assistente' ? (<span class="rhea-brand-stack" aria-hidden="true"><BrandIcon provider="gpt" /><BrandIcon provider="claude" /><BrandIcon provider="gemini" /></span>) : <BrandIcon provider={label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris' : label === 'Telegram' || label === 'Nuvem' ? 'telegram' : 'drive'} />}{label}</a>)}</nav>
       </header>
       <main id="conteudo" class="library-main" tabindex="-1">
         <header class="library-hero" id="telegram">
           <p class="overline">Biblioteca de animes</p>
           <h1 class="rhea-branded-heading"><BrandIcon provider="telegram" />Telegram</h1>
           <p>Reorganize uma letra em quatro etapas: atualize o histórico, escolha o tópico de origem, escolha a letra e autorize a escrita.</p>
-          <p><a href="/rhea/acervo">Abrir acervo de animes</a> · <a href="/rhea/cloud">Abrir a Nuvem de arquivos</a></p>
+          <p><a href="/rhea/acervo">Consultar o acervo na Nuvem</a></p>
         </header>
         <TelegramLibrary />
       </main>

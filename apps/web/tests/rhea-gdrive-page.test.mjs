@@ -48,7 +48,7 @@ test('the three Drive colours drive the interface', () => {
 });
 
 test('every page of the RHEA links to the Drive browser, and it is never cached', () => {
-  for (const path of ['src/pages/rhea/[...preview].astro', 'src/pages/rhea/library/[...entry].astro', 'src/pages/rhea/iris/[...entry].astro', 'src/pages/rhea/mega/[...entry].astro', 'src/pages/rhea/cloud/[...entry].astro']) {
+  for (const path of ['src/pages/rhea/[...preview].astro', 'src/pages/rhea/library/[...entry].astro', 'src/pages/rhea/iris/[...entry].astro', 'src/pages/rhea/mega/[...entry].astro', 'src/pages/rhea/acervo/[...entry].astro']) {
     assert.match(read(path), /\/rhea\/gdrive/, path);
   }
   const headers = read('public/_headers');
