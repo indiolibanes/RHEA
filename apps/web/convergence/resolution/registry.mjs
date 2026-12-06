@@ -257,3 +257,19 @@ export async function currentEvidence(db, scopeKey, messageId) {
 }
 
 export { fence };
+
+// Entities of a scope that no current occurrence supports any more (every occurrence whose human work decision
+// resolved to them was removed, renamed or re-decided). Reported for review; never deleted or changed.
+export async function orphanEntities(db, scopeKey, context) {
+  const grant = await grantFor(db, scopeKey, context);
+  if (!grant) return { error: 'denied' };
+  const scope = await db.prepare('SELECT * FROM scope WHERE scope_key = ?').bind(scopeKey).first();
+  const rows = (await db.prepare(`SELECT e.entity_id, h.state, h.version FROM logical_entity e JOIN logical_head h USING (entity_id)
+    WHERE e.scope_key = ? AND e.kind = 'work' AND h.state = 'active' AND NOT EXISTS (
+      SELECT 1 FROM annotation_head ah JOIN annotation_decision d ON d.decision_id = ah.decision_id JOIN annotation a ON a.annotation_id = d.annotation_id
+      JOIN occurrence o ON o.origin = ? AND o.channel_id = ? AND o.topic_id IS ? AND o.message_id = ah.message_id AND o.removed_run IS NULL
+      WHERE ah.scope_key = e.scope_key AND ah.field = 'work' AND ah.human = 1 AND a.state = 'confirmed' AND a.value = json_quote(e.entity_id))
+    ORDER BY e.entity_id`).bind(scopeKey, scope?.origin ?? null, scope?.channel_id ?? null, scope?.topic_id ?? null).all()).results;
+  return (await grantFor(db, scopeKey, context)) === grant ? rows.map(row => ({ entity: row.entity_id, state: row.state, version: row.version, status: 'orphaned' }))
+    : { error: 'denied' };
+}

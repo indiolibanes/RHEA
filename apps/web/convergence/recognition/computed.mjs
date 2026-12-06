@@ -80,16 +80,43 @@ export async function aliasIndexFor(db, sources) {
   while (cache.size > cacheLimit) cache.delete(cache.keys().next().value);
   return { index, revisions };
 }
-export const clearIndexCache = () => cache.clear();
+export const clearIndexCache = () => { cache.clear(); results.clear(); };
 
 // The same alias digest recognizeScope records for a run.
 export const aliasDigestOf = index => digestOf(['aliases-1', [...index.aliases.keys()].sort()], 24);
 
 const recognizerDecision = id => digestOf(['recognizer-1', id], 32).then(digest => 'dec:' + digest);
 
+// Bounded reuse of computed interpretations. The key holds everything the result depends on: the alias index
+// instance (one per exact authorized source set and catalog revisions), scope, published run and sequence, the
+// evidence digest inputs, the rejections on this and earlier evidence, and the limits. A new generation, catalog
+// revision, rejection or source set is simply a different key; entries are never shared across source sets.
+const resultLimit = 20_000;
+const results = new Map();
+const indexIds = new WeakMap();
+let nextIndexId = 1;
+export const resultCacheStats = { hits: 0, misses: 0 };
+const rejectionKey = rejected => rejected ? JSON.stringify(['same', 'earlier'].map(kind => [...(rejected[kind] ?? new Map())]
+  .map(([field, values]) => [field, [...values].sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1)))) : '';
+
 // Interprets one occurrence exactly as recognizeScope does, without writing anything.
 // `rejected` is { same: Map field -> Set, earlier: Map field -> Set } as rejectionsFor() returns it.
-export async function interpretOccurrence({ scopeKey, run, seq, occurrence, index, rejected, limits = defaultLimits }) {
+export async function interpretOccurrence(input) {
+  const { scopeKey, run, seq, occurrence, index, rejected, limits = defaultLimits } = input;
+  if (!indexIds.has(index)) indexIds.set(index, nextIndexId++);
+  const key = JSON.stringify([indexIds.get(index), scopeKey, run, seq, occurrence.origin, occurrence.channelId, occurrence.topicId ?? null, occurrence.messageId,
+    occurrence.kind ?? null, occurrence.filename ?? null, occurrence.sizeBytes ?? null, occurrence.albumId ?? null, rejectionKey(rejected),
+    limits === defaultLimits ? 0 : JSON.stringify(limits)]);
+  const cached = results.get(key);
+  if (cached) { resultCacheStats.hits++; return cached; }
+  resultCacheStats.misses++;
+  const value = await computeOccurrence(input);
+  results.set(key, value);
+  if (results.size > resultLimit) results.delete(results.keys().next().value);
+  return value;
+}
+
+async function computeOccurrence({ scopeKey, run, seq, occurrence, index, rejected, limits = defaultLimits }) {
   const parsed = parseName(occurrence.filename ?? '', { limits });
   const generated = parsed.ok ? generateCandidates(parsed, index) : { candidates: [] };
   const rejectedWorks = new Set([...(rejected?.same.get('work') ?? [])].map(value => JSON.parse(value)));

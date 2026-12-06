@@ -569,3 +569,92 @@ test('title search merges many authorized scopes with a pinned keyset cursor and
   assert.deepEqual(renamed.items.map(item => item.messageId), [103, 111]);
   assert.equal((await searchTitles(s.db, { scopes: Array(201).fill(0).map((_, i) => 'k' + i), query: 'x' }, context)).state, 'invalid_request');
 });
+
+// ---- Stage VI / VII: executable Sol contract, evaluation sets ------------------------------------------------------
+
+import { readFile } from 'node:fs/promises';
+import { validateBatchReport, validateRequest, validateReviewItem } from '../../../docs/contracts/foundation-iv-b-review.mjs';
+import { evaluate, loadGold } from '../convergence/recognition/evaluate.mjs';
+
+test('the Sol review contract accepts what the services produce and refuses client-supplied identity', async () => {
+  const s = await setup();
+  await s.publish(library);
+  await s.recognize();
+  for (const message of [101, 103, 105]) assert.ok(validateReviewItem(await reviewItem(s.db, key, message, s.context())), 'item ' + message);
+  const item = await reviewItem(s.db, key, 103, s.context());
+  const body = { scopeKey: key, messageId: 103, field: 'work', expected: item.fields.work.head.decision, annotationId: item.fields.work.head.annotation, decisionId: 'dec:sol-1' };
+  assert.ok(validateRequest('confirm', body));
+  assert.equal(validateRequest('confirm', { ...body, reviewer: 'mallory' }), false, 'identity never comes from the body');
+  assert.equal(validateRequest('confirm', { ...body, owner: owner }), false);
+  const items = [{ messageId: 103, field: 'work', expected: item.fields.work.head.decision, action: 'confirm', annotationId: item.fields.work.head.annotation },
+    { messageId: 110, field: 'work', expected: 'dec:stale', action: 'confirm', annotationId: 'ann:x' }];
+  assert.ok(validateRequest('batch', { scopeKey: key, batchKey: 'sol-batch', items }));
+  assert.equal(validateRequest('batch', { scopeKey: key, batchKey: 'sol-batch', items: [{ ...items[0], decisionId: 'dec:forged' }] }), false);
+  const report = await decideBatch(s.db, { scopeKey: key, batchKey: 'sol-batch', items }, s.context());
+  assert.ok(validateBatchReport(report, items.length), JSON.stringify(report));
+  assert.equal(report.outcome, 'partial');
+});
+
+test('gold-v1 frozen results are unchanged and challenge-v2 keeps the absolute requirements', async () => {
+  const { catalog, splits } = await loadGold('v1');
+  const frozen = JSON.parse(await readFile(join(import.meta.dirname, '..', 'convergence', 'recognition', 'gold', 'v1', 'frozen-results.json'), 'utf8'));
+  const report = await evaluate(splits.frozen, catalog);
+  assert.deepEqual(report.perField, frozen.perField, 'IV-B changed no rule: the frozen evaluation is reproduced exactly');
+  assert.deepEqual(report.outcomes, frozen.outcomes);
+  assert.deepEqual(report.work, frozen.work);
+  const folder = join(import.meta.dirname, '..', 'convergence', 'recognition', 'gold', 'challenge-v2');
+  const challengeCatalog = JSON.parse(await readFile(join(folder, 'catalog.json'), 'utf8'));
+  const { items } = JSON.parse(await readFile(join(folder, 'items.json'), 'utf8'));
+  const recorded = JSON.parse(await readFile(join(folder, 'results-rules-1.json'), 'utf8'));
+  const challenge = await evaluate(items, challengeCatalog);
+  assert.equal(challenge.digest, recorded.digest, 'deterministic replay of the recorded evaluation');
+  assert.deepEqual(challenge.structural, { unauthorizedDisclosures: 0, fabricatedConfirmations: 0 });
+  assert.equal(challenge.work.falseMerges, 0, 'no confirmed or provisional merge from similarity alone');
+});
+
+// ---- Stage V: reconciliation in computed mode ----------------------------------------------------------------------
+
+import { orphanEntities } from '../convergence/resolution/registry.mjs';
+
+test('FULL, DELTA, rename, removal, reappearance and alias change keep decisions and identities coherent (computed)', async () => {
+  const s = await setup();
+  await s.publish(library);
+  await s.recognize();
+  const decision = await confirmWork(s, 101, 'work:skies', 'dec:g-1');
+  await logicalDecision(s.db, { scopeKey: key, entityId: 'work:skies', op: 'promote', kind: 'work', basis: { messageId: 101, decision }, clientKey: 'lgd:g-1' }, s.context());
+  // FULL: 101 unchanged, 102 renamed, 103 removed, 108 new.
+  await s.publish([[101, library[0][1]], [102, 'Synthetic Skies S02E06 (31).mkv'], [104, library[3][1]], [108, 'Gousei no Sora S03E01.mkv']]);
+  let fields = await s.materialized();
+  assert.equal(fields.get(101).work.state, 'confirmed', 'same evidence: the decision carries over');
+  assert.equal(fields.get(102), undefined, 'renamed: nothing shown until it is recognized again (physical result stays)');
+  assert.equal((await s.recognize()).recognized, 2);
+  fields = await s.materialized();
+  assert.equal(fields.get(102).episode.value, 6);
+  assert.equal(fields.get(108).work.value, 'work:skies');
+  // Removal and reappearance: 103's earlier interpretation applies again without reprocessing.
+  await s.publish([[101, library[0][1]], [102, 'Synthetic Skies S02E06 (31).mkv'], [103, library[2][1]], [104, library[3][1]], [108, 'Gousei no Sora S03E01.mkv']]);
+  assert.equal((await s.recognize()).recognized, 0);
+  assert.equal((await s.materialized()).get(103).work.state, 'ambiguous');
+  // DELTA layer: the new item is recognized alone, earlier decisions stay eligible.
+  const run = s.q('SELECT published_run FROM scope')[0].published_run;
+  const [, runId, generation, head] = run.split('|');
+  const deltaId = crypto.randomUUID();
+  const delta = { format: 'rhea-inventory-delta-v1', kind: 'delta', scope: { ...scope }, base: { runId, generation: Number(generation), head },
+    deltaId, prev: null, range: { after: 108, through: 109 }, count: 1, added: 1, pages: 1, page: 0, next: null, completedAt: 5,
+    occurrences: [{ origin: 'primary', channelId: '41', topicId: 7, messageId: 109, kind: 'document', filename: 'Synthetic Skies S03E02.mkv', sizeBytes: 1109 }] };
+  const importer = collectionImporter({ db: s.db, evidence: async () => null, deltaEvidence: async () => delta, access: async () => true, now: s.now });
+  assert.equal((await importer.applyDelta({ operationId: 'op', deltaId, scope })).outcome, 'published');
+  assert.equal((await s.recognize()).recognized, 1);
+  fields = await s.materialized();
+  assert.equal(fields.get(101).work.state, 'confirmed');
+  assert.equal(fields.get(109).season.value, 3);
+  // The only confirmed occurrence of work:skies disappears: the entity is reported orphaned, never deleted.
+  assert.deepEqual(await orphanEntities(s.db, key, s.context()), []);
+  await s.publish([[102, 'Synthetic Skies S02E06 (31).mkv'], [104, library[3][1]]]);
+  assert.deepEqual((await orphanEntities(s.db, key, s.context())).map(item => [item.entity, item.status]), [['work:skies', 'orphaned']]);
+  assert.equal((await entityView(s.db, 'work:skies', s.context())).state, 'active');
+  // It comes back: no longer orphaned, the same decision applies.
+  await s.publish([[101, library[0][1]], [102, 'Synthetic Skies S02E06 (31).mkv']]);
+  assert.deepEqual(await orphanEntities(s.db, key, s.context()), []);
+  assert.equal((await s.materialized()).get(101).work.state, 'confirmed');
+});

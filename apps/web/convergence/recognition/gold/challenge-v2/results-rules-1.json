@@ -1,0 +1,441 @@
+{
+ "version": "challenge-v2",
+ "rules": "rules-1",
+ "recognizer": "rhea-recognizer/1",
+ "evaluatedAt": "2026-12-06",
+ "perField": {
+  "work": {
+   "tp": 34,
+   "fp": 0,
+   "fn": 8,
+   "expected": 42,
+   "predicted": 34,
+   "abstained": 8,
+   "precision": 1,
+   "recall": 0.8095,
+   "f1": 0.8947,
+   "coverage": 0.6667,
+   "abstention": 0.1905
+  },
+  "category": {
+   "tp": 34,
+   "fp": 0,
+   "fn": 8,
+   "expected": 42,
+   "predicted": 34,
+   "abstained": 8,
+   "precision": 1,
+   "recall": 0.8095,
+   "f1": 0.8947,
+   "coverage": 0.6667,
+   "abstention": 0.1905
+  },
+  "season": {
+   "tp": 9,
+   "fp": 0,
+   "fn": 2,
+   "expected": 11,
+   "predicted": 9,
+   "abstained": 2,
+   "precision": 1,
+   "recall": 0.8182,
+   "f1": 0.9,
+   "coverage": 0.1765,
+   "abstention": 0.1818
+  },
+  "episode": {
+   "tp": 43,
+   "fp": 2,
+   "fn": 2,
+   "expected": 45,
+   "predicted": 45,
+   "abstained": 2,
+   "precision": 0.9556,
+   "recall": 0.9556,
+   "f1": 0.9556,
+   "coverage": 0.8824,
+   "abstention": 0.0444
+  },
+  "absoluteEpisode": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 1,
+   "expected": 1,
+   "predicted": 0,
+   "abstained": 1,
+   "precision": null,
+   "recall": 0,
+   "f1": null,
+   "coverage": 0,
+   "abstention": 1
+  },
+  "edition": {
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "expected": 0,
+   "predicted": 0,
+   "abstained": 0,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "coverage": 0,
+   "abstention": null
+  },
+  "releaseGroup": {
+   "tp": 4,
+   "fp": 1,
+   "fn": 0,
+   "expected": 4,
+   "predicted": 5,
+   "abstained": 0,
+   "precision": 0.8,
+   "recall": 1,
+   "f1": 0.8889,
+   "coverage": 0.098,
+   "abstention": 0
+  }
+ },
+ "work": {
+  "candidateRecall": {
+   "at1": 1,
+   "at3": 1,
+   "at5": 1
+  },
+  "ambiguityRate": 0.0784,
+  "ambiguityCorrect": 4,
+  "falseMerges": 0,
+  "falseSplits": 0,
+  "reviewerOverrides": 0
+ },
+ "outcomes": {
+  "resolved": {
+   "resolved": 34,
+   "weak": 8
+  },
+  "ambiguous": {
+   "ambiguous": 4
+  },
+  "none": {
+   "none": 5
+  }
+ },
+ "structural": {
+  "unauthorizedDisclosures": 0,
+  "fabricatedConfirmations": 0,
+  "deterministicReplay": true
+ },
+ "calibration": [
+  {
+   "range": "[0.55, 0.65)",
+   "total": 1,
+   "accuracy": 1
+  },
+  {
+   "range": "[0.65, 0.75)",
+   "total": 24,
+   "accuracy": 1
+  },
+  {
+   "range": "[0.75, 0.85)",
+   "total": 1,
+   "accuracy": 1
+  },
+  {
+   "range": "[0.85, 1)",
+   "total": 8,
+   "accuracy": 1
+  }
+ ],
+ "errors": [
+  {
+   "id": "c2-008",
+   "input": "Órbita de Veludo - Episódio 1.mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.4592
+  },
+  {
+   "id": "c2-008",
+   "input": "Órbita de Veludo - Episódio 1.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-009",
+   "input": "Órbita de Veludo - Episódio 8.mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.4592
+  },
+  {
+   "id": "c2-009",
+   "input": "Órbita de Veludo - Episódio 8.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-011",
+   "input": "Velvet Orbit Season Two Episode 3.mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.3861
+  },
+  {
+   "id": "c2-011",
+   "input": "Velvet Orbit Season Two Episode 3.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-011",
+   "input": "Velvet Orbit Season Two Episode 3.mkv",
+   "field": "season",
+   "expected": 2,
+   "observed": null,
+   "type": "season_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-012",
+   "input": "Velvet Orbit S2 - 07 [Halcyon].mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.534
+  },
+  {
+   "id": "c2-012",
+   "input": "Velvet Orbit S2 - 07 [Halcyon].mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-012",
+   "input": "Velvet Orbit S2 - 07 [Halcyon].mkv",
+   "field": "season",
+   "expected": 2,
+   "observed": null,
+   "type": "season_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-014",
+   "input": "Velvet Orbit #10.mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.52
+  },
+  {
+   "id": "c2-014",
+   "input": "Velvet Orbit #10.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-014",
+   "input": "Velvet Orbit #10.mkv",
+   "field": "episode",
+   "expected": 10,
+   "observed": null,
+   "type": "episode_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-018",
+   "input": "Gate 7.mkv",
+   "field": "episode",
+   "expected": null,
+   "observed": 7,
+   "type": "wrong_episode",
+   "cause": "value asserted where the label has none",
+   "severity": "medium",
+   "fix": "tighten the rule that produced the value",
+   "confidence": null
+  },
+  {
+   "id": "c2-033",
+   "input": "TQF - 07.mkv",
+   "field": "work",
+   "expected": "work:c2-quiet-forge",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.5
+  },
+  {
+   "id": "c2-033",
+   "input": "TQF - 07.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-034",
+   "input": "Shizuka na Kajiba - 14 (40).mkv",
+   "field": "absoluteEpisode",
+   "expected": 40,
+   "observed": null,
+   "type": "absoluteEpisode_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-037",
+   "input": "Sal y Señal - Capítulo 6.mkv",
+   "field": "work",
+   "expected": "work:c2-salt-and-signal",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.434
+  },
+  {
+   "id": "c2-037",
+   "input": "Sal y Señal - Capítulo 6.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-042",
+   "input": "Lumen Harbor OVA 2.mkv",
+   "field": "episode",
+   "expected": null,
+   "observed": 2,
+   "type": "wrong_episode",
+   "cause": "value asserted where the label has none",
+   "severity": "medium",
+   "fix": "tighten the rule that produced the value",
+   "confidence": null
+  },
+  {
+   "id": "c2-047",
+   "input": "x264-1080p-final.mkv",
+   "field": "releaseGroup",
+   "expected": null,
+   "observed": "1080p-final",
+   "type": "release_confused",
+   "cause": "value asserted where the label has none",
+   "severity": "medium",
+   "fix": "tighten the rule that produced the value",
+   "confidence": null
+  },
+  {
+   "id": "c2-048",
+   "input": "05 - Velvet Orbit.mkv",
+   "field": "work",
+   "expected": "work:c2-velvet-orbit",
+   "observed": null,
+   "type": "unnecessary_abstention",
+   "cause": "candidate below resolve threshold",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": 0.534
+  },
+  {
+   "id": "c2-048",
+   "input": "05 - Velvet Orbit.mkv",
+   "field": "category",
+   "expected": "series",
+   "observed": null,
+   "type": "category_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  },
+  {
+   "id": "c2-048",
+   "input": "05 - Velvet Orbit.mkv",
+   "field": "episode",
+   "expected": 5,
+   "observed": null,
+   "type": "episode_missed",
+   "cause": "no rule matched this form",
+   "severity": "low",
+   "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+   "confidence": null
+  }
+ ],
+ "digest": "9694ac96d866c91717338e6bedecfba1"
+}
