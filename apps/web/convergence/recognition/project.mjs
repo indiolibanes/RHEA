@@ -20,6 +20,7 @@ import { scopeKey } from '../importer.mjs';
 import { evidenceDigest } from './assertions.mjs';
 import { contractRecord, grantFor, rejectionsFor } from './store.mjs';
 import { aliasIndexFor, catalogRevisions, gateOpen, interpretOccurrence } from './computed.mjs';
+import { resolveEntity } from '../resolution/registry.mjs';
 
 export async function annotationRevision(db, key) {
   return (await db.prepare('SELECT revision FROM annotation_revision WHERE scope_key = ?').bind(key).first('revision')) ?? 0;
@@ -55,6 +56,7 @@ export async function materializePage(db, { scope, items, authorized, sources })
     .results.map(row => [row.message_id, row]));
   const computedMessages = messages.filter(message => gateOpen(inputs.get(message), digests.get(message)));
   const humanFields = new Map();
+  const referenced = new Set();
   for (const row of rows.results) {
     if (row.evidence_digest !== digests.get(row.message_id)) continue;
     if (computedMessages.includes(row.message_id) && JSON.parse(row.provenance).method !== 'human-review') continue;
@@ -75,7 +77,12 @@ export async function materializePage(db, { scope, items, authorized, sources })
     // The display title: the text of the alias an eligible work rests on (authorized source, not retired).
     const alias = row.field === 'work' && provenance.alias ? aliasRows.get(provenance.alias) : null;
     if (alias && alias.retired_at === null) result.get(row.message_id).alias = { value: alias.text, state: record.state };
+    if (row.field === 'category' && provenance.rule === 'work_reference') referenced.add(row.message_id);
   }
+  // A category taken from a reference work (not from the name) is that work's catalogue data: it is shown only when
+  // the work itself is visible, i.e. its alias source is authorized (IV-B fix; IV-A showed it regardless).
+  for (const message of referenced) if (!result.get(message)?.work) delete result.get(message).category;
+  for (const [message, fields] of result) if (!Object.keys(fields).length) result.delete(message);
   if (computedMessages.length) await addComputed(db, { key, scope, state, items, digests, inputs, messages: computedMessages, sources, humanFields, result });
   return result;
 }
@@ -109,6 +116,7 @@ async function addComputed(db, { key, scope, state, items, digests, inputs, mess
       if (!eligibleField(record, context)) continue;
       const alias = assertion.provenance.alias ? index.aliases.get(assertion.provenance.alias) : null;
       if (['work', 'alias', 'release'].includes(field) && (!alias || !sources.has(alias.sourceScope))) continue;
+      if (field === 'category' && assertion.provenance.rule === 'work_reference' && !computed.fields.has('work')) continue;
       if (!result.has(message)) result.set(message, {});
       result.get(message)[field] = { value: assertion.value, state: assertion.state };
       if (field === 'work') result.get(message).alias = { value: alias.text, state: assertion.state };
@@ -167,8 +175,21 @@ export function annotationProvider(db, { sources }) {
       return [...await Promise.all(visible.map(source => annotationRevision(db, scopeKey(source.scope)))), catalog];
     },
     async forPage(source, items) {
-      const fields = await materializePage(db, { scope: source.scope, items, authorized: true, sources: await sources() });
-      return new Map([...fields].map(([message, value]) => [message, displayMeta(value)]));
+      const allowed = await sources();
+      const fields = await materializePage(db, { scope: source.scope, items, authorized: true, sources: allowed });
+      const metas = new Map([...fields].map(([message, value]) => [message, displayMeta(value)]));
+      // Foundation IV-B: a reviewer's merge regroups occurrences under the surviving work, following only merges
+      // decided in scopes this reader is authorized for. One bounded query per page.
+      const keys = [...new Set([...metas.values()].map(meta => meta?.workKey).filter(Boolean))];
+      if (keys.length) {
+        const merged = (await db.prepare(`SELECT entity_id FROM logical_head WHERE state = 'merged' AND entity_id IN (SELECT value FROM json_each(?))`)
+          .bind(JSON.stringify(keys)).all()).results.map(row => row.entity_id);
+        const scopes = new Set([scopeKey(source.scope), ...allowed]);
+        const resolved = new Map();
+        for (const key of merged) resolved.set(key, (await resolveEntity(db, key, scopes)).entity);
+        for (const meta of metas.values()) if (meta?.workKey && resolved.has(meta.workKey)) meta.workKey = resolved.get(meta.workKey);
+      }
+      return metas;
     },
   };
 }

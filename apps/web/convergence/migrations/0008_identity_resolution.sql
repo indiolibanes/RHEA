@@ -55,7 +55,7 @@ CREATE INDEX logical_entity_parent ON logical_entity (parent_id);
 CREATE TABLE logical_decision (
   decision_id TEXT PRIMARY KEY,
   entity_id TEXT NOT NULL REFERENCES logical_entity (entity_id),
-  op TEXT NOT NULL CHECK (op IN ('promote', 'merge', 'split', 'correct', 'reject', 'restore', 'alias')),
+  op TEXT NOT NULL CHECK (op IN ('promote', 'merge', 'split', 'correct', 'reject', 'restore', 'alias', 'numbering', 'release')),
   target_id TEXT REFERENCES logical_entity (entity_id),
   payload TEXT NOT NULL,
   principal TEXT NOT NULL,

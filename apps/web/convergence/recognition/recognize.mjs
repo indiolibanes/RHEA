@@ -177,7 +177,7 @@ export async function recognizeScope({ db, scope, authorize, owner, now = Date.n
       if (withdraw.length) statements.unshift(db.prepare(`DELETE FROM annotation_head WHERE scope_key = ? AND human = 0
         AND message_id IN (SELECT value FROM json_each(?))`).bind(key, JSON.stringify(withdraw)));
       for (const statement of statements) groups.push({ statements: [statement], writes: 0 });
-      groups.at(-1).writes = rows.length + withdraw.length;
+      if (groups.length) groups.at(-1).writes = rows.length + withdraw.length;
       writes += rows.length;
     }
     for (const occurrence of mode === 'computed' ? [] : todo) {
