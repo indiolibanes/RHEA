@@ -1,5 +1,7 @@
 # Convergence transport: Secure Evidence Gateway and ingestion (Foundation III-C)
 
+Current release decision, service authentication, budget semantics, recovery and operator commands: [Foundation III-D pilot runbook](convergence-pilot.md).
+
 Status: implemented and tested in isolation on branch `feat/foundation-convergence-index` (PR #178). Nothing is
 deployed: no database, credential, Worker, route, Cron Trigger or import exists. This document is the contract,
 the threat model and the operating procedure.
@@ -28,7 +30,7 @@ Reader routes, GET only, no body. They are handled before, and independently of,
 
 | Route | Answer |
 | --- | --- |
-| `/v1/evidence` | `{ operations: [{ operationId, scope, coverage, watermark, pages, count, inProgress }], withheld }`: completed traversals of approved scopes whose origin the owner can read now. No titles, rows or cursors. |
+| `/v1/evidence` | `{ operations: [{ operationId, scope, coverage, watermark, pages, count, inProgress }] }`: completed traversals of approved scopes whose origin the owner can read now. No titles, rows or cursors. |
 | `/v1/evidence/access?scope=<scope key>` | `{ scope, allowed: true }` or 403/429/503. |
 | `/v1/evidence/<operation>?page=N` (page 0) and `…&runId&generation&head` (every later page) | `{ operationId, evidence: { …rhea-inventory-evidence-v2…, digest } }`; 409 `{ error: 'stale', watermark }` when the pinned watermark is no longer the confirmed one. |
 
@@ -49,7 +51,7 @@ never loads a whole inventory.
 
 Two independent checks:
 
-1. **Cloudflare Access service auth** in front of the reader's hostname. A service token is used only by the importer
+1. **Cloudflare Access service auth** in front of the reader's hostname. The origin also validates the Access assertion. A service token is used only by the importer
    Worker, and an Access policy allows it on `/v1/evidence*` only. This is configured by the owner; nothing was
    created here.
 2. **Gateway key** (`RHEA_EVIDENCE_GATEWAY_KEY`, 43 base64url characters). It must differ from the connector key: if
@@ -101,7 +103,7 @@ Revocation has limits between two systems:
 | Threat | Mitigation | Residual |
 | --- | --- | --- |
 | Stolen gateway key | Also needs the Access service token; reads only approved scopes; live access check; rotation = change both secrets | Read access to approved evidence until rotated |
-| Replay of a captured request | Timestamp window and single-use nonce | None inside the reader's memory; a reader restart clears nonces (window 60 s) |
+| Replay of a captured request | Timestamp window and single-use nonce | Single replica with synchronized clock; startup rejects timestamps a previous process could accept |
 | Altered page in transit | TLS and the per-page digest, checked by the importer and again when the page is staged | — |
 | Page from another operation, scope or traversal | Operation ID, scope, page index, watermark and counts checked on every page | — |
 | Consumer-supplied URL or redirect to another host | Fixed origin; redirects refused | — |
@@ -183,7 +185,7 @@ Budget:
 - A ledger (`budget_day`) is kept by UTC day. Its limit defaults to 50 000 rows (`RHEA_CONVERGENCE_DAILY_ROWS`),
   with 2 000 rows kept in reserve.
 - Before each unit the engine estimates its cost: rows written including index entries, conservatively.
-- After each unit it records both the estimate and D1's reported `rows_written` / `rows_read`, and uses the larger.
+- Before content mutations it reserves the estimate using a conditional update. After the unit it records the estimate and D1's reported `rows_written` / `rows_read`, and uses the larger.
 - A unit that would not fit is not started. The job waits for the next UTC day with the reason persisted, and no
   retries happen while it waits.
 - A provider quota error marks the day exhausted and stops the tick. The budget covers import, reconciliation,
@@ -214,7 +216,7 @@ re-import. These are estimates from local measurement, not provider metrics and 
 
 ## Incremental synchronization
 
-The index never imports the same watermark twice, and replays write nothing. Discovery tells apart:
+The index never imports the same watermark twice, and a recognized replay can write lease and bookkeeping rows. Discovery tells apart:
 
 - evidence already imported: the published run equals the watermark;
 - new confirmed evidence: a new watermark;
@@ -300,33 +302,6 @@ Differences, as far as known:
 Rollback of the application (the Worker) does not roll data back. A pilot must export the index before risky
 changes.
 
-## Pilot (one small primary topic), for later authorization
+## Controlled pilot
 
-Selection: one primary-archive topic, explicitly approved, whose completed traversal has a valid watermark, a known
-count (tens to a few hundred publications), current access, and representative metadata. Its cost must fit well
-inside the budget.
-
-1. Owner creates `rhea-collection-index` (isolated) and applies migrations 0001 to 0003.
-2. Validate the schema: tables, indexes and constraints, by running `convergence/testing/miniflare-check.mjs`
-   checks against the database.
-3. Owner creates the gateway key, sets it on the reader with the single approved scope (`RHEA_EVIDENCE_SCOPES`),
-   and creates an Access service token limited to `/v1/evidence*`.
-4. Deploy the Worker with `RHEA_CONVERGENCE_SCHEDULE=disabled`, and run one tick manually (e.g. `wrangler dev`
-   against the remote database, or a one-off authorized invocation).
-5. Validate authorized reading: discovery lists exactly the pilot scope.
-6. Import the pilot evidence.
-7. Compare every occurrence with the reader's pages.
-8. Check the published view.
-9. Run the import again: it must report `replayed`, with no rows written beyond the lease.
-10. Interrupt a re-import (a newer traversal): stop the tick after one page.
-11. Resume it.
-12. Record D1's `rows_read` / `rows_written` for each unit.
-13. Check that there are no duplicate physical keys.
-14. Exercise an authorized Time Travel restore on the isolated database.
-15. Confirm that the earlier publication was visible throughout the failure.
-
-**Approval:** every occurrence matches; there are no duplicates; the replay writes nothing; the resume completes;
-the measured rows are within 20 % of the estimate; and nothing was served without access.
-
-**Rollback:** disable the Worker, remove the scope from `RHEA_EVIDENCE_SCOPES`, and revoke the service token. The
-reader is unaffected and the database can be discarded. The first real import never includes the whole library.
+Use the [Foundation III-D runbook](convergence-pilot.md) for synthetic rehearsal, one-use RPC permits, grant revocation and rollback.

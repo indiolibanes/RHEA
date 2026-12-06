@@ -361,6 +361,7 @@ test('reads use indexes, the view cannot write, and the authorized handler check
   // The view works through a binding that refuses writes.
   assert.equal((await view(s.local.reader, scope)).items.length, 300);
   assert.throws(() => s.local.reader.prepare('DELETE FROM occurrence'));
+  await s.db.prepare("INSERT INTO approved_scope (scope_key, approved_at, approved_by) VALUES (?, 0, 'owner-sub')").bind(scopeKey(scope)).run();
   const request = query => viewRequest({ db: s.local.reader, actor: 'owner-sub', owner: 'owner-sub', access: async () => s.access.allowed, query });
   assert.equal((await request({ scope })).status, 200);
   assert.equal((await viewRequest({ db: s.local.reader, actor: 'someone-else', owner: 'owner-sub', access: async () => true, query: { scope } })).status, 403);
@@ -399,7 +400,7 @@ test('retention: abandoned and superseded snapshots are pruned only after the su
   await s.importer.importScope({ operationId: 'op-1', scope }); // stale: the staging run is abandoned
   const before = await s.db.prepare('SELECT count(*) AS n FROM snapshot_item').first('n');
   const { removed } = await s.importer.pruneSnapshots({ limit: 1000 });
-  assert.equal(removed, 6 + 4, 'the superseded run and the abandoned staging run');
+  assert.equal(removed, 6, 'only the previously reconciled superseded generation');
   assert.equal(await s.db.prepare('SELECT count(*) AS n FROM snapshot_item').first('n'), before - removed);
   assert.deepEqual(await visible(s.db, scope), ids(1, 7).map(item => item.id));
   assert.ok(await s.db.prepare('SELECT count(*) AS n FROM import_run').first('n') >= 3, 'runs and outcomes are kept');

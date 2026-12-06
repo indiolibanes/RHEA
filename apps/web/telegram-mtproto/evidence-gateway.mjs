@@ -37,12 +37,40 @@ export function evidenceGatewayConfig(env, { connectorKey, forum, backupForum } 
   return { key, scopes: new Set(list) };
 }
 
+// The production server always uses this constructor. Key discovery is fixed to the configured
+// Access team. Headers and JWT fields never select an issuer, key URL, or expected audience.
+export function originEvidenceConfig(env, options) {
+  const config = evidenceGatewayConfig(env, options);
+  if (!config || config.invalid) return config;
+  const issuer = env.RHEA_EVIDENCE_ACCESS_ISSUER;
+  const audience = env.RHEA_EVIDENCE_ACCESS_AUD;
+  const identity = env.RHEA_EVIDENCE_ACCESS_COMMON_NAME;
+  if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer ?? '') ||
+      !/^[a-f0-9]{64}$/.test(audience ?? '') || !identity || !env.RHEA_TELEGRAM_ACCESS_SUB) return { invalid: true };
+  let keys;
+  const ownerTag = createHash('sha256').update('rhea-evidence-owner:' + env.RHEA_TELEGRAM_ACCESS_SUB).digest('hex');
+  return { ...config, ownerTag, verifyAssertion: async token => {
+    if (!token) return false;
+    const { createRemoteJWKSet, jwtVerify } = await import('jose');
+    keys ??= createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer), { timeoutDuration: 3000 });
+    return verifyEvidenceAssertion(jwtVerify, token, keys, { issuer, audience, identity });
+  } };
+}
+
+export async function verifyEvidenceAssertion(verify, token, keys, { issuer, audience, identity }) {
+  const { payload } = await verify(token, keys, { issuer, audience, algorithms: ['RS256'], requiredClaims: ['exp', 'iat'] });
+  return payload.common_name === identity;
+}
+
 // The string an HMAC covers: method, path with query, timestamp and nonce. Shared with the client.
 export const signedString = (method, pathWithQuery, timestamp, nonce) => [method, pathWithQuery, timestamp, nonce].join('\n');
 export const sign = (key, text) => createHmac('sha256', key).update(text).digest('base64url');
 export const pageDigest = occurrences => createHash('sha256').update(JSON.stringify(occurrences)).digest('hex');
 
 export function evidenceGateway({ config, maintenance, checkAccess, now = Date.now, log = () => {} }) {
+  // A signature accepted before restart could be timestamped one skew window into the future.
+  // Reject that entire timestamp range in this process, including after its warm-up.
+  const lastPreviousTimestamp = now() + clockSkewMs;
   const nonces = new Map();
   let requests = [];
   let failures = [];
@@ -51,7 +79,8 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
     const text = JSON.stringify({ contract: gatewayContract, ...body });
     if (Buffer.byteLength(text) > maxResponseBytes) return reply(503, { error: 'unavailable' }, requestId);
     return new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff', 'X-Request-Id': requestId } });
+      'X-Content-Type-Options': 'nosniff', 'X-Request-Id': requestId,
+      ...(status === 200 && config?.ownerTag && { 'X-Rhea-Evidence-Owner': config.ownerTag }) } });
   };
   const fail = (status, error, requestId, reason) => {
     // Request ID, status and a reason only: never keys, signatures, scopes' content or titles.
@@ -68,6 +97,7 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
     const expected = Buffer.from(sign(config.key, signedString(request.method, url.pathname + url.search, timestamp, nonce)));
     const given = Buffer.from(signature);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return 'signature';
+    if (Number(timestamp) <= lastPreviousTimestamp) return 'warming';
     // Single use: a captured request cannot be replayed inside the clock window.
     for (const [value, at] of nonces) if (now() - at > nonceTtlMs) nonces.delete(value); else break;
     if (nonces.has(nonce)) return 'replay';
@@ -78,11 +108,17 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
 
   const approved = scope => config.scopes.has(evidenceScopeKey(scope));
 
+  const pendingAccess = new Map();
   async function liveAccess(origin) {
+    if (pendingAccess.has(origin)) return pendingAccess.get(origin);
+    const pending = Promise.resolve().then(() => checkAccess(origin));
+    pendingAccess.set(origin, pending);
     try {
-      return await checkAccess(origin);
+      return await pending;
     } catch {
       return 'unavailable';
+    } finally {
+      pendingAccess.delete(origin);
     }
   }
   const accessFailure = (state, requestId) => state === 'busy' || state === 'rate_limited' ?
@@ -99,13 +135,21 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
     if (!config || config.invalid) return fail(404, 'not_found', requestId, config?.invalid ? 'misconfigured' : 'disabled');
     requests = requests.filter(at => now() - at < 60_000);
     failures = failures.filter(at => now() - at < 60_000);
-    if (requests.length >= requestsPerMinute || failures.length >= failuresPerMinute) return fail(429, 'rate_limited', requestId, 'gateway');
-    requests.push(now());
+
     if (request.method !== 'GET' || request.body) return fail(405, 'invalid_request', requestId);
     const problem = authenticated(request, url);
     if (problem) {
+      if (problem === 'warming') return fail(503, 'unavailable', requestId, 'warming');
+      if (failures.length >= failuresPerMinute) return reply(429, { error: 'rate_limited' }, requestId);
       failures.push(now());
       return fail(401, 'not_allowed', requestId, problem);
+    }
+    if (requests.length >= requestsPerMinute) return fail(429, 'rate_limited', requestId, 'gateway');
+    requests.push(now());
+    if (config.verifyAssertion) {
+      let authorized = false;
+      try { authorized = await config.verifyAssertion(request.headers.get('Cf-Access-Jwt-Assertion')); } catch {}
+      if (!authorized) return fail(403, 'not_allowed', requestId, 'service_identity');
     }
     const params = url.searchParams;
     const path = url.pathname;
@@ -119,7 +163,7 @@ export function evidenceGateway({ config, maintenance, checkAccess, now = Date.n
         if (!origins.has(item.scope.origin)) origins.set(item.scope.origin, await liveAccess(item.scope.origin));
         if (origins.get(item.scope.origin) === 'connected') visible.push(item);
       }
-      return reply(200, { operations: visible, withheld: operations.length - visible.length }, requestId);
+      return reply(200, { operations: visible }, requestId);
     }
     if (path === '/v1/evidence/access') {
       const scope = params.get('scope');

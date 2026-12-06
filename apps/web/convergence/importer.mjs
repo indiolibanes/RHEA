@@ -57,7 +57,7 @@ export const transient = error => Boolean(error?.transient);
 const leaseLost = error => error instanceof LeaseLost || /lease_lost/.test(String(error?.message ?? error));
 
 export function collectionImporter({ db, evidence, access, now = Date.now, writer = crypto.randomUUID(), leaseMs = 120_000,
-  maxPagesPerCall = Infinity, maxReconcileSteps = Infinity, allowUnit = async () => true, log = () => {} } = {}) {
+  maxPagesPerCall = Infinity, maxReconcileSteps = Infinity, allowUnit = async () => true, jobFence = null, separatePhases = false, log = () => {} } = {}) {
   const event = (key, run, outcome, detail) => db.prepare(
     'INSERT INTO import_event (scope_key, run_key, outcome, at, detail) VALUES (?, ?, ?, ?, ?)')
     .bind(key, run ?? null, outcome, now(), detail ?? null);
@@ -71,7 +71,8 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
     (run ? ' AND published_run = ?' : '') + ')').bind(lease.key, writer, lease.epoch, ...(run ? [run] : []));
   async function mutate(lease, statements, run) {
     try {
-      return (await db.batch([fence(lease, run), ...statements])).slice(1);
+      const guards = jobFence ? [jobFence(), fence(lease, run)] : [fence(lease, run)];
+      return (await db.batch([...guards, ...statements])).slice(guards.length);
     } catch (error) {
       if (leaseLost(error)) throw new LeaseLost('lease_lost');
       throw error;
@@ -199,7 +200,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
     const runKey = [key, watermark.runId, watermark.generation, watermark.head ?? ''].join('|');
     const current = await db.prepare('SELECT published_run FROM scope WHERE scope_key = ?').bind(key).first('published_run');
     if (current === runKey) {
-      // A recognized replay writes nothing (no quota spent).
+      // A replay avoids staging. Lease and outstanding reconciliation may still write.
       logOnly(key, 'replayed', 'published');
       const phase = await reconcile(lease, runKey, { maxSteps: maxReconcileSteps });
       return { outcome: 'replayed', runKey, reconcile: phase, ...(quotaHit && { quota: true }) };
@@ -217,7 +218,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
       ]);
       run = await db.prepare('SELECT * FROM import_run WHERE run_key = ?').bind(runKey).first();
     } else if (run.status !== 'staging' && run.status !== 'verified') {
-      if (run.status === 'published') {
+      if (run.status === 'published' || run.status === 'superseded' && run.reconciled_at !== null) {
         // Published earlier and superseded since: the evidence went back to an older run. Not imported again.
         return abandon(lease, null, 'stale', 'older_watermark');
       }
@@ -234,10 +235,8 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
     }
     let staged = run.pages_staged;
     let calls = 0;
-    const perPage = run.expected_pages ? Math.ceil(run.expected_count / run.expected_pages) : 0;
     while (staged < run.expected_pages) {
       if (calls++ >= maxPagesPerCall) return { outcome: 'in_progress', runKey, pages: staged };
-      if (!await allowUnit({ kind: 'page', rows: perPage })) return { outcome: 'waiting_quota', runKey, pages: staged };
       // The lease is renewed page by page; if another writer took the scope, stop without writing.
       if (!await renew(lease)) throw new LeaseLost('lease_lost');
       let reply;
@@ -251,10 +250,12 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
       const problem = pageProblem(reply, scope, watermark, staged);
       if (problem) return abandon(lease, runKey, 'failed', problem);
       if (reply.pages !== run.expected_pages || reply.count !== run.expected_count) return abandon(lease, runKey, 'failed', 'shape');
+      if (!await allowUnit({ kind: 'page', rows: reply.occurrences.length })) return { outcome: 'waiting_quota', runKey, pages: staged };
       const result = await stage(lease, runKey, scope, reply, staged);
       if (result === 'digest') return abandon(lease, runKey, 'failed', 'digest');
       if (result === 'order') return abandon(lease, runKey, 'failed', 'order');
       staged++;
+      if (separatePhases) return { outcome: 'in_progress', runKey, pages: staged };
     }
     // Verification of the whole traversal: every page once, and every occurrence the evidence counted.
     const counted = await db.prepare('SELECT pages_staged, (SELECT count(*) FROM snapshot_item WHERE run_key = ?) AS rows FROM import_run WHERE run_key = ?')
@@ -279,6 +280,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
     ]);
     if (results[0].meta.changes !== 1) return abandon(lease, runKey, 'stale', 'published_moved');
     logOnly(key, 'published');
+    if (separatePhases) return { outcome: 'published', runKey, reconcile: 'upsert' };
     const phase = await reconcile(lease, runKey, { maxSteps: maxReconcileSteps });
     return { outcome: 'published', runKey, pages: run.expected_pages, rows: run.expected_count, reconcile: phase, ...(quotaHit && { quota: true }) };
   }
@@ -287,6 +289,8 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
   const reconcileScope = ({ scope, maxSteps = maxReconcileSteps }) => withLease(scope, async lease => {
     const runKey = await db.prepare('SELECT published_run FROM scope WHERE scope_key = ?').bind(lease.key).first('published_run');
     if (!runKey) return { outcome: 'not_indexed' };
+    const permitted = await checkAccess(lease, scope, runKey);
+    if (permitted !== true) return { outcome: permitted === 'transient' ? 'waiting' : 'denied' };
     const phase = await reconcile(lease, runKey, { maxSteps });
     return { outcome: 'reconciling', runKey, reconcile: phase, ...(quotaHit && { quota: true }) };
   });
@@ -389,7 +393,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
   // outcomes, the registry and history are kept.
   async function pruneSnapshots({ olderThan = now(), limit = 2000 } = {}) {
     const runs = await db.prepare(`SELECT r.run_key FROM import_run r JOIN scope s USING (scope_key)
-      WHERE r.status IN ('superseded', 'stale', 'denied', 'failed') AND coalesce(r.finished_at, r.started_at) <= ?
+      WHERE r.status = 'superseded' AND r.reconciled_at IS NOT NULL AND coalesce(r.finished_at, r.started_at) <= ?
         AND (s.history_run IS s.published_run) AND r.run_key IS NOT s.published_run
         AND EXISTS (SELECT 1 FROM snapshot_item i WHERE i.run_key = r.run_key) LIMIT 20`).bind(olderThan).all();
     let removed = 0;
@@ -398,7 +402,7 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
       // successor is not reconciled any more, keeps its rows.
       const result = await db.prepare(`DELETE FROM snapshot_item WHERE run_key = ? AND item_id IN (SELECT item_id FROM snapshot_item WHERE run_key = ? LIMIT ?)
         AND EXISTS (SELECT 1 FROM import_run r JOIN scope s USING (scope_key) WHERE r.run_key = ?
-          AND r.status IN ('superseded', 'stale', 'denied', 'failed') AND s.history_run IS s.published_run AND s.published_run IS NOT r.run_key)`)
+          AND r.status = 'superseded' AND r.reconciled_at IS NOT NULL AND s.history_run IS s.published_run AND s.published_run IS NOT r.run_key)`)
         .bind(runKey, runKey, limit - removed, runKey).run();
       removed += result.meta.changes;
       if (removed >= limit) break;

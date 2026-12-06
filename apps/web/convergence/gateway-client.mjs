@@ -95,8 +95,10 @@ export function evidenceGatewayClient(config, { fetcher = fetch, now = Date.now,
       if (error instanceof GatewayError) throw error;
       throw new GatewayError('malformed', { transient: response.status >= 500, status: response.status });
     }
+    if (response.status === 200 && config.owner && response.headers.get('X-Rhea-Evidence-Owner') !==
+        await sha256Hex('rhea-evidence-owner:' + config.owner)) throw new GatewayError('owner_changed', { status: 403 });
     if (body?.contract !== gatewayContract) throw new GatewayError('contract', { status: response.status });
-    log({ requestId, status: response.status, ...(body.error && { error: body.error }) });
+    log({ requestId, status: response.status, ...(body.error && { error: 'gateway_rejected' }) });
     return { status: response.status, body };
   }
 

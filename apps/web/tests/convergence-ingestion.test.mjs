@@ -254,3 +254,102 @@ test('jobs: approval, discovery, budget, provider quota, controls and recovery o
   assert.equal(job.state, 'waiting_connector');
   assert.ok(job.nextRunAt > s.now() && job.nextRunAt <= s.now() + 60 * 60_000);
 });
+
+async function queued(s, target = scope, id = 'op', options = {}) {
+  s.gateway.complete(id, target, ids(1, 8));
+  await s.db.prepare("INSERT INTO approved_scope (scope_key, approved_at, approved_by) VALUES (?, 0, 'owner')").bind(scopeKey(target)).run();
+  const engine = ingestionEngine({ db: s.db, gateway: s.gateway, now: s.now, onlyScope: scopeKey(target), owner: 'owner', ...options });
+  const [job] = await engine.discover();
+  return { engine, job };
+}
+
+test('an old invocation cannot finish a newer claim or stage a delayed unit after local revocation', async () => {
+  for (const mode of ['revoke', 'replace', 'midnight']) {
+    const s = setup();
+    const { engine, job } = await queued(s);
+    const held = latch(), entered = latch();
+    const read = s.gateway.evidence;
+    s.gateway.evidence = async (...args) => {
+      const response = await read(...args);
+      entered.open();
+      await held.promise;
+      return response;
+    };
+    const pending = engine.tick({ maxUnits: 1 });
+    await entered.promise;
+    if (mode === 'revoke') await s.db.prepare('UPDATE approved_scope SET revoked_at = 1').run();
+    if (mode === 'midnight') s.tick(nextUtcMidnight(s.now()) - s.now());
+    if (mode === 'replace') {
+      s.tick(121_000);
+      s.gateway.evidence = read;
+      await engine.tick({ maxUnits: 1 });
+    }
+    const before = await s.db.prepare('SELECT * FROM ingestion_job WHERE job_id = ?').bind(job).first();
+    const pages = await s.db.prepare('SELECT count(*) AS n FROM staged_page').first('n');
+    held.open();
+    await pending;
+    assert.equal(await s.db.prepare('SELECT count(*) AS n FROM staged_page').first('n'), pages);
+    if (mode === 'replace') assert.deepEqual(await s.db.prepare('SELECT * FROM ingestion_job WHERE job_id = ?').bind(job).first(), before);
+    else assert.equal(pages, 0);
+  }
+});
+
+test('concurrent ticks reserve against one UTC ledger before any page can commit', async () => {
+  const s = setup();
+  const settings = { dailyRows: 5000, reserveRows: 500 };
+  const a = await queued(s, scope, 'a', settings);
+  const b = await queued(s, { ...scope, topicId: 8 }, 'b', settings);
+  await a.engine.budget();
+  await s.db.prepare('UPDATE budget_day SET estimated = 4487').run();
+  await Promise.all([a.engine.tick({ maxUnits: 1 }), b.engine.tick({ maxUnits: 1 }), a.engine.tick({ maxUnits: 1 })]);
+  const ledger = await a.engine.budget();
+  assert.ok(ledger.used <= 4500 && ledger.used >= 4487, String(ledger.used));
+  assert.ok((await s.db.prepare('SELECT count(*) AS n FROM staged_page').first('n')) <= 1);
+});
+
+test('a changed watermark before page zero cannot publish under the older job identity', async () => {
+  const s = setup();
+  const { engine, job } = await queued(s);
+  s.gateway.complete('op', scope, ids(4, 6));
+  await engine.tick({ maxUnits: 1 });
+  assert.equal((await engine.jobSummary(job)).state, 'waiting_evidence');
+  assert.equal(await visible(s.db), 'not_indexed');
+});
+
+test('one pilot approval authorizes one bounded tick for its primary scope', async () => {
+  const { pilotTick } = await import('../convergence/worker/pilot.mjs');
+  const s = setup();
+  await queued(s);
+  const env = { RHEA_CONVERGENCE_PILOT: 'enabled', RHEA_CONVERGENCE_OWNER: 'owner', RHEA_CONVERGENCE_SCHEDULE: 'disabled',
+    RHEA_COLLECTION_INDEX_DB: s.db, RHEA_CONVERGENCE_DAILY_ROWS: '5000' };
+  const permit = crypto.randomUUID();
+  await s.db.prepare('INSERT INTO pilot_permit (permit_id,scope_key,operator,expires_at,operation_id,run_key) VALUES (?,?,?,?,?,?)')
+    .bind(permit, scopeKey(scope), 'owner', s.now() + 1000, 'op', 'synthetic-run').run();
+  let units = 0;
+  const options = { now: s.now, engine: (_, { onlyScope }) => {
+    assert.equal(onlyScope, scopeKey(scope));
+    return { discover: async () => {}, tick: async ({ maxUnits }) => { units += maxUnits; return [{}]; } };
+  } };
+  await assert.rejects(pilotTick({ ...env, RHEA_CONVERGENCE_OWNER: 'other' }, permit, options));
+  await assert.rejects(pilotTick({ ...env, RHEA_CONVERGENCE_SCHEDULE: 'enabled' }, permit, options));
+  assert.deepEqual(await pilotTick(env, permit, options), { units: 1 });
+  await assert.rejects(pilotTick(env, permit, options));
+  assert.equal(units, 1);
+});
+
+test('a committed page survives loss of accounting acknowledgement and its reservation stays spent', async () => {
+  const s = setup();
+  const { engine } = await queued(s);
+  const base = await engine.budget();
+  const failing = { ...s.db, prepare: sql => {
+    if (sql.includes('reported = reported +')) return { bind: () => ({ run: async () => { throw new Error('quota unavailable'); } }) };
+    return s.db.prepare(sql);
+  } };
+  const crash = ingestionEngine({ db: failing, gateway: s.gateway, now: s.now });
+  await assert.rejects(crash.tick({ maxUnits: 1 }), /quota unavailable/);
+  assert.equal(await s.db.prepare('SELECT count(*) AS n FROM staged_page').first('n'), 1);
+  assert.ok((await engine.budget()).used > base.used);
+  s.tick(121_000);
+  await engine.tick({ maxUnits: 1 });
+  assert.equal(await s.db.prepare('SELECT count(*) AS n FROM snapshot_item').first('n'), 8);
+});

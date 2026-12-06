@@ -575,3 +575,18 @@ test('the evidence gateway is separate: the connector key does not open it and i
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+
+test('the origin requires an Access signature, exact audience and configured service identity', async () => {
+  const { generateKeyPair, SignJWT, jwtVerify } = await import('jose');
+  const { originEvidenceConfig, verifyEvidenceAssertion } = await import('./evidence-gateway.mjs');
+  const options = { issuer: 'https://example.cloudflareaccess.com', audience: 'a'.repeat(64), identity: 'synthetic-service' };
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const token = await new SignJWT({ common_name: options.identity }).setProtectedHeader({ alg: 'RS256' })
+    .setIssuedAt().setExpirationTime('1m').setIssuer(options.issuer).setAudience(options.audience).sign(privateKey);
+  assert.equal(await verifyEvidenceAssertion(jwtVerify, token, publicKey, options), true);
+  assert.equal(await verifyEvidenceAssertion(jwtVerify, token, publicKey, { ...options, identity: 'another-service' }), false);
+  await assert.rejects(verifyEvidenceAssertion(jwtVerify, token, publicKey, { ...options, audience: 'another-app' }));
+  assert.deepEqual(originEvidenceConfig({ RHEA_EVIDENCE_GATEWAY_KEY: 'x'.repeat(43), RHEA_EVIDENCE_SCOPES: 'directory:primary:1' },
+    { forum: { channelId: '1' } }), { invalid: true });
+});

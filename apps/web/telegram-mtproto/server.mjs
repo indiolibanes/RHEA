@@ -1,4 +1,4 @@
-import { evidenceGatewayConfig } from './evidence-gateway.mjs';
+import { originEvidenceConfig } from './evidence-gateway.mjs';
 import { createServer } from 'node:http';
 import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -96,7 +96,7 @@ export function configuration(env) {
     organizationEnabled: Boolean(backupForum && env.RHEA_TELEGRAM_ORGANIZE_MODE === 'approved-pilot'),
     rebuildEnabled,
     staging: stagingId ? { channelId: stagingId, inviteHash: invite(stagingInvite) } : undefined,
-    evidenceGateway: evidenceGatewayConfig(env, { connectorKey: env.RHEA_TELEGRAM_MTPROTO_KEY, forum, backupForum }),
+    evidenceGateway: originEvidenceConfig(env, { connectorKey: env.RHEA_TELEGRAM_MTPROTO_KEY, forum, backupForum }),
     cloud, invalidCloud, cloudViewOnly: env.RHEA_TELEGRAM_CLOUD_VIEW_ONLY === 'true',
     cloudMirror: Boolean(rebuildEnabled && backupForum && cloud && !cloud.readOnly &&
       env.RHEA_TELEGRAM_CLOUD_MIRROR_MODE === 'after-rebuild'),

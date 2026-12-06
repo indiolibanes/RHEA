@@ -7,14 +7,17 @@
 import { evidenceGatewayClient } from '../gateway-client.mjs';
 import { ingestionEngine, defaultDailyRows } from '../ingestion.mjs';
 
-export function engineFromEnv(env, { fetcher = fetch, now = Date.now } = {}) {
+export function engineFromEnv(env, { fetcher = fetch, now = Date.now, onlyScope = null, onlyOperation = null, onlyRun = null } = {}) {
   const db = env.RHEA_COLLECTION_INDEX_DB;
   if (!db) throw new Error('RHEA_COLLECTION_INDEX_DB is not bound.');
+  if (!env.RHEA_CONVERGENCE_OWNER || !env.RHEA_EVIDENCE_ACCESS_CLIENT_ID || !env.RHEA_EVIDENCE_ACCESS_CLIENT_SECRET) {
+    throw new Error('Missing importer identity or service authentication.');
+  }
   const gateway = evidenceGatewayClient({ origin: env.RHEA_EVIDENCE_GATEWAY_ORIGIN, key: env.RHEA_EVIDENCE_GATEWAY_KEY,
-    accessClientId: env.RHEA_EVIDENCE_ACCESS_CLIENT_ID, accessClientSecret: env.RHEA_EVIDENCE_ACCESS_CLIENT_SECRET },
+    owner: env.RHEA_CONVERGENCE_OWNER, accessClientId: env.RHEA_EVIDENCE_ACCESS_CLIENT_ID, accessClientSecret: env.RHEA_EVIDENCE_ACCESS_CLIENT_SECRET },
   { fetcher, now, log: entry => console.log('[convergence] gateway', JSON.stringify(entry)) });
   const dailyRows = Number(env.RHEA_CONVERGENCE_DAILY_ROWS ?? defaultDailyRows);
-  return ingestionEngine({ db, gateway, now, dailyRows, log: entry => console.log('[convergence]', JSON.stringify(entry)) });
+  return ingestionEngine({ db, gateway, now, dailyRows, onlyScope, onlyOperation, onlyRun, owner: env.RHEA_CONVERGENCE_OWNER, log: entry => console.log('[convergence]', JSON.stringify(entry)) });
 }
 
 export default {

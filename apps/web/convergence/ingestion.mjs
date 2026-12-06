@@ -42,7 +42,13 @@ export function meteredDb(db) {
   const wrap = statement => ({
     inner: statement,
     bind: (...values) => wrap(statement.bind(...values)),
-    first: async column => { totals.queries++; return statement.first(column); },
+    first: async column => {
+      totals.queries++;
+      const result = await statement.all();
+      add(result.meta);
+      const row = result.results[0];
+      return row ? (column === undefined ? row : row[column]) : null;
+    },
     all: async () => { totals.queries++; const result = await statement.all(); add(result.meta); return result; },
     raw: async () => { totals.queries++; return statement.raw(); },
     run: async () => { totals.queries++; const result = await statement.run(); add(result.meta); return result; },
@@ -62,7 +68,7 @@ export function meteredDb(db) {
 }
 
 export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defaultDailyRows, reserveRows = defaultReserveRows,
-  writer = crypto.randomUUID(), log = () => {} }) {
+  writer = crypto.randomUUID(), onlyScope = null, onlyOperation = null, onlyRun = null, owner = null, log = () => {} }) {
   if (!Number.isSafeInteger(dailyRows) || dailyRows < reserveRows * 2) throw new TypeError('The daily budget is too small.');
 
   async function budget() {
@@ -74,29 +80,48 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     return { day, used, limit: Math.min(row.limit_rows, dailyRows), remaining: Math.min(row.limit_rows, dailyRows) - used - reserveRows,
       exhausted: row.exhausted_at !== null };
   }
-  const charge = (day, estimated, metered) => db.prepare(`UPDATE budget_day SET estimated = estimated + ?, reported = reported + ?,
+  // Reserve before I/O. Unsettled reservations stay spent for their UTC day after a crash.
+  const reserve = async (day, cost, claim = null) => {
+    if (day !== utcDay(now())) return false;
+    const result = await db.prepare(`UPDATE budget_day SET estimated = estimated + ?, updated_at = ?
+      WHERE day = ? AND exhausted_at IS NULL AND (? IS NULL OR EXISTS
+        (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key)
+        WHERE j.job_id = ? AND j.runner = ? AND j.version = ? AND a.revoked_at IS NULL AND j.runner_until > ?))
+        AND max(estimated, reported) + ? <= min(limit_rows, ?) - ?`)
+      .bind(cost, now(), day, claim?.job_id ?? null, claim?.job_id ?? null, claim?.runner ?? null, claim?.version ?? null, now(), cost, dailyRows, reserveRows).run();
+    return result.meta.changes === 1;
+  };
+  const charge = (day, reserved, metered) => db.prepare(`UPDATE budget_day SET estimated = estimated + ?, reported = reported + ?,
     rows_read = rows_read + ?, queries = queries + ?, updated_at = ? WHERE day = ?`)
-    .bind(estimated + 1, metered.rowsWritten, metered.rowsRead, metered.queries, now(), day).run();
+    .bind(Math.max(0, metered.rowsWritten - reserved), metered.rowsWritten, metered.rowsRead, metered.queries, now(), day).run();
 
   // Discovery: new confirmed evidence for approved scopes becomes a job. A watermark already published, or
   // already queued, makes nothing; a newer watermark supersedes the older job of the same scope.
   async function discover() {
     const offered = await gateway.discover();
-    const approved = new Map((await db.prepare('SELECT scope_key, priority FROM approved_scope WHERE revoked_at IS NULL').all())
+    if (onlyScope && offered.some(item => scopeKeyOf(item.scope) === onlyScope &&
+        (!Number.isSafeInteger(item.count) || item.count > 200 || item.count < 0))) throw new Error('Pilot count outside approved bounds.');
+    const approved = new Map((await db.prepare('SELECT scope_key, priority FROM approved_scope WHERE revoked_at IS NULL AND (? IS NULL OR approved_by = ?)').bind(owner, owner).all())
       .results.map(row => [row.scope_key, row.priority]));
     const created = [];
     for (const item of offered) {
       const key = scopeKeyOf(item.scope);
-      if (!approved.has(key) || !['verified', 'empty'].includes(item.coverage)) continue;
+      if ((onlyScope && key !== onlyScope) || !approved.has(key) || !['verified', 'empty'].includes(item.coverage)) continue;
       const w = item.watermark;
       const runKey = [key, w.runId, w.generation, w.head ?? ''].join('|');
-      const published = await db.prepare('SELECT published_run FROM scope WHERE scope_key = ?').bind(key).first('published_run');
-      if (published === runKey) continue;
+      if ((onlyRun && runKey !== onlyRun) || (onlyOperation && item.operationId !== onlyOperation)) continue;
+      const state = await db.prepare('SELECT published_run, history_run FROM scope WHERE scope_key = ?').bind(key).first();
+      if (state?.published_run === runKey || state?.published_run !== state?.history_run) continue;
       const exists = await db.prepare('SELECT job_id FROM ingestion_job WHERE scope_key = ? AND evidence_run = ? AND generation = ? AND head = ?')
         .bind(key, w.runId, w.generation, w.head ?? '').first('job_id');
       if (exists) continue;
+      const day = await budget();
+      if (!await reserve(day.day, 16)) break;
       const jobId = crypto.randomUUID();
       await db.batch([
+        db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS
+          (SELECT 1 FROM approved_scope WHERE scope_key = ? AND revoked_at IS NULL AND (? IS NULL OR approved_by = ?))`)
+          .bind(key, owner, owner),
         db.prepare(`UPDATE ingestion_job SET state = 'cancelled', result = 'superseded', updated_at = ?, version = version + 1
           WHERE scope_key = ? AND state IN (${activeStates.map(() => '?').join(', ')})`).bind(now(), key, ...activeStates),
         db.prepare(`INSERT INTO ingestion_job (job_id, scope_key, operation_id, evidence_run, generation, head, pages, count, state, priority,
@@ -115,10 +140,11 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     for (let units = 0; units < maxUnits;) {
       const ledger = await budget();
       const job = await db.prepare(`SELECT j.* FROM ingestion_job j JOIN approved_scope a ON a.scope_key = j.scope_key AND a.revoked_at IS NULL
-        WHERE j.state IN (${runnableStates.map(() => '?').join(', ')}) AND j.next_run_at <= ? AND (j.runner IS NULL OR j.runner_until < ?)
-        ORDER BY j.priority DESC, j.next_run_at, j.created_at LIMIT 1`).bind(...runnableStates, now(), now()).first();
+        WHERE (? IS NULL OR j.operation_id = ?) AND (? IS NULL OR (j.scope_key || '|' || j.evidence_run || '|' || j.generation || '|' || j.head) = ?)
+        AND (? IS NULL OR a.approved_by = ?) AND (? IS NULL OR j.scope_key = ?) AND j.state IN (${runnableStates.map(() => '?').join(', ')}) AND j.next_run_at <= ? AND (j.runner IS NULL OR j.runner_until < ?)
+        ORDER BY j.priority DESC, j.next_run_at, j.created_at LIMIT 1`).bind(onlyOperation, onlyOperation, onlyRun, onlyRun, owner, owner, onlyScope, onlyScope, ...runnableStates, now(), now()).first();
       if (!job) break;
-      if (ledger.exhausted || ledger.remaining < unitCost({ kind: 'page', rows: Math.ceil(job.count / Math.max(1, job.pages)) })) {
+      if (ledger.exhausted || !await reserve(ledger.day, 32)) {
         await setState(job, 'waiting_quota', { reason: ledger.exhausted ? 'provider_quota' : 'daily_budget', nextRunAt: nextUtcMidnight(now()) });
         done.push({ jobId: job.job_id, state: 'waiting_quota' });
         break;
@@ -130,27 +156,40 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
       if (claimed.meta.changes !== 1) continue;
       units++;
       const metered = meteredDb(db);
-      let estimated = 0;
+      let estimated = 32;
       const allowUnit = async unit => {
         const cost = unitCost(unit);
-        if ((await budget()).remaining - estimated < cost) return false;
+        if (!await reserve(ledger.day, cost, claim)) return false;
         estimated += cost;
         return true;
       };
-      const importer = collectionImporter({ db: metered.db, evidence: gateway.evidence, access: gateway.access, now, writer,
+      const claim = { ...job, version: job.version + 1, runner: writer };
+      // Checked inside each content transaction, including after an asynchronous evidence read.
+      const jobFence = () => metered.db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS
+        (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key) WHERE j.job_id = ?
+        AND j.version = ? AND j.runner = ? AND a.revoked_at IS NULL AND (? IS NULL OR a.approved_by = ?) AND j.runner_until > ? AND ? = ?)`)
+        .bind(job.job_id, claim.version, writer, owner, owner, now(), ledger.day, utcDay(now()));
+      const pinnedEvidence = async (id, input) => {
+        const response = await gateway.evidence(id, input);
+        const mark = response?.watermark;
+        if (mark && (mark.runId !== job.evidence_run || mark.generation !== job.generation || (mark.head ?? '') !== job.head)) return { stale: true };
+        return response;
+      };
+      const importer = collectionImporter({ db: metered.db, evidence: pinnedEvidence, access: gateway.access, now, writer: crypto.randomUUID(), jobFence, separatePhases: true,
         maxPagesPerCall: 1, maxReconcileSteps: 1, allowUnit });
       let result;
       try {
-        result = job.state === 'reconciling' ?
+        const published = await metered.db.prepare('SELECT published_run FROM scope WHERE scope_key = ?').bind(job.scope_key).first('published_run');
+        const expected = [job.scope_key, job.evidence_run, job.generation, job.head].join('|');
+        result = published === expected ?
           await importer.reconcileScope({ scope: scopeOf(job.scope_key) }) :
           await importer.importScope({ operationId: job.operation_id, scope: scopeOf(job.scope_key) });
       } catch (error) {
         result = providerQuota.test(String(error?.message)) ? { outcome: 'provider_quota' } :
           transient(error) ? { outcome: 'waiting', reason: 'connector' } : { outcome: 'error', reason: error?.code ?? 'error' };
       }
-      await charge(ledger.day, estimated, metered.totals).catch(() => {});
-      const fresh = await db.prepare('SELECT * FROM ingestion_job WHERE job_id = ?').bind(job.job_id).first();
-      await afterUnit(fresh, result, metered.totals.reported ? metered.totals.rowsWritten : estimated);
+      await charge(ledger.day, estimated, metered.totals);
+      await afterUnit(claim, result, metered.totals.reported ? metered.totals.rowsWritten : estimated);
       done.push({ jobId: job.job_id, outcome: result.outcome });
       if (result.outcome === 'provider_quota' || result.outcome === 'waiting_quota') break;
     }
@@ -160,8 +199,8 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
   async function setState(job, state, { reason = null, result = null, nextRunAt = now(), attempts = job.attempts, rows = 0 } = {}) {
     await db.prepare(`UPDATE ingestion_job SET state = ?, reason = ?, result = coalesce(?, result), next_run_at = ?, attempts = ?,
       rows_written = rows_written + ?, runner = NULL, runner_until = NULL, updated_at = ?, version = version + 1
-      WHERE job_id = ? AND state NOT IN ('paused', 'cancelled')`)
-      .bind(state, reason, result, nextRunAt, attempts, rows, now(), job.job_id).run();
+      WHERE job_id = ? AND version = ? AND runner IS ?`)
+      .bind(state, reason, result, nextRunAt, attempts, rows, now(), job.job_id, job.version, job.runner).run();
   }
 
   async function afterUnit(job, result, rows) {
@@ -200,9 +239,12 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
     if (!job) return { error: 'not_found' };
     if (job.version !== version || !jobActions(job).includes(action)) return { error: 'conflict' };
     const next = { pause: 'paused', resume: 'queued', cancel: 'cancelled', retry: 'queued' }[action];
-    const changed = await db.prepare(`UPDATE ingestion_job SET state = ?, reason = ?, attempts = CASE WHEN ? = 'retry' THEN 0 ELSE attempts END,
+    const changed = await db.prepare(`UPDATE ingestion_job SET state = CASE WHEN ? = 'cancel' AND EXISTS
+      (SELECT 1 FROM scope WHERE scope_key = ingestion_job.scope_key AND published_run =
+       ingestion_job.scope_key || '|' || evidence_run || '|' || generation || '|' || head AND history_run IS NOT published_run)
+      THEN 'paused' ELSE ? END, reason = ?, attempts = CASE WHEN ? = 'retry' THEN 0 ELSE attempts END,
       next_run_at = ?, runner = NULL, runner_until = NULL, updated_at = ?, version = version + 1 WHERE job_id = ? AND version = ?`)
-      .bind(next, action === 'pause' ? 'owner' : action === 'cancel' ? 'owner' : null, action, now(), now(), jobId, version).run();
+      .bind(action, next, action === 'pause' ? 'owner' : action === 'cancel' ? 'owner' : null, action, now(), now(), jobId, version).run();
     return changed.meta.changes === 1 ? { job: await jobSummary(jobId) } : { error: 'conflict' };
   }
 

@@ -53,7 +53,11 @@ export async function coverage(db) {
 
 // Handler for an authorized view: the configured owner only, and only while the scope is readable for that
 // owner now (`access`, the live membership check). Losing access hides the scope; its history is unchanged.
-export async function viewRequest({ db, actor, owner, access, query }) {
+export async function viewRequest(options) {
+  return { ...await authorizedPage(options), headers: { 'Cache-Control': 'private, no-store' } };
+}
+
+async function authorizedPage({ db, actor, owner, access, query }) {
   if (typeof actor !== 'string' || !actor || actor !== owner) return { status: 403, body: { error: 'not_allowed' } };
   const scope = query?.scope;
   if (!validScope(scope)) return { status: 400, body: { error: 'invalid_request' } };
@@ -63,7 +67,8 @@ export async function viewRequest({ db, actor, owner, access, query }) {
   } catch {
     allowed = false;
   }
-  if (!allowed) return { status: 403, body: { error: 'not_allowed' } };
+  const approval = allowed && await db.prepare('SELECT 1 AS ok FROM approved_scope WHERE scope_key = ? AND approved_by = ? AND revoked_at IS NULL').bind(scopeKey(scope), owner).first('ok');
+  if (!approval) return { status: 403, body: { error: 'not_allowed' } };
   const after = Number(query.after ?? 0);
   if (!Number.isSafeInteger(after) || after < 0) return { status: 400, body: { error: 'invalid_request' } };
   const page = await scopePage(db, scope, { after, run: query.run });

@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { meteredDb, ingestionEngine } from '../ingestion.mjs';
+import { pilotTick } from '../worker/pilot.mjs';
 import { collectionImporter, scopeKey } from '../importer.mjs';
 
 const require = createRequire(join(process.env.MINIFLARE_DIR ?? process.cwd(), 'package.json'));
@@ -61,19 +63,20 @@ try {
       watermark, coverage: 'verified', count: rows, pages, page, next: page + 1 < pages ? page + 1 : null,
       occurrences: ids.map(id => ({ origin: 'primary', channelId: '41', topicId: 7, messageId: id, kind: 'document', filename: 'Synthetic ' + id + '.mkv', sizeBytes: id })) };
   };
-  const metas = [];
-  const metered = { prepare: sql => db.prepare(sql), batch: async statements => { const results = await db.batch(statements); metas.push(...results.map(r => r.meta)); return results; } };
+  const meter = meteredDb(db);
+  const metered = meter.db;
   let clock = Date.now();
   const importer = writer => collectionImporter({ db: metered, evidence, access: async () => true, now: () => clock, writer });
   const published = await importer('A').importScope({ operationId: 'op', scope });
   assert.equal(published.outcome, 'published');
   assert.equal(await db.prepare('SELECT count(*) AS n FROM occurrence').first('n'), rows);
+  const firstFill = { ...meter.totals };
   assert.equal((await importer('A').importScope({ operationId: 'op', scope })).outcome, 'replayed');
   report.checks.importer = { published: published.outcome, rows, replay: 'replayed' };
-  const meta = metas.find(item => item && 'rows_written' in item);
-  assert.ok(meta, 'D1 returns rows_written in batch metadata');
-  report.checks.metadata = { keys: Object.keys(meta).sort(), rowsWritten: metas.reduce((sum, item) => sum + (item?.rows_written ?? 0), 0),
-    rowsRead: metas.reduce((sum, item) => sum + (item?.rows_read ?? 0), 0) };
+  assert.ok(firstFill.reported && firstFill.rowsRead > 0);
+  const replayWrites = meter.totals.rowsWritten - firstFill.rowsWritten;
+  assert.ok(replayWrites > 0);
+  report.checks.metadata = { firstFill, replayWrites, replayReads: meter.totals.rowsRead - firstFill.rowsRead };
 
   // A stale writer: A leases, B takes over after expiry and publishes; A's fenced batch changes nothing.
   watermark = { runId: crypto.randomUUID(), generation: 2, head: 'b'.repeat(64), completedAt: 2 };
@@ -88,6 +91,23 @@ try {
   ]), /lease_lost|CHECK/);
   assert.deepEqual(await db.prepare('SELECT published_run, available FROM scope WHERE scope_key = ?').bind(scopeKey(scope)).first(), before);
   report.checks.staleWriter = 'fenced';
+  // Exercise the same operator entry logic with the actual workerd D1 implementation.
+  const key = scopeKey(scope);
+  const permit = crypto.randomUUID();
+  const owner = 'synthetic-operator';
+  await db.prepare('INSERT INTO approved_scope (scope_key, approved_at, approved_by) VALUES (?, ?, ?)').bind(key, clock, owner).run();
+  watermark = { ...watermark, generation: 3, runId: crypto.randomUUID() };
+  await db.prepare('INSERT INTO pilot_permit (permit_id, scope_key, operator, expires_at, operation_id, run_key) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(permit, key, owner, clock + 1000, 'op', [key, watermark.runId, 3, watermark.head].join('|')).run();
+  const gateway = { evidence, access: async () => true, discover: async () => [
+    { operationId: 'op', scope, watermark, coverage: 'verified', count: rows, pages: 3 }] };
+  const env = { RHEA_CONVERGENCE_OWNER: owner, RHEA_CONVERGENCE_PILOT: 'enabled', RHEA_CONVERGENCE_SCHEDULE: 'disabled',
+    RHEA_CONVERGENCE_DAILY_ROWS: '5000', RHEA_COLLECTION_INDEX_DB: db };
+  const options = { now: () => clock, engine: (_, target) => ingestionEngine({ db, owner, ...target, gateway, now: () => clock }) };
+  assert.deepEqual(await pilotTick(env, permit, options), { units: 1 });
+  await assert.rejects(pilotTick(env, permit, options));
+  assert.equal(await db.prepare('SELECT max(pages_staged) AS n FROM import_run WHERE generation = 3').first('n'), 1);
+  report.checks.pilot = 'one staged page, permit consumed once';
   console.log(JSON.stringify(report));
 } finally {
   await mf.dispose();

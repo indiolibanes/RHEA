@@ -66,3 +66,15 @@ DROP INDEX occurrence_scope;
 DROP INDEX directory_topic_scope;
 CREATE INDEX occurrence_scope_live ON occurrence (scope_key, removed_run, message_id);
 CREATE INDEX directory_topic_scope_live ON directory_topic (scope_key, removed_run, topic_id);
+
+-- One operator-approved invocation, consumed before contact with the reader.
+CREATE TABLE pilot_permit (
+  permit_id TEXT PRIMARY KEY,
+  scope_key TEXT NOT NULL REFERENCES approved_scope(scope_key),
+  operator TEXT NOT NULL,
+  operation_id TEXT NOT NULL,
+  run_key TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
+  outcome TEXT
+) STRICT;

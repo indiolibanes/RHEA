@@ -2,10 +2,15 @@
   "name": "rhea-telegram-mtproto",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test adapter.test.mjs staging.test.mjs forum.test.mjs mirror.test.mjs organization.test.mjs rebuild-limits.test.mjs rebuild-dual.test.mjs rpc-budget.test.mjs mirror-difference.test.mjs cloud-control.test.mjs inventory-operations.test.mjs inventory-crash.test.mjs inventory-v2.test.mjs inventory-v2-limits.test.mjs inventory-crash-v2.test.mjs"
   },
-  "dependencies": { "teleproto": "1.234.0" }
+  "dependencies": {
+    "jose": "6.3.0",
+    "teleproto": "1.234.0"
+  }
 }

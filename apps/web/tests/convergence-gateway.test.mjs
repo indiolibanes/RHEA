@@ -47,12 +47,13 @@ async function setup(t, { scopes = ['publications:primary:41:7'], posts = 130 } 
   };
   const access = { state: 'connected', calls: 0 };
   const logs = [];
-  let clock = Date.now();
+  let clock = Date.now() - 61_000;
   const gatewayFor = config => evidenceGateway({ config, maintenance: reader.maintenance, now: () => clock,
     checkAccess: async () => { access.calls++; if (access.state === 'throw') throw new Error('down'); return access.state; },
     log: entry => logs.push(entry) });
   const state = { gateway: gatewayFor(evidenceGatewayConfig({ RHEA_EVIDENCE_GATEWAY_KEY: key, RHEA_EVIDENCE_SCOPES: scopes.join(',') },
     { connectorKey: 'C'.repeat(43), forum: { channelId: '41' } })), requests: [] };
+  clock += 61_000;
   // The transport: a fetcher that hands the request to the gateway, as Cloudflare Access would after its check.
   const fetcher = async (target, init) => {
     const url = new URL(target);
@@ -149,11 +150,13 @@ test('authorization by scope: unapproved, revoked, tampered and administrative r
   // Revocation: the scope leaves the approved list (a reader restart with new configuration).
   s.state.gateway = s.gatewayFor(evidenceGatewayConfig({ RHEA_EVIDENCE_GATEWAY_KEY: key, RHEA_EVIDENCE_SCOPES: 'publications:primary:41:8' },
     { connectorKey: 'C'.repeat(43), forum: { channelId: '41' } }));
+  s.tick(61_000);
   assert.equal(await s.client.evidence(approved.id), null);
   assert.equal(await s.client.access({ kind: 'publications', origin: 'primary', channelId: '41', topicId: 7 }), false);
   // Access lost after a request was planned: a late request gets nothing.
   s.state.gateway = s.gatewayFor(evidenceGatewayConfig({ RHEA_EVIDENCE_GATEWAY_KEY: key, RHEA_EVIDENCE_SCOPES: 'publications:primary:41:7' },
     { connectorKey: 'C'.repeat(43), forum: { channelId: '41' } }));
+  s.tick(61_000);
   s.access.state = 'not_allowed';
   await assert.rejects(s.client.evidence(approved.id, { page: 1, watermark: first.watermark }), error => error instanceof GatewayError && error.status === 403);
   // Access that cannot be checked fails closed, as a transient error: nothing served, nothing decided.
@@ -190,7 +193,21 @@ test('the adapter refuses redirects, oversized or altered responses, and treats 
 test('the gateway rate-limits a flood of requests and failed signatures', async t => {
   const s = await setup(t);
   for (let i = 0; i < 20; i++) await s.state.gateway.handle(...signed('/v1/evidence', { at: s.now(), secret: 'W'.repeat(43) }));
-  assert.equal((await s.state.gateway.handle(...signed('/v1/evidence', { at: s.now() }))).status, 429);
+  assert.equal((await s.state.gateway.handle(...signed('/v1/evidence', { at: s.now(), secret: 'W'.repeat(43) }))).status, 429);
+  assert.equal((await s.state.gateway.handle(...signed('/v1/evidence', { at: s.now() }))).status, 200);
   s.tick(61_000);
   assert.equal((await s.state.gateway.handle(...signed('/v1/evidence', { at: s.now() }))).status, 200);
+});
+
+test('a new gateway process rejects timestamps acceptable before its boot, including the positive skew boundary', async t => {
+  const s = await setup(t);
+  const boot = s.now();
+  const gateway = s.gatewayFor({ key, scopes: new Set(['publications:primary:41:7']) });
+  for (const offset of [0, 59_999, 60_000]) {
+    s.tick(boot + offset - s.now());
+    const [request, url] = signed('/v1/evidence', { at: boot + 60_000 });
+    assert.equal((await gateway.handle(request, url)).status, 503);
+  }
+  s.tick(1);
+  assert.equal((await gateway.handle(...signed('/v1/evidence', { at: s.now() }))).status, 200);
 });
