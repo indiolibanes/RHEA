@@ -269,7 +269,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (equivalent && !root.pinned && root.baseline && root.union !== record.ids.length) equivalent = false;
       if (!equivalent) {
         console.warn('[rhea-telegram] inventory migration refused: projection differs', { id });
-        for (const gen of built) await rm(generationDir(files.root, gen.generation), { recursive: true, force: true });
+        await discard(files.root, built, previous);
         return { status: 'migration_blocked', reason: 'verification' };
       }
       await failpoint('migration_verified');
@@ -279,10 +279,16 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       return { entry };
     } catch (failure) {
       if (closed) throw failure;
-      for (const gen of built) await rm(generationDir(files.root, gen.generation), { recursive: true, force: true }).catch(() => {});
+      await discard(files.root, built, previous).catch(() => {});
       console.warn('[rhea-telegram] inventory migration not completed', { id, reason: failure.code ?? reasonOf(failure) });
       return { status: failure.code === 'ENOSPC' ? 'migration_pending' : 'migration_blocked', reason: failure.code ?? 'io' };
     }
+  }
+
+  // Removes a build that was never committed (and its operation folder when nothing else was there).
+  async function discard(folder, built, previous) {
+    for (const gen of built) await rm(generationDir(folder, gen.generation), { recursive: true, force: true });
+    if (!previous) await rm(folder, { recursive: true, force: true });
   }
 
   // A v1 record served read-only while it cannot be migrated: the same summary and pages, no actions.
@@ -672,7 +678,7 @@ export function inventoryOperations(config, readPage, { now = Date.now, minDelay
       if (records.size + unreadable.size >= limits.records) return error('capacity', 409);
       const scopeId = channelFor(command.origin);
       if (!scopeId) return error('not_allowed', 403);
-      if (!await fits(null, 64 * 1024)) return error('capacity', 409);
+      if (!await fits(null, 4096)) return error('capacity', 409);
       const runId = randomUUID();
       entry = { root: { schema: 2, id: command.key, runId, origin: command.origin, scopeId, topicId: command.topicId,
         state: 'queued', coverage: 'not_queried', version: 0, createdAt: now(), cursor: null, attempts: 0,
