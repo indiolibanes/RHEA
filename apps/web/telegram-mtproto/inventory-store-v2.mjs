@@ -104,7 +104,8 @@ export function v2Codec(config) {
       } finally {
         await handle.close();
       }
-      await rename(temporary, path);
+      // From the rename on, a failure leaves the directory in a state this process cannot establish.
+      await rename(temporary, path).catch(failure => { throw Object.assign(failure, { uncertain: true }); });
     } finally {
       await rm(temporary, { force: true });
     }
@@ -153,7 +154,7 @@ export function operationFiles(config, base, id) {
         { ...node, segment: { digest: segment.digest, bytes: segment.bytes, rows: node.rows } }, maxManifestBytes);
       const block = checkpoint && await codec.write(join(directory, checkpointName(ordinal)), 'checkpoint',
         parts(scope, generation, ordinal), checkpoint(manifest.digest), maxCheckpointBytes);
-      await syncDirectory(directory);
+      await syncDirectory(directory).catch(failure => { throw Object.assign(failure, { uncertain: true }); });
       return { segment, manifest, checkpoint: block || undefined, bytes: segment.bytes + manifest.bytes + (block ? block.bytes : 0) };
     },
     readManifest(scope, generation, ordinal, digest) {

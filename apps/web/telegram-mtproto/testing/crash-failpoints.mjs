@@ -9,6 +9,8 @@ const [point, nth = '1'] = (process.env.RHEA_CRASH_AT ?? '').split(':');
 const counts = new Map();
 let renamedRecord = false;
 let heldOnce = false;
+let writeFailures = 0;
+let fsyncFailures = 0;
 export function crash(name) {
   if (!target || name !== point) return;
   const count = (counts.get(name) ?? 0) + 1;
@@ -41,6 +43,12 @@ files.open = async function open(path, flags, mode) {
     const writeFile = handle.writeFile.bind(handle);
     const sync = handle.sync.bind(handle);
     handle.writeFile = async data => {
+      // RHEA_FAIL_WRITE=<code>:<nth>: the nth write of the counted kind fails before anything is renamed.
+      const [failCode, failNth = '1'] = (process.env.RHEA_FAIL_WRITE ?? '').split(':');
+      if (failCode) {
+        writeFailures++;
+        if (writeFailures === Number(failNth)) throw Object.assign(new Error('Synthetic write failure'), { code: failCode });
+      }
       if (point === 'temp_partial' && (counts.get('temp_partial') ?? 0) + 1 === Number(nth)) {
         await writeFile(data.subarray(0, data.length >> 1));
         crash('temp_partial');
@@ -49,6 +57,10 @@ files.open = async function open(path, flags, mode) {
       crash('before_fsync');
     };
     handle.sync = async () => {
+      // RHEA_FAIL_FSYNC=<nth>: the nth file sync of the counted kind fails (EIO) before its rename.
+      if (process.env.RHEA_FAIL_FSYNC && ++fsyncFailures === Number(process.env.RHEA_FAIL_FSYNC)) {
+        throw Object.assign(new Error('Synthetic fsync failure'), { code: 'EIO' });
+      }
       await sync();
       crash('before_rename');
     };

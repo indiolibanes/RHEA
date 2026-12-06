@@ -4,6 +4,7 @@ import { recoverableStates } from './contract.mjs';
 const root = document.querySelector('[data-operations-center]');
 const label = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
 const storageLabels = {
+  migration_not_authorized: 'earlier format, read-only until its upgrade is authorized',
   migration_pending: 'upgrade pending, read-only',
   migration_blocked: 'upgrade needs review, read-only',
   integrity_failed: 'integrity check failed, read-only',
@@ -119,7 +120,14 @@ if (root) {
       }
       row.view.textContent = 'Show more results';
       row.view.hidden = row.page >= operation.pages;
-    } catch {
+    } catch (error) {
+      // Conflict: the run or its storage generations changed since this list was drawn. Refresh, which starts
+      // the results again from the first page, instead of showing pages from two different results.
+      if (error.message === 'conflict') {
+        await update();
+        summary.textContent = 'The results changed. Showing the current results from the first page.';
+        return;
+      }
       summary.textContent = 'Stored results could not be loaded.';
     } finally {
       row.view.disabled = false;

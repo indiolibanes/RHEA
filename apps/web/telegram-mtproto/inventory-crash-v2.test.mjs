@@ -22,7 +22,8 @@ const offsetOf = cursor => cursor ? Number(/^o(\d+)\./.exec(cursor)[1]) : 0;
 function reader(directory, env = {}) {
   const child = fork(join(here, 'testing', 'crash-child.mjs'), [], {
     execArgv: ['--import', join(here, 'testing', 'crash-failpoints.mjs')],
-    env: { ...process.env, RHEA_DIR: directory, RHEA_CRASH_DIR: join(directory, 'inventory-operations-v1'), ...env },
+    env: { ...process.env, RHEA_DIR: directory, RHEA_CRASH_DIR: join(directory, 'inventory-operations-v1'),
+      RHEA_INVENTORY_MIGRATION: 'all', ...env },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   const reads = [];
@@ -261,3 +262,42 @@ for (const [label, prepare, point, total] of [
     await finish(directory, total);
   });
 }
+
+// Failures before a rename change nothing on disk: the run stops as Partial and the writer keeps working.
+// A failure at a directory sync after a rename is uncertain: the writer stops until a restart.
+for (const [label, env] of [
+  ['ENOSPC writing a segment', { RHEA_CRASH_KIND: 'segment', RHEA_FAIL_WRITE: 'ENOSPC:2' }],
+  ['EIO writing a manifest node', { RHEA_CRASH_KIND: 'manifest', RHEA_FAIL_WRITE: 'EIO:2' }],
+  ['EIO syncing a segment', { RHEA_CRASH_KIND: 'segment', RHEA_FAIL_FSYNC: '2' }],
+]) {
+  test(label + ' before its rename stops the run as Partial and keeps the writer', async t => {
+    const directory = await workspace(t);
+    const first = reader(directory, { RHEA_POSTS: '8', ...env });
+    try {
+      await first.ready;
+      await first.start();
+      const stopped = await until(() => first.get(), row => row.state === 'partial', 'partial');
+      assert.equal(stopped.reason, 'storage_limit');
+      assert.equal(stopped.pages, 1, 'page 0 stays committed');
+      assert.equal((await first.command(stopped, 'retry')).status, 200, 'the writer still accepts work');
+      await until(() => first.get(), row => row.state === 'completed', 'completion after retry');
+    } finally {
+      await first.stop();
+    }
+    await finish(directory, 8);
+  });
+}
+
+test('an uncertain directory sync of a page fences the writer until restart', async t => {
+  const directory = await workspace(t);
+  const first = reader(directory, { RHEA_POSTS: '8', RHEA_CRASH_KIND: 'manifest', RHEA_CRASH_AT: 'dir_sync_error' });
+  t.after(() => first.kill());
+  await first.ready;
+  await first.start();
+  await until(async () => (await first.start().catch(() => ({ status: 0 }))).status === 503, Boolean, 'fenced writer');
+  const committed = await stored(directory);
+  assert.equal(committed.pages.length, 0, 'the page whose sync failed was never committed');
+  await first.kill();
+  const { recovered } = await finish(directory, 8);
+  assert.equal(recovered.pages.length, 0);
+});

@@ -59,7 +59,8 @@ async function fixture(t) {
     folder, config,
     store: join(folder, 'inventory-operations-v1'),
     v1: (reader, options) => open(inventoryOperationsV1, reader, options),
-    v2: (reader, options) => open(inventoryOperations, reader, options),
+    // Migration is off unless authorized; these tests authorize it explicitly unless a case says otherwise.
+    v2: (reader, options) => open(inventoryOperations, reader, { migration: 'all', ...options }),
   };
 }
 const start = (service, extra = {}) => service.call(null, { action: 'start', origin: 'primary', key: randomUUID(), ...extra });
@@ -390,9 +391,13 @@ test('retries consolidate only when needed, retire old generations, and a crash 
   assert.deepEqual(idsIn(await pages(reopened, done)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')).toSorted(),
     [...orphans, 'g' + done.storage.baseline].toSorted(), 'superseded generations are removed after a valid swap');
-  assert.deepEqual(await reopened.instance.maintenance.prune(), { removed: 0, refused: 'approval_required' });
-  const pruned = await reopened.instance.maintenance.prune({ approved: true });
-  assert.ok(pruned.removed > 0);
+  assert.deepEqual(await reopened.instance.maintenance.prune(), { removed: 0, refused: 'candidates_changed' });
+  const review = await reopened.instance.maintenance.pruneCandidates();
+  assert.ok(review.candidates.length > 0);
+  assert.ok(review.candidates.every(row => row.path.startsWith(operation.id + '/' + orphans[0] + '/')), 'only the orphan build');
+  assert.deepEqual(await reopened.instance.maintenance.prune({ token: 'stale' }), { removed: 0, refused: 'candidates_changed' });
+  const pruned = await reopened.instance.maintenance.prune({ token: review.token });
+  assert.equal(pruned.removed, review.bytes);
   assert.deepEqual((await readdir(folder)).filter(name => name.startsWith('g')), ['g' + done.storage.baseline]);
   assert.equal((await reopened.instance.maintenance.report()).orphan, 0);
   assert.deepEqual(idsIn(await pages(reopened, done)), [1, 2, 3, 4, 5, 6, 7, 8, 9], 'pruning kept the result');
@@ -413,7 +418,10 @@ for (const [label, tamper, reason] of [
     const { value } = await codec.read(join(gen, 'm000002.enc'), 'manifest', parts, 256 * 1024);
     await codec.write(join(gen, 'm000002.enc'), 'manifest', parts, value, 256 * 1024);
   }],
+  ['a manifest node in place of a segment (another record type)', async ({ gen }) => copyFile(join(gen, 'm000002.enc'), join(gen, 'p000002.enc'))],
+  ['a duplicated manifest node at the next ordinal', async ({ gen }) => copyFile(join(gen, 'm000002.enc'), join(gen, 'm000003.enc'))],
   ['a truncated manifest node', async ({ gen }) => truncate(join(gen, 'm000002.enc'), 20)],
+  ['a missing manifest node', async ({ gen }) => rm(join(gen, 'm000003.enc'))],
   ['a missing segment', async ({ gen }) => rm(join(gen, 'p000002.enc'))],
   ['a flipped byte in a segment', async ({ gen }) => {
     const bytes = await readFile(join(gen, 'p000002.enc'));
@@ -505,7 +513,21 @@ test('the maintenance report accounts for every byte and leaves unreferenced fil
   assert.equal((await stat(join(f.store, 'v2', operation.id, 'unknown.bin'))).size, 500, 'reported, not deleted');
 });
 
-test('evidence for the index comes only from a completed traversal and keeps it during a retry', async t => {
+// Reads every page of the confirmed evidence, pinned to the first page's watermark.
+async function allEvidence(service, id) {
+  const first = await service.instance.maintenance.evidence(id);
+  if (!first) return null;
+  const occurrences = [...first.occurrences];
+  for (let page = first.next; page !== null;) {
+    const next = await service.instance.maintenance.evidence(id, { page, watermark: first.watermark });
+    assert.ok(!next.stale);
+    occurrences.push(...next.occurrences);
+    page = next.next;
+  }
+  return { ...first, occurrences };
+}
+
+test('evidence for the index comes only from a completed traversal, page by page, and stays during a retry', async t => {
   const f = await fixture(t);
   let mode = 'normal';
   let total = 6;
@@ -513,24 +535,159 @@ test('evidence for the index comes only from a completed traversal and keeps it 
   const { operation } = await start(v2);
   assert.equal(await v2.instance.maintenance.evidence(operation.id), null, 'nothing before a completed traversal');
   const completed = await waitFor(v2, operation.id, 'completed');
-  const first = await v2.instance.maintenance.evidence(operation.id);
-  assert.equal(first.format, 'rhea-inventory-evidence-v1');
+  const first = await allEvidence(v2, operation.id);
+  assert.equal(first.format, 'rhea-inventory-evidence-v2');
   assert.deepEqual(first.scope, { origin: 'primary', channelId: '41', kind: 'directory' });
   assert.equal(first.watermark.runId, completed.runId);
+  assert.equal(first.pages, 2, 'one stored page per call');
+  assert.equal(first.count, 6);
   assert.deepEqual(first.occurrences.map(row => row.topicId), [1, 2, 3, 4, 5, 6]);
   // A retry that stops early does not produce new evidence; the confirmed one stays.
   mode = 'fail';
   total = 5;
   await command(v2, completed, 'retry');
   await waitFor(v2, operation.id, 'partial');
-  assert.deepEqual(await v2.instance.maintenance.evidence(operation.id), first);
-  // A completed retry replaces it; topic 6 is absent from the new watermark (a tombstone for the index).
+  assert.deepEqual(await allEvidence(v2, operation.id), first);
+  // A completed retry replaces it; topic 6 is absent from the new watermark (a tombstone for the index), and
+  // a reader still paging through the old watermark is told it is stale instead of getting mixed pages.
   mode = 'normal';
   await command(v2, await get(v2, operation.id), 'retry');
   const refreshed = await waitFor(v2, operation.id, 'completed');
-  const second = await v2.instance.maintenance.evidence(operation.id);
+  const stale = await v2.instance.maintenance.evidence(operation.id, { page: 1, watermark: first.watermark });
+  assert.equal(stale.stale, true);
+  const second = await allEvidence(v2, operation.id);
   assert.equal(second.watermark.runId, refreshed.runId);
-  assert.notEqual(second.watermark.runId, first.watermark.runId);
   const gone = first.occurrences.filter(row => !second.occurrences.some(other => other.topicId === row.topicId));
   assert.deepEqual(gone.map(row => row.topicId), [6]);
+});
+
+// Migration control: publishing the v2 reader is not an authorization to convert real records.
+async function seededV1(f, count = 2) {
+  const v1 = f.v1(directory({ script: async (n, input, signal) => input.scope === 'backup' && input.cursor && hold(signal) }).reader);
+  const done = (await start(v1)).operation;
+  await waitFor(v1, done.id, 'completed');
+  const held = count > 1 ? (await start(v1, { origin: 'backup' })).operation : null;
+  if (held) await waitFor(v1, held.id, row => row.state === 'running' && row.pages === 1, 'v1 mid-run');
+  const before = new Map();
+  for (const id of [done.id, held?.id].filter(Boolean)) before.set(id, { operation: await get(v1, id), pages: await pages(v1, await get(v1, id)) });
+  await v1.stop();
+  const bytes = new Map();
+  for (const id of before.keys()) bytes.set(id, await readFile(v1File(f.store, id)));
+  return { done, held, before, bytes };
+}
+async function listing(folder) {
+  return (await readdir(folder, { recursive: true })).toSorted();
+}
+
+test('by default the v2 reader converts nothing, writes nothing, and serves v1 records read-only', async t => {
+  const f = await fixture(t);
+  const { done, held, before, bytes } = await seededV1(f);
+  const files = await listing(f.store);
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  t.after(() => { console.warn = warn; });
+  for (const migration of [undefined, 'off', 'not-a-mode']) {
+    const v2 = f.v2(directory().reader, { migration });
+    const completed = await get(v2, done.id);
+    assert.equal(completed.storage.status, 'migration_not_authorized');
+    assert.equal(completed.storage.format, 1);
+    assert.deepEqual(completed.actions, []);
+    const { actions, view, storage, ...rest } = completed;
+    const { actions: _a, ...expected } = before.get(done.id).operation;
+    assert.deepEqual(rest, expected, 'the v1 summary, field for field');
+    assert.deepEqual(await pages(v2, completed), before.get(done.id).pages);
+    // A run the v1 reader left running is shown as the v1 reader shows it after a restart, without a write.
+    const stopped = await get(v2, held.id);
+    assert.equal(stopped.state, 'interrupted');
+    assert.equal(stopped.reason, 'reader_restarted');
+    assert.equal((await command(v2, stopped, 'resume')).status, 409);
+    assert.equal((await start(v2, { key: randomUUID() })).operation.id, done.id, 'the scope stays with its v1 record');
+    await v2.stop();
+    assert.deepEqual(await listing(f.store), files, 'nothing was created, changed or removed');
+    for (const [id, original] of bytes) assert.deepEqual(await readFile(v1File(f.store, id)), original);
+  }
+  assert.ok(warnings.some(([message]) => /setting not understood/.test(message)));
+  const report = warnings.find(([message]) => /not migrated/.test(message))[1];
+  assert.equal(report.v1Records, 2);
+  assert.equal(report.pending, 2);
+  assert.ok(warnings.every(args => !JSON.stringify(args).includes('Synthetic') && !JSON.stringify(args).includes('AAAA')));
+});
+
+test('preflight reports what a migration needs without writing, and listed IDs migrate one at a time', async t => {
+  const f = await fixture(t);
+  const { done, held, bytes } = await seededV1(f);
+  const files = await listing(f.store);
+  const inspect = f.v2(directory().reader, { migration: 'off' });
+  const report = await inspect.instance.maintenance.preflight();
+  assert.equal(report.migration, 'off');
+  assert.equal(report.totals.v1Records, 2);
+  assert.equal(report.totals.readable, 2);
+  assert.equal(report.totals.unreadable, 0);
+  assert.equal(report.totals.completed, 1);
+  assert.equal(report.totals.willBeInterrupted, 1);
+  assert.equal(report.totals.fits, true);
+  assert.ok(report.totals.estimatedBytes >= report.totals.v1Bytes);
+  assert.deepEqual(report.operations.map(row => row.status), ['pending', 'pending']);
+  assert.ok(!JSON.stringify(report).includes('Synthetic'), 'counts and IDs only');
+  await inspect.stop();
+  assert.deepEqual(await listing(f.store), files);
+  // Authorize one operation.
+  const one = f.v2(directory().reader, { migration: done.id });
+  assert.equal((await get(one, done.id)).storage.status, 'ok');
+  assert.equal((await get(one, held.id)).storage.status, 'migration_not_authorized');
+  const after = await one.instance.maintenance.preflight();
+  assert.deepEqual(Object.fromEntries(after.operations.map(row => [row.id, row.status])), { [done.id]: 'migrated', [held.id]: 'pending' });
+  await one.stop();
+  // Turning migration off again keeps the migrated operation in v2 and the other in v1.
+  const again = f.v2(directory().reader, { migration: 'off' });
+  assert.equal((await get(again, done.id)).storage.status, 'ok');
+  assert.equal((await get(again, held.id)).storage.status, 'migration_not_authorized');
+  for (const [id, original] of bytes) assert.deepEqual(await readFile(v1File(f.store, id)), original);
+});
+
+test('a v1 key that does not match is reported as unreadable, never migrated or overwritten', async t => {
+  const f = await fixture(t);
+  const { done, bytes } = await seededV1(f, 1);
+  const other = inventoryOperations({ ...f.config, encryptionKey: Buffer.alloc(32, 9) }, directory().reader, { minDelay: 2, migration: 'all' });
+  t.after(() => other.stop());
+  const report = await other.maintenance.preflight();
+  assert.equal(report.totals.unreadable, 1);
+  assert.equal(report.operations[0].reason, 'authentication');
+  assert.deepEqual(await readFile(v1File(f.store, done.id)), bytes.get(done.id));
+  assert.ok(!(await readdir(f.store)).includes('v2'));
+});
+
+test('operations sealed for another Access subject or Telegram owner are not readable', async t => {
+  const f = await fixture(t);
+  const v2 = f.v2(directory().reader);
+  const { operation } = await start(v2);
+  await waitFor(v2, operation.id, 'completed');
+  await v2.stop();
+  for (const change of [{ actor: 'other-sub' }, { ownerId: '991' }]) {
+    const other = inventoryOperations({ ...f.config, ...change }, directory().reader, { minDelay: 2 });
+    const url = new URL('http://reader.test/v1/operations?id=' + operation.id);
+    assert.equal((await other.handle(new Request(url), url)).status, 404, JSON.stringify(change));
+    await other.stop();
+  }
+});
+
+test('a consolidating retry that does not fit is refused before writing anything', async t => {
+  const f = await fixture(t);
+  let mode = 'normal';
+  const reader = directory({ total: 30, script: async (n, input) => mode === 'fail' && input.cursor && { state: 'disconnected' } });
+  let free = 64 * 1024 * 1024;
+  const v2 = f.v2(reader.reader, { freeBytes: async () => free });
+  const { operation } = await start(v2);
+  const completed = await waitFor(v2, operation.id, 'completed');
+  mode = 'fail';
+  await command(v2, completed, 'retry');
+  const partial = await waitFor(v2, operation.id, 'partial');
+  const files = await listing(join(f.store, 'v2'));
+  free = 8 * 1024 * 1024 + 1024;
+  const refused = await command(v2, partial, 'retry');
+  assert.equal(refused.status, 409);
+  assert.equal(refused.error, 'capacity');
+  assert.deepEqual(withoutStorage(await get(v2, operation.id)), withoutStorage(partial), 'the result is unchanged');
+  assert.deepEqual(await listing(join(f.store, 'v2')), files, 'nothing was written');
 });

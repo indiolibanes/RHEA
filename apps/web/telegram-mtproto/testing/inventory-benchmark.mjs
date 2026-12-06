@@ -52,8 +52,12 @@ const config = { file: join(folder, 'session.enc'), encryptionKey: Buffer.alloc(
 const cursorAt = offset => 'o' + offset + '.' + 'A'.repeat(43);
 const gaps = [];
 let returnedAt;
+// `failAfter`: in the phases benchmark, reads after this many in the current phase answer `disconnected`.
+let failAfter = Infinity;
+let phaseReads = 0;
 const read = async (_operation, { cursor }) => {
   if (returnedAt) gaps.push(performance.now() - returnedAt);
+  if (++phaseReads > failAfter) return { state: 'disconnected' };
   const offset = cursor ? Number(/^o(\d+)/.exec(cursor)[1]) : 0;
   const top = total - offset;
   const ids = Array.from({ length: Math.min(forumPageSize, top) }, (_, i) => top - i);
@@ -76,7 +80,7 @@ async function call(instance, query, body) {
 async function du(path) {
   let sum = 0;
   for (const entry of await readdir(path, { recursive: true, withFileTypes: true }).catch(() => [])) {
-    if (entry.isFile()) sum += (await stat(join(entry.parentPath, entry.name))).size;
+    if (entry.isFile()) sum += (await stat(join(entry.parentPath, entry.name)).catch(() => ({ size: 0 }))).size;
   }
   return sum;
 }
@@ -85,8 +89,10 @@ const sampler = setInterval(() => { peak = Math.max(peak, process.memoryUsage().
 const store = join(folder, 'inventory-operations-v1');
 const id = '11111111-2222-4333-8444-555555555555';
 
+// Migration of v1 records is authorized explicitly for the benchmark (it is off by default).
+const options = { minDelay: 1, migration: 'all' };
 async function run(factory) {
-  const instance = factory(config, read, { minDelay: 1 });
+  const instance = factory(config, read, options);
   const started = performance.now();
   await call(instance, null, { action: 'start', origin: 'primary', topicId: 7, key: id });
   let row;
@@ -99,7 +105,7 @@ async function run(factory) {
   return { row, seconds };
 }
 async function reopen(factory) {
-  const instance = factory(config, read, { minDelay: 1 });
+  const instance = factory(config, read, options);
   let started = performance.now();
   const row = (await call(instance, { id })).operation;
   const openMs = performance.now() - started;
@@ -116,19 +122,79 @@ const sorted = gaps => gaps.toSorted((a, b) => a - b);
 const percentile = (list, p) => list.length ? +sorted(list)[Math.min(list.length - 1, Math.floor(p * list.length))].toFixed(2) : null;
 const round = (value, digits = 1) => +value.toFixed(digits);
 
+// Peak bytes on disk while a phase runs (sampled every 25 ms; a lower bound of the true peak).
+function diskPeak() {
+  let max = 0;
+  let stopped = false;
+  const loop = (async () => { while (!stopped) { max = Math.max(max, await du(store)); await new Promise(r => setTimeout(r, 25)); } })();
+  return async () => { stopped = true; await loop; return Math.max(max, await du(store)); };
+}
+const resetCounters = () => Object.assign(counters, { bytes: 0, files: 0, fileSyncs: 0, dirSyncs: 0, byKind: {} });
+
 let result;
-if (engine === 'migrate') {
+if (engine === 'phases') {
+  // Initial inventory, a retry that reuses the confirmed generation, a retry stopped halfway, and a retry that
+  // consolidates baseline and candidate before reading again. Bytes, syncs, time, RSS and disk peak per phase.
+  const phases = {};
+  const measure = async (name, body) => {
+    resetCounters();
+    peak = 0;
+    phaseReads = 0;
+    const stopDisk = diskPeak();
+    const started = performance.now();
+    const row = await body();
+    phases[name] = { state: row.state, processed: row.processed, pages: row.pages, writtenBytes: counters.bytes,
+      files: counters.files, syncs: counters.fileSyncs + counters.dirSyncs, seconds: round((performance.now() - started) / 1000, 2),
+      peakRssMiB: Math.round(peak / 1048576), peakDiskBytes: await stopDisk(), retainedBytes: await du(store) };
+  };
+  const instance = v2(config, read, options);
+  const until = async states => {
+    for (;;) {
+      const row = (await call(instance, { id })).operation;
+      if (states.includes(row.state)) return row;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  await measure('initial', async () => {
+    await call(instance, null, { action: 'start', origin: 'primary', topicId: 7, key: id });
+    return until(['completed', 'partial']);
+  });
+  const retry = async () => {
+    const row = (await call(instance, { id })).operation;
+    const reply = await call(instance, null, { id, runId: row.runId, action: 'retry' });
+    if (reply.status !== 200) throw new Error('retry ' + reply.status);
+    return until(['completed', 'partial']);
+  };
+  await measure('retryPinned', retry);
+  failAfter = Math.ceil(total / forumPageSize / 2);
+  await measure('retryHalf', retry);
+  failAfter = Infinity;
+  await measure('retryConsolidating', retry);
+  const row = (await call(instance, { id })).operation;
+  const middle = Math.floor(row.pages / 2);
+  let started = performance.now();
+  await call(instance, { id, runId: row.runId, page: String(middle) });
+  const middlePageMs = performance.now() - started;
+  await instance.stop();
+  started = performance.now();
+  const opened = await reopen(v2);
+  result = { engine, rows: total, captionBytes, phases, middlePageMs: round(middlePageMs, 2),
+    recovery: { reopenMs: round(opened.openMs, 2), firstPageMs: round(opened.firstPageMs, 2), lastPageMs: round(opened.lastPageMs, 2) } };
+} else if (engine === 'migrate') {
   // A v1 inventory, then the v2 reader starting on the same volume.
   const seeded = await run(v1);
   const before = { ...counters, byKind: undefined };
   Object.assign(counters, { bytes: 0, files: 0, fileSyncs: 0, dirSyncs: 0, byKind: {} });
   const v1Bytes = await du(store);
+  const stopDisk = diskPeak();
+  peak = 0;
   const started = performance.now();
   const opened = await reopen(v2);
   const migrationMs = performance.now() - started;
+  const peakDiskBytes = await stopDisk();
   result = { engine, rows: total, captionBytes, v1State: seeded.row.state, v1Committed: seeded.row.processed, v1Bytes,
     migrationWrittenBytes: counters.bytes, migrationFiles: counters.files, migrationSyncs: counters.fileSyncs + counters.dirSyncs,
-    migrationMs: round(migrationMs), afterMigrationBytes: await du(store), status: opened.row.storage?.status,
+    migrationMs: round(migrationMs), afterMigrationBytes: await du(store), peakDiskBytes, status: opened.row.storage?.status,
     peakRssMiB: Math.round(peak / 1048576), v1WrittenBytes: before.bytes };
 } else {
   const { row, seconds } = await run(engine === 'v1' ? v1 : v2);

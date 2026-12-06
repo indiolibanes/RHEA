@@ -10,7 +10,7 @@ export const operationId = value => typeof value === 'string' &&
 const integer = (value, max) => /^(0|[1-9][0-9]{0,7})$/.test(value ?? '') && Number(value) <= max;
 // The storage generations a page index refers to (segmented readers only): 'b<n>' baseline, 'c<n>' candidate.
 export const operationView = value => typeof value === 'string' && /^(?:none|v1|(?:b[1-9][0-9]{0,7})?(?:c[1-9][0-9]{0,7})?)$/.test(value) && value !== '';
-const storageStatuses = ['ok', 'migration_pending', 'migration_blocked', 'integrity_failed', 'read_only'];
+const storageStatuses = ['ok', 'migration_not_authorized', 'migration_pending', 'migration_blocked', 'integrity_failed', 'read_only'];
 export function operationQuery(params) {
   const query = Object.fromEntries(params);
   if ([...params].length !== Object.keys(query).length) return null;
