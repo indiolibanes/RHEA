@@ -44,6 +44,8 @@ CREATE TABLE delta_page (
 
 CREATE TABLE delta_item (
   delta_id TEXT NOT NULL REFERENCES delta_layer (delta_id),
+  -- The run the layer extends (denormalized from delta_layer) so a page can seek one run's items in order.
+  run_key TEXT NOT NULL,
   item_id INTEGER NOT NULL CHECK (item_id > 0),
   page INTEGER NOT NULL,
   kind TEXT,
@@ -53,6 +55,9 @@ CREATE TABLE delta_item (
   reply_to_id INTEGER,
   PRIMARY KEY (delta_id, item_id)
 ) STRICT, WITHOUT ROWID;
+-- Lets a view page seek one run's layer items in item order (reads bounded by the page) instead of walking
+-- every layer and sorting.
+CREATE INDEX delta_item_order ON delta_item (run_key, item_id, delta_id);
 
 CREATE TABLE ingestion_job_v2 (
   job_id TEXT PRIMARY KEY,

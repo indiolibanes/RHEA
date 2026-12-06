@@ -519,9 +519,9 @@ export function collectionImporter({ db, evidence, access, now = Date.now, delta
         const statements = [db.prepare('INSERT INTO delta_page (delta_id, page, rows, digest) VALUES (?, ?, ?, ?)').bind(deltaId, staged, reply.occurrences.length, pageDigest)];
         for (let index = 0; index < reply.occurrences.length; index += rowsPerStatement) {
           const chunk = reply.occurrences.slice(index, index + rowsPerStatement);
-          statements.push(db.prepare('INSERT INTO delta_item (delta_id, item_id, page, kind, filename, size_bytes, album_id, reply_to_id) VALUES ' +
-            chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ') + ' ON CONFLICT (delta_id, item_id) DO NOTHING')
-            .bind(...chunk.flatMap(row => { const [id, , ...rest] = itemOf(scope, row); return [deltaId, id, staged, ...rest]; })));
+          statements.push(db.prepare('INSERT INTO delta_item (delta_id, run_key, item_id, page, kind, filename, size_bytes, album_id, reply_to_id) VALUES ' +
+            chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ') + ' ON CONFLICT (delta_id, item_id) DO NOTHING')
+            .bind(...chunk.flatMap(row => { const [id, , ...rest] = itemOf(scope, row); return [deltaId, runKey, id, staged, ...rest]; })));
         }
         statements.push(db.prepare("UPDATE delta_layer SET pages_staged = pages_staged + 1, rows_staged = rows_staged + ? WHERE delta_id = ? AND pages_staged = ? AND status = 'staging'")
           .bind(reply.occurrences.length, deltaId, staged));
