@@ -26,6 +26,9 @@ const backgroundSendWindowMs = 70_000;
 const maxReaderFailures = 5;
 const confirmationRetryMs = [1000, 3000, 9000];
 const startCooldown = 60_000;
+const inventoryWaitMs = 3000;
+const inventoryPageGapMs = 4000;
+const inventoryPriority = new Error('Inventory has priority over the background check.');
 const errorCode = error => error?.errorMessage;
 const peerErrors = new Set(['CHANNEL_PRIVATE', 'INVITE_HASH_INVALID', 'INVITE_HASH_EXPIRED', 'CHANNEL_INVALID']);
 const retryableReaderFailure = code => !code || /^(?:TIMEOUT|RPC_CALL_FAIL|RPC_MCGET_FAIL|INTERNAL(?:_SERVER_ERROR)?|MSG_WAIT_FAILED|FILE_REFERENCE_(?:\d+_)?(?:EXPIRED|EMPTY|INVALID))$/.test(code);
@@ -51,6 +54,36 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   let cleanupApproval;
   let pending;
   let busy = false;
+  let inventoryWaiter;
+  let inventoryUntil = 0;
+  let activeCheck;
+  const inventoryPending = () => Boolean(inventoryWaiter || now() < inventoryUntil);
+  const reserveInventoryTurn = (at = now()) => {
+    inventoryUntil = Math.max(inventoryUntil, at + inventoryPageGapMs);
+  };
+
+  function releaseLane() {
+    busy = false;
+    inventoryWaiter?.();
+  }
+
+  async function awaitInventoryLane() {
+    if (inventoryWaiter) return false;
+    // Reserve the next turn without interrupting a send or marking a durable preflight as failed.
+    reserveInventoryTurn();
+    activeCheck?.abort(inventoryPriority);
+    let timer;
+    try {
+      await new Promise(resolve => {
+        inventoryWaiter = resolve;
+        timer = setTimeout(resolve, inventoryWaitMs);
+      });
+      return !busy;
+    } finally {
+      clearTimeout(timer);
+      inventoryWaiter = undefined;
+    }
+  }
   // Telegram throttles methods, not the account as a whole: a wait on sending does not stop reads, and the
   // reverse. A batch needs both.
   const throttle = { read: 0, write: 0 };
@@ -83,16 +116,22 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     rebuildCheck(config, verifyCheck, until => holdUntil('read', until), now) : undefined;
 
   async function verifyCheck(plan) {
-    if (busy || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
+    if (busy || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return { state: 'busy' };
     busy = true;
+    const controller = activeCheck = new AbortController();
     try {
-      const result = await operate('rebuildpreview', plan, { checking: true });
+      const result = await operate('rebuildpreview', plan, { checkSignal: controller.signal });
       if (result.state === 'rate_limited' && result.retryAt) holdUntil(scopeOf(result), result.retryAt);
       return result;
     } catch (error) {
+      if (error === inventoryPriority) {
+        console.info('[rhea-telegram] background reconstruction check yielded to inventory');
+        return { state: 'busy' };
+      }
       return handleError(error, 'rebuildpreview');
     } finally {
-      busy = false;
+      activeCheck = undefined;
+      releaseLane();
       if (cancellation) void finishCancellation();
     }
   }
@@ -107,7 +146,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   }
 
   async function advanceHosting() {
-    if (busy || queuedPlan || queueLoading || cancellationRequest || cancellation) return scheduleHosting(3000);
+    if (busy || inventoryPending() || queuedPlan || queueLoading || cancellationRequest || cancellation) return scheduleHosting(3000);
     busy = true;
     try {
       // A restart may occur after the reconstruction finished but before its cloud job was released.
@@ -118,7 +157,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       if (wait > 0) return scheduleHosting(Math.min(wait, 2_147_483_647));
       const saved = await store.read();
       if (!saved) return scheduleHosting(60_000);
-      const result = await withClient(saved, client => hostingQueue.run(job, client), { deadline: backgroundDeadline });
+      const result = await withClient(saved, client => hostingQueue.run(job, client, inventoryPending), { deadline: backgroundDeadline });
       if (result.state !== 'pending') {
         console.info('[rhea-telegram] hosting copy', { state: result.state, ...(result.code && { code: result.code }) });
       }
@@ -128,7 +167,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       console.warn('[rhea-telegram] hosting copy will be checked again', { state: result.state });
       scheduleHosting(Math.min(2_147_483_647, Math.max(5000, waitFor('read', 'write') - now())));
     } finally {
-      busy = false;
+      releaseLane();
       if (cancellation) void finishCancellation();
     }
   }
@@ -151,7 +190,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       console.warn('[rhea-telegram] could not archive the cancelled reconstruction');
       scheduleRebuild(5000);
     } finally {
-      busy = false;
+      releaseLane();
     }
   }
 
@@ -258,6 +297,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     if (busy || cancellationRequest || suspensionRequest) return scheduleRebuild(1000);
     if (cancellation) return finishCancellation();
     if (suspension) return stopSuspendedRebuild();
+    if (inventoryPending()) return scheduleRebuild(1000);
     const wait = waitFor('read', 'write') - now();
     if (wait > 0) return scheduleRebuild(wait);
     if (!queuedPlan) return;
@@ -302,7 +342,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         }
       }
     } finally {
-      busy = false;
+      releaseLane();
     }
     if (cancellation || suspension) {
       if (result.state === 'rate_limited') holdUntil(scopeOf(result), result.retryAt ?? now() + result.retryAfter * 1000);
@@ -421,7 +461,8 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     return { state: 'connected', authorizedSession: client.save() };
   }
 
-  async function operate(operation, input, { background = false, checking = false } = {}) {
+  async function operate(operation, input, { background = false, checkSignal } = {}) {
+    checkSignal?.throwIfAborted();
     if (pending && pending.expires <= now()) clearEnrollment();
     const saved = await store.read();
     if (operation === 'status') return { state: saved ? 'connected' : pending?.step ?? 'disconnected' };
@@ -586,9 +627,9 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
       const result = readStatus ? await controller.handle('mirrorstatus', input) :
         await withClient(saved, client => controller.handle(action, input, client,
           { ...(background && { batchSize: backgroundBatchSize }), ...(rebuild && { shouldStop: () =>
-            Boolean(cancellation || suspension) || generation !== rebuildGeneration || performance.now() >= sendUntil }) }),
+            Boolean(cancellation || suspension) || (background && inventoryPending()) || generation !== rebuildGeneration || performance.now() >= sendUntil }) }),
         background ? { deadline: backgroundDeadline, onRpc: kind => { if (measurements) measurements[kind]++; } } :
-          rebuild ? { deadline: checking ? previewDeadline : rebuildDeadline } : undefined);
+          rebuild ? (checkSignal ? { deadline: previewDeadline, signal: checkSignal } : { deadline: rebuildDeadline }) : undefined);
       if (rebuild && action === 'mirrorpreview') {
         const issue = mirrorIssue(result.issue);
         if (['album_or_reply', 'cover_order'].includes(issue?.code)) {
@@ -671,7 +712,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
   const cloud = cloudControl(config, {
     saved: () => store.read(), withClient, now,
     async exclusive(scopes, task) {
-      if (busy || cancellationRequest) return { state: 'busy' };
+      if (busy || inventoryWaiter || cancellationRequest) return { state: 'busy' };
       const held = waitFor(...scopes);
       if (held > now()) return { state: 'rate_limited', retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) };
       busy = true;
@@ -681,7 +722,7 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         const result = handleError(error, 'cloud');
         return result.state === 'expired' ? { state: 'disconnected' } : result;
       } finally {
-        busy = false;
+        releaseLane();
         if (cancellation) void finishCancellation();
       }
     },
@@ -765,31 +806,55 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
         return mtprotoResult('unavailable');
       }
     }
-    if (busy || cancellationRequest) return mtprotoResult('busy');
+    // Parse the bounded request before acquiring the MTProto lane. Slow HTTP input never owns it.
+    const limit = isRebuildOperation(operation) ? rebuildRequestLimit :
+      operation === 'catalogcaptions' ? catalogCaptionRequestLimit : 1536;
+    const value = request.body ? await boundedTelegramJson(request, limit).catch(() => null) : undefined;
+    const input = inputFor(operation, value);
+    if (!input) return mtprotoResult('invalid_request');
+    if (operation === 'status') {
+      try {
+        const result = await operate(operation, input);
+        return mtprotoResult(result.state, result, operation);
+      } catch {
+        return mtprotoResult('unavailable');
+      }
+    }
+    const inventory = isForumOperation(operation);
+    if (inventory) {
+      const held = waitFor('read');
+      if (held > now()) {
+        // Reserve the first turn after the cooldown. A restored check also wakes at this deadline.
+        reserveInventoryTurn(held);
+        return mtprotoResult('rate_limited', { retryAt: held, retryAfter: Math.ceil((held - now()) / 1000) }, operation);
+      }
+      if (busy && !await awaitInventoryLane()) return mtprotoResult('busy');
+    }
+    if (busy || inventoryWaiter || cancellationRequest) return mtprotoResult('busy');
     busy = true;
+    if (inventory) reserveInventoryTurn();
     try {
-      const limit = isRebuildOperation(operation) ? rebuildRequestLimit :
-        operation === 'catalogcaptions' ? catalogCaptionRequestLimit : 1536;
-      const value = request.body ? await boundedTelegramJson(request, limit).catch(() => null) : undefined;
-      const input = inputFor(operation, value);
-      if (!input) return mtprotoResult('invalid_request');
       if (operation === 'rebuildnext') executingRebuild = input;
       const result = operation === 'rebuildresume' ? await resumeRebuild(input) : await operate(operation, input);
       if (operation === 'rebuildapprove' && ['mirror_progress', 'mirror_done', 'mirror_changed'].includes(result.state)) {
         const { approval, confirm, ...plan } = input;
         await check?.invalidate(plan);
       }
-      if (result.state === 'rate_limited' && result.retryAt && result.scope) holdUntil(result.scope, result.retryAt);
+      if (result.state === 'rate_limited' && result.retryAt) {
+        if (result.scope) holdUntil(result.scope, result.retryAt);
+        if (inventory) reserveInventoryTurn(result.retryAt);
+      }
       return mtprotoResult(result.state, result, operation);
     } catch (error) {
       const result = handleError(error, operation);
+      if (inventory && result.retryAt) reserveInventoryTurn(result.retryAt);
       if (result.state === 'expired' && operation === 'inventory') {
         try { await store.clear(); } catch { return mtprotoResult('unavailable'); }
       }
       return mtprotoResult(result.state, result, operation);
     } finally {
       executingRebuild = undefined;
-      busy = false;
+      releaseLane();
       if (cancellation) void finishCancellation();
     }
   }

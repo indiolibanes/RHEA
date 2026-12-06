@@ -245,6 +245,28 @@ test('teleproto invokes only read operations on the exact enrolled private chann
   assert.equal(destroyCount, 2);
 });
 
+test('an interrupted connection attempt cannot occupy or replace the next reader connection', async () => {
+  const opening = Promise.withResolvers();
+  const controller = new AbortController();
+  const interrupted = Error('Inventory took priority.');
+  let connections = 0;
+  let closed = 0;
+  const withClient = telegramClient(testConfig, () => {
+    const sequence = ++connections;
+    return { connect: () => sequence === 1 ? opening.promise : Promise.resolve(),
+      destroy: async () => { if (sequence === 1) closed++; }, updateManager: { stop() {} } };
+  });
+  const first = withClient(null, () => assert.fail('late connection ran the interrupted operation'), { signal: controller.signal });
+  controller.abort(interrupted);
+  await assert.rejects(first, error => error === interrupted);
+  assert.equal(closed, 1);
+  assert.equal(await withClient(null, () => 'reader available'), 'reader available');
+  opening.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(connections, 2);
+  assert.equal(closed, 1);
+});
+
 test('inventory rejects inconsistent pagination and exposes capped coverage without trusted copy rights', async () => {
   const channelId = testConfig.channelId;
   const page = async (offset, limit) => ({ pts: 42, messages: [5, 3, 1].filter(id => !offset || id < offset)

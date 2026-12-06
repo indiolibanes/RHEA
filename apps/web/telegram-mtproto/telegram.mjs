@@ -51,13 +51,15 @@ export function telegramClient(config, makeClient = (session, options) =>
   let pool;
 
   function close(entry) {
-    if (!entry) return;
+    if (!entry || entry.closed) return;
+    entry.closed = true;
     clearTimeout(entry.idle);
     if (pool === entry) pool = undefined;
     void entry.client.destroy().catch(() => {});
   }
 
-  async function open(saved) {
+  async function open(saved, signal) {
+    signal.throwIfAborted();
     if (pool && pool.saved === saved && !pool.broken) {
       clearTimeout(pool.idle);
       return pool;
@@ -70,7 +72,17 @@ export function telegramClient(config, makeClient = (session, options) =>
       deviceModel: 'RHEA Telegram Sandbox',
     });
     const entry = { saved, client, session, chats: new Map(), owner: undefined, rpc: 0 };
-    await client.connect();
+    const abort = () => close(entry);
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      await client.connect();
+      signal.throwIfAborted();
+    } catch (error) {
+      close(entry);
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
     // The adapter has no subscriptions. Prevent the client from repairing or polling account-wide updates.
     client.updateManager.stop();
     entry.api = api(entry);
@@ -82,11 +94,12 @@ export function telegramClient(config, makeClient = (session, options) =>
   function api(entry) {
     const { client, session } = entry;
     const invoke = async (query, options) => {
+      entry.signal.throwIfAborted();
       entry.rpc++;
       const kind = writeMethods.has(query.className) ? 'write' : 'read';
       entry.onRpc?.(kind);
       try {
-        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, options);
+        return await client.invoke(new Api.InvokeWithoutUpdates({ query }), undefined, { ...options, abortSignal: entry.signal });
       } catch (error) {
         const code = error?.errorMessage;
         if (peerErrors.has(code)) entry.chats.clear();
@@ -335,25 +348,34 @@ export function telegramClient(config, makeClient = (session, options) =>
 
   // One operation at a time (the control serializes them). The deadline bounds the whole operation; a background
   // batch may ask for a longer one. A timed-out or failed connection is never reused.
-  return async function withClient(saved, operation, { deadline = 22_000, onRpc } = {}) {
-    let timer;
+  return async function withClient(saved, operation, { deadline = 22_000, onRpc, signal } = {}) {
+    const controller = new AbortController();
+    const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    let abort;
     let entry;
-    // Only a Telegram RPC error (it carries errorMessage) leaves the connection usable.
     let reusable = true;
+    const timer = setTimeout(() => controller.abort(new Error('Provider deadline exceeded.')), deadline);
     try {
+      active.throwIfAborted();
+      const interrupted = new Promise((_, reject) => {
+        abort = () => reject(active.reason);
+        active.addEventListener('abort', abort, { once: true });
+      });
       const task = (async () => {
-        entry = await open(saved);
+        entry = await open(saved, active);
+        if (active.aborted) close(entry);
+        active.throwIfAborted();
+        entry.signal = active;
         entry.onRpc = onRpc;
         return operation(entry.api);
       })();
-      return await Promise.race([task, new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Provider deadline exceeded.')), deadline);
-      })]);
+      return await Promise.race([task, interrupted]);
     } catch (error) {
-      reusable = typeof error?.errorMessage === 'string';
+      reusable = !active.aborted && typeof error?.errorMessage === 'string';
       throw error;
     } finally {
       clearTimeout(timer);
+      if (abort) active.removeEventListener('abort', abort);
       if (entry) {
         entry.onRpc = undefined;
         if (pool !== entry || entry.broken || !reusable) close(entry);
