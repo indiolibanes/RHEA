@@ -84,16 +84,27 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
     logOnly(lease.key, outcome, detail);
   };
 
+  async function leaseWrite(statement) {
+    if (!jobFence) return statement.run();
+    try {
+      const results = await db.batch([jobFence(), statement]);
+      return results[1];
+    } catch (error) {
+      if (leaseLost(error)) throw new LeaseLost('lease_lost');
+      throw error;
+    }
+  }
+
   async function acquire(key) {
-    await db.prepare(`UPDATE scope SET lease_epoch = lease_epoch + (CASE WHEN writer IS ? THEN 0 ELSE 1 END), writer = ?, writer_until = ?
+    await leaseWrite(db.prepare(`UPDATE scope SET lease_epoch = lease_epoch + (CASE WHEN writer IS ? THEN 0 ELSE 1 END), writer = ?, writer_until = ?
       WHERE scope_key = ? AND (writer IS NULL OR writer = ? OR writer_until < ?)`)
-      .bind(writer, writer, now() + leaseMs, key, writer, now()).run();
+      .bind(writer, writer, now() + leaseMs, key, writer, now()));
     const row = await db.prepare('SELECT writer, lease_epoch FROM scope WHERE scope_key = ?').bind(key).first();
     return row?.writer === writer ? { key, epoch: row.lease_epoch } : null;
   }
   // Renewal keeps the epoch: it succeeds only if nobody took the scope since.
-  const renew = async lease => (await db.prepare('UPDATE scope SET writer_until = ? WHERE scope_key = ? AND writer = ? AND lease_epoch = ?')
-    .bind(now() + leaseMs, lease.key, writer, lease.epoch).run()).meta.changes === 1;
+  const renew = async lease => (await leaseWrite(db.prepare('UPDATE scope SET writer_until = ? WHERE scope_key = ? AND writer = ? AND lease_epoch = ?')
+    .bind(now() + leaseMs, lease.key, writer, lease.epoch))).meta.changes === 1;
   const release = lease => db.prepare('UPDATE scope SET writer = NULL, writer_until = NULL WHERE scope_key = ? AND writer = ? AND lease_epoch = ?')
     .bind(lease.key, writer, lease.epoch).run();
 
@@ -154,9 +165,15 @@ export function collectionImporter({ db, evidence, access, now = Date.now, write
   async function withLease(scope, task) {
     if (!validScope(scope)) throw new TypeError('Invalid scope.');
     const key = scopeKey(scope);
-    await db.prepare('INSERT INTO scope (scope_key, kind, origin, channel_id, topic_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope_key) DO NOTHING')
-      .bind(key, scope.kind, scope.origin, scope.channelId, scope.topicId ?? null).run();
-    const lease = await acquire(key);
+    let lease;
+    try {
+      await leaseWrite(db.prepare('INSERT INTO scope (scope_key, kind, origin, channel_id, topic_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (scope_key) DO NOTHING')
+        .bind(key, scope.kind, scope.origin, scope.channelId, scope.topicId ?? null));
+      lease = await acquire(key);
+    } catch (error) {
+      if (error instanceof LeaseLost) return { outcome: 'competing', reason: 'lease_lost' };
+      throw error;
+    }
     if (!lease) {
       logOnly(key, 'competing');
       return { outcome: 'competing' };

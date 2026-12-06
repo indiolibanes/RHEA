@@ -10,7 +10,8 @@ const permit = readFileSync(0, 'utf8').trim();
 if (!/^[a-f0-9-]{36}$/.test(permit)) throw new Error('Expected one pilot permit on stdin.');
 const proxy = await getPlatformProxy({ configPath: resolve('operator.json'), remoteBindings: true, persist: false });
 try {
-  const { units } = await proxy.env.PILOT.tick(permit);
+  const result = await proxy.env.PILOT.tick(permit);
+  const units = await result.units;
   console.log(JSON.stringify({ units }));
 } finally {
   await proxy.dispose();

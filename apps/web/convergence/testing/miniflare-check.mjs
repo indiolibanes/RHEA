@@ -5,6 +5,7 @@
 // writer, and the execution metadata D1 returns. It is local: not the remote, production D1.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,12 +17,27 @@ const require = createRequire(join(process.env.MINIFLARE_DIR ?? process.cwd(), '
 const { Miniflare } = await import(pathToFileURL(require.resolve('miniflare')));
 const version = JSON.parse(readFileSync(join(require.resolve('miniflare').split('/node_modules/miniflare/')[0], 'node_modules/miniflare/package.json'))).version;
 
-const mf = new Miniflare({ modules: true, script: 'export default { fetch() { return new Response(null, { status: 404 }); } }',
-  // The newest date the pinned local runtime supports; the D1 behaviour checked here does not depend on it.
-  compatibilityDate: '2026-08-01', d1Databases: { RHEA_COLLECTION_INDEX_DB: 'rhea-collection-index-local' } });
+const ownerTag = createHash('sha256').update('rhea-evidence-owner:synthetic-operator').digest('hex');
+const mf = new Miniflare({ workers: [
+  { name: 'operator', modules: true, compatibilityDate: '2026-08-01',
+    script: 'export default {fetch() { return new Response(null, { status: 404 }); }}',
+    serviceBindings: { PILOT: { name: 'importer', entrypoint: 'PilotOperator' } } },
+  { name: 'importer', modules: true, compatibilityDate: '2026-08-01', modulesRoot: join(import.meta.dirname, '..'),
+    scriptPath: join(import.meta.dirname, '../worker/entry.mjs'),
+    d1Databases: { RHEA_COLLECTION_INDEX_DB: 'rhea-collection-index-local' },
+    bindings: { RHEA_CONVERGENCE_OWNER: 'synthetic-operator', RHEA_CONVERGENCE_SCHEDULE: 'disabled', RHEA_CONVERGENCE_PILOT: 'enabled',
+      RHEA_CONVERGENCE_DAILY_ROWS: '5000', RHEA_EVIDENCE_GATEWAY_ORIGIN: 'https://fixture.example', RHEA_EVIDENCE_GATEWAY_KEY: 's'.repeat(43),
+      RHEA_EVIDENCE_ACCESS_CLIENT_ID: 'fixture', RHEA_EVIDENCE_ACCESS_CLIENT_SECRET: 'fixture' },
+    outboundService: 'fixture' },
+  { name: 'fixture', modules: true, compatibilityDate: '2026-08-01',
+    script: `export default { fetch(req) {
+      if (req.url !== 'https://fixture.example/v1/evidence' || !req.headers.has('X-Rhea-Evidence-Signature')) return new Response(null,{status:403});
+      return Response.json({contract:'rhea-evidence-gateway-v1',operations:[]},{headers:{'X-Rhea-Evidence-Owner':'${ownerTag}'}});
+    } } ` }
+] });
 const report = { miniflare: version, checks: {} };
 try {
-  const db = await mf.getD1Database('RHEA_COLLECTION_INDEX_DB');
+  const db = await mf.getD1Database('RHEA_COLLECTION_INDEX_DB', 'importer');
   // Migrations, in order, statement by statement (comments removed; no statement contains a semicolon).
   const folder = join(import.meta.dirname, '..', 'migrations');
   for (const file of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) {
@@ -108,6 +124,14 @@ try {
   await assert.rejects(pilotTick(env, permit, options));
   assert.equal(await db.prepare('SELECT max(pages_staged) AS n FROM import_run WHERE generation = 3').first('n'), 1);
   report.checks.pilot = 'one staged page, permit consumed once';
+  const rpcPermit = crypto.randomUUID();
+  await db.prepare('INSERT INTO pilot_permit (permit_id,scope_key,operator,operation_id,run_key,expires_at) VALUES (?,?,?,?,?,?)')
+    .bind(rpcPermit, key, owner, 'no-offer', 'no-matching-run', Date.now() + 60_000).run();
+  const operator = await mf.getBindings('operator');
+  assert.equal(await (await operator.PILOT.tick(rpcPermit)).units, 0);
+  await assert.rejects(async () => await operator.PILOT.tick(rpcPermit), /Permit unavailable/);
+  assert.equal((await (await mf.getWorker('importer')).fetch('https://fixture.invalid/')).status, 404);
+  report.checks.rpc = 'private named entrypoint accepted one permit; HTTP refused';
   console.log(JSON.stringify(report));
 } finally {
   await mf.dispose();

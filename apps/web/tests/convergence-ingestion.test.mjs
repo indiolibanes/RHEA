@@ -353,3 +353,13 @@ test('a committed page survives loss of accounting acknowledgement and its reser
   await engine.tick({ maxUnits: 1 });
   assert.equal(await s.db.prepare('SELECT count(*) AS n FROM snapshot_item').first('n'), 8);
 });
+
+test('a Worker clock on a different UTC day cannot spend an allowance in D1', async () => {
+  const s = setup();
+  const { job } = await queued(s);
+  const ahead = () => Date.now() + 2 * 86_400_000;
+  const engine = ingestionEngine({ db: s.db, gateway: s.gateway, now: ahead, databaseClock: true });
+  await engine.tick({ maxUnits: 1 });
+  assert.equal((await engine.jobSummary(job)).state, 'waiting_quota');
+  assert.equal(await s.db.prepare('SELECT count(*) AS n FROM staged_page').first('n'), 0);
+});

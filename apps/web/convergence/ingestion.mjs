@@ -28,7 +28,7 @@ const scopeOf = key => {
 // Estimated D1 rows written by one unit, conservatively (index entries included; see docs/foundation-iii.md).
 // page: snapshot rows + page, cursor and fence; reconcile: up to history + registry row + index entry per item;
 // tombstone: history + registry update + index entry per absent item (bounded by the chunk); publish: pointer and run.
-export const unitCost = ({ kind, rows }) => kind === 'page' ? rows + 8 : kind === 'reconcile' || kind === 'tombstone' ? rows * 3 + 6 : 8;
+export const unitCost = ({ kind, rows }) => kind === 'page' ? rows + 8 : kind === 'reconcile' || kind === 'tombstone' ? rows * 6 + 12 : 8;
 
 // Wraps a D1 binding to sum what D1 reports (meta.rows_written, rows_read) for the budget ledger.
 export function meteredDb(db) {
@@ -68,7 +68,7 @@ export function meteredDb(db) {
 }
 
 export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defaultDailyRows, reserveRows = defaultReserveRows,
-  writer = crypto.randomUUID(), onlyScope = null, onlyOperation = null, onlyRun = null, owner = null, log = () => {} }) {
+  writer = crypto.randomUUID(), onlyScope = null, onlyOperation = null, onlyRun = null, owner = null, databaseClock = false, log = () => {} }) {
   if (!Number.isSafeInteger(dailyRows) || dailyRows < reserveRows * 2) throw new TypeError('The daily budget is too small.');
 
   async function budget() {
@@ -84,11 +84,11 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
   const reserve = async (day, cost, claim = null) => {
     if (day !== utcDay(now())) return false;
     const result = await db.prepare(`UPDATE budget_day SET estimated = estimated + ?, updated_at = ?
-      WHERE day = ? AND exhausted_at IS NULL AND (? IS NULL OR EXISTS
+      WHERE day = ? AND (? = 0 OR day = date('now')) AND exhausted_at IS NULL AND (? IS NULL OR EXISTS
         (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key)
         WHERE j.job_id = ? AND j.runner = ? AND j.version = ? AND a.revoked_at IS NULL AND j.runner_until > ?))
         AND max(estimated, reported) + ? <= min(limit_rows, ?) - ?`)
-      .bind(cost, now(), day, claim?.job_id ?? null, claim?.job_id ?? null, claim?.runner ?? null, claim?.version ?? null, now(), cost, dailyRows, reserveRows).run();
+      .bind(cost, now(), day, Number(databaseClock), claim?.job_id ?? null, claim?.job_id ?? null, claim?.runner ?? null, claim?.version ?? null, now(), cost, dailyRows, reserveRows).run();
     return result.meta.changes === 1;
   };
   const charge = (day, reserved, metered) => db.prepare(`UPDATE budget_day SET estimated = estimated + ?, reported = reported + ?,
@@ -153,7 +153,7 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
       const claimed = await db.prepare(`UPDATE ingestion_job SET runner = ?, runner_until = ?, state = CASE WHEN state = 'reconciling' THEN state ELSE 'running' END,
         updated_at = ?, version = version + 1 WHERE job_id = ? AND version = ?`)
         .bind(writer, now() + 120_000, now(), job.job_id, job.version).run();
-      if (claimed.meta.changes !== 1) continue;
+      if (claimed.meta.changes !== 1) break;
       units++;
       const metered = meteredDb(db);
       let estimated = 32;
@@ -167,8 +167,8 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
       // Checked inside each content transaction, including after an asynchronous evidence read.
       const jobFence = () => metered.db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS
         (SELECT 1 FROM ingestion_job j JOIN approved_scope a USING (scope_key) WHERE j.job_id = ?
-        AND j.version = ? AND j.runner = ? AND a.revoked_at IS NULL AND (? IS NULL OR a.approved_by = ?) AND j.runner_until > ? AND ? = ?)`)
-        .bind(job.job_id, claim.version, writer, owner, owner, now(), ledger.day, utcDay(now()));
+        AND j.version = ? AND j.runner = ? AND a.revoked_at IS NULL AND (? IS NULL OR a.approved_by = ?) AND j.runner_until > ? AND ? = ? AND (? = 0 OR date('now') = ?))`)
+        .bind(job.job_id, claim.version, writer, owner, owner, now(), ledger.day, utcDay(now()), Number(databaseClock), ledger.day);
       const pinnedEvidence = async (id, input) => {
         const response = await gateway.evidence(id, input);
         const mark = response?.watermark;
@@ -199,8 +199,10 @@ export function ingestionEngine({ db, gateway, now = Date.now, dailyRows = defau
   async function setState(job, state, { reason = null, result = null, nextRunAt = now(), attempts = job.attempts, rows = 0 } = {}) {
     await db.prepare(`UPDATE ingestion_job SET state = ?, reason = ?, result = coalesce(?, result), next_run_at = ?, attempts = ?,
       rows_written = rows_written + ?, runner = NULL, runner_until = NULL, updated_at = ?, version = version + 1
-      WHERE job_id = ? AND version = ? AND runner IS ?`)
-      .bind(state, reason, result, nextRunAt, attempts, rows, now(), job.job_id, job.version, job.runner).run();
+      WHERE job_id = ? AND version = ? AND runner IS ? AND (runner IS NULL OR runner_until > ?)
+      AND EXISTS (SELECT 1 FROM approved_scope a WHERE a.scope_key = ingestion_job.scope_key AND a.revoked_at IS NULL
+        AND (? IS NULL OR a.approved_by = ?))`)
+      .bind(state, reason, result, nextRunAt, attempts, rows, now(), job.job_id, job.version, job.runner, now(), owner, owner).run();
   }
 
   async function afterUnit(job, result, rows) {

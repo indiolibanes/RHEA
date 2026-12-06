@@ -17,7 +17,7 @@ export function engineFromEnv(env, { fetcher = fetch, now = Date.now, onlyScope 
     owner: env.RHEA_CONVERGENCE_OWNER, accessClientId: env.RHEA_EVIDENCE_ACCESS_CLIENT_ID, accessClientSecret: env.RHEA_EVIDENCE_ACCESS_CLIENT_SECRET },
   { fetcher, now, log: entry => console.log('[convergence] gateway', JSON.stringify(entry)) });
   const dailyRows = Number(env.RHEA_CONVERGENCE_DAILY_ROWS ?? defaultDailyRows);
-  return ingestionEngine({ db, gateway, now, dailyRows, onlyScope, onlyOperation, onlyRun, owner: env.RHEA_CONVERGENCE_OWNER, log: entry => console.log('[convergence]', JSON.stringify(entry)) });
+  return ingestionEngine({ db, gateway, now, dailyRows, onlyScope, onlyOperation, onlyRun, databaseClock: true, owner: env.RHEA_CONVERGENCE_OWNER, log: entry => console.log('[convergence]', JSON.stringify(entry)) });
 }
 
 export default {
