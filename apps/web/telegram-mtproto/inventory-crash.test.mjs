@@ -9,7 +9,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { sessionStore } from './session-store.mjs';
+import { v2Snapshot } from './testing/v2-snapshot.mjs';
 
 const here = import.meta.dirname;
 const key = Buffer.alloc(32, 23);
@@ -57,10 +57,10 @@ function reader(directory, env = {}) {
 }
 
 const id = '11111111-2222-4333-8444-555555555555';
-async function stored(directory) {
-  const text = await sessionStore(join(directory, 'inventory-operations-v1', id + '.enc'), key,
-    ['inventory-v1', 'crash-owner', '990', id], 4 * 1024 * 1024).read();
-  return text && JSON.parse(text);
+const stored = directory => v2Snapshot(directory, { encryptionKey: key, actor: 'crash-owner', ownerId: '990' }, id);
+async function temporariesIn(directory) {
+  const entries = await readdir(join(directory, 'inventory-operations-v1'), { recursive: true });
+  return entries.filter(name => name.split('/').pop().startsWith('.'));
 }
 async function until(read, check, label) {
   for (let i = 0; i < 300; i++) {
@@ -99,7 +99,7 @@ async function finish(directory, label) {
       assert.deepEqual(ids.toSorted((a, b) => a - b), Array.from({ length: total }, (_, i) => i + 1), 'each topic exactly once');
     }
     return { operation, recovered, reads: process.reads,
-      temporaries: (await readdir(join(directory, 'inventory-operations-v1'))).filter(name => name.startsWith('.')) };
+      temporaries: await temporariesIn(directory) };
   } finally {
     await process.stop();
   }

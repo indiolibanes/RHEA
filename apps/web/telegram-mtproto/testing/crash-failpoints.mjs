@@ -8,6 +8,7 @@ const target = process.env.RHEA_CRASH_DIR;
 const [point, nth = '1'] = (process.env.RHEA_CRASH_AT ?? '').split(':');
 const counts = new Map();
 let renamedRecord = false;
+let heldOnce = false;
 export function crash(name) {
   if (!target || name !== point) return;
   const count = (counts.get(name) ?? 0) + 1;
@@ -19,9 +20,19 @@ globalThis.rheaCrash = crash;
 const files = fs.promises;
 const originalOpen = files.open;
 const originalRename = files.rename;
-// Only operation records count; the writer token file has its own lifecycle.
-const inside = path => typeof path === 'string' && target && path.startsWith(target) && !path.includes('writer.enc');
-const directoryOpen = path => typeof path === 'string' && target && path === target;
+// File-level points count one kind of file (RHEA_CRASH_KIND): 'root' (the v2 commit point, default), 'segment',
+// 'manifest', 'checkpoint' or 'v1' (a format-1 record). Other files under the directory pass through.
+const kind = process.env.RHEA_CRASH_KIND ?? 'root';
+const kindOf = path => {
+  const name = path.split('/').pop().replace(/^\./, '').replace(/\.enc\.[a-f0-9]{16}$/, '.enc');
+  if (name === 'root.enc') return 'root';
+  if (/^[a-f0-9-]{36}\.enc$/.test(name)) return 'v1';
+  return { p: 'segment', m: 'manifest', k: 'checkpoint' }[/^([pmk])\d{6}\.enc$/.exec(name)?.[1]];
+};
+const inside = path => typeof path === 'string' && target && path.startsWith(target) && kindOf(path) === kind;
+// Directory handles under the inventory directory (they are opened only to be synced).
+const directoryOpen = path => typeof path === 'string' && target && path.startsWith(target) && !kindOf(path) &&
+  !path.endsWith('.enc');
 
 files.open = async function open(path, flags, mode) {
   const handle = await originalOpen.call(this, path, flags, mode);
@@ -43,7 +54,9 @@ files.open = async function open(path, flags, mode) {
     };
   } else if (flags === 'r') {
     const sync = handle.sync.bind(handle);
+    // Only the first directory sync after a counted rename is that rename's sync.
     const record = renamedRecord;
+    renamedRecord = false;
     handle.sync = async () => {
       if (record && point === 'dir_sync_error') throw Object.assign(new Error('Synthetic directory sync failure'), { code: 'EIO' });
       if (record) crash('before_dir_sync');
@@ -53,7 +66,8 @@ files.open = async function open(path, flags, mode) {
   return handle;
 };
 files.rename = async function rename(from, to) {
-  if (process.env.RHEA_HOLD_COMMIT === '1' && inside(to) && !renamedRecord) {
+  if (process.env.RHEA_HOLD_COMMIT === '1' && inside(to) && !heldOnce) {
+    heldOnce = true;
     await new Promise(resolve => {
       const release = message => {
         if (!message.release) return;

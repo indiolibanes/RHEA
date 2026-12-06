@@ -34,7 +34,7 @@ async function readPage(_operation, input, signal) {
   return { state: 'forum_topics', forum: { channelId: '41', next, topics: ids.map(id => ({ id, title: 'Synthetic ' + id })) } };
 }
 
-const operations = inventoryOperations(config, readPage, { minDelay: 5 });
+const operations = inventoryOperations(config, readPage, { minDelay: 5, failpoint: async name => crash(name) });
 await operations.start();
 const call = async (query, body) => {
   const url = new URL('http://reader.test/v1/operations');

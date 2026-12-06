@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -66,8 +66,11 @@ test('lost responses and concurrent tabs adopt one operation that continues with
   assert.equal(completed.processed, 2);
   assert.equal(completed.coverage, 'verified');
   assert.deepEqual(seen, [null, cursor]);
-  const saved = await readFile(join(directory, 'inventory-operations-v1', id + '.enc'));
-  assert.ok(!saved.includes(Buffer.from('Synthetic')));
+  // Every stored file (root, segments, manifest nodes) is sealed: no titles on disk.
+  const stored = await readdir(join(directory, 'inventory-operations-v1', 'v2', id), { recursive: true, withFileTypes: true });
+  const sealed = stored.filter(entry => entry.isFile());
+  assert.ok(sealed.length >= 5, 'a root plus a segment and a manifest node per page');
+  for (const file of sealed) assert.ok(!(await readFile(join(file.parentPath, file.name))).includes(Buffer.from('Synthetic')));
   const result = await request(operations, { id, runId, page: 1 });
   assert.equal(result.page.forum.topics[0].id, 2);
   assert.equal(result.page.forum.next, null);
