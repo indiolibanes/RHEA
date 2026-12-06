@@ -152,7 +152,7 @@ Trade-offs:
 | Approved-scope gate for autonomous reads | `control.mjs` |
 | Gateway route `/v1/evidence/<operation>/delta/<delta>?page=N`, `delta-v1` capability | `evidence-gateway.mjs` |
 | Client `delta()`, capability negotiation | `apps/web/convergence/gateway-client.mjs` |
-| Schema: layers, delta pages and items, published/history seq, job kind, scope pause | `convergence/migrations/0004_incremental.sql` |
+| Schema: layers, delta pages and items (with `run_key` and an item-order index), published/history seq, job kind, scope pause | `convergence/migrations/0004_incremental.sql` |
 | `applyDelta`, `reconcileLayers`, layer pruning, full publish resets the view | `convergence/importer.mjs` |
 | Delta jobs, precedence, origin order, scope pause | `convergence/ingestion.mjs` |
 | Layered pinned view, `syncState` (Operations Center / Cloud contract), #166 forms | `convergence/view.mjs`, `convergence/identity.mjs` |
@@ -197,10 +197,10 @@ remote metric.**
 | Suite | Result |
 |---|---|
 | `telegram-mtproto/inventory-delta.test.mjs` (reader) | 10/10 |
-| `tests/convergence-delta.test.mjs` (end to end: reader → gateway → client → engine → importer → view) | 11/11 |
-| `npm test` (web) | 485 tests, 0 failures, 1 skipped (pre-existing) |
+| `tests/convergence-delta.test.mjs` (end to end: reader → gateway → client → engine → importer → view) | 13/13 |
+| `npm test` (web) | 487 tests, 0 failures, 1 skipped (pre-existing) |
 | MTProto `npm test` on Node 22 here | 44 failures, the same 44 tests that fail on `main` in this environment (CI runs Node 24) |
-| Miniflare (workerd D1, rows read and written by D1) | CI only |
+| Miniflare (workerd D1, rows read and written by D1) | CI: pass (figures below) |
 
 **What the reader tests cover:**
 - the stop rule and chaining;
@@ -247,12 +247,34 @@ entries, so remote figures will be higher. Rows read are not available on the st
 - **Memory:** heap stayed flat (under 2 MB per operation); the process stayed at 83 MB RSS at 50,000 items.
 - **Storage growth:** the layer rows only.
 - **Write amplification (layer, then registry):** each delta item is written twice, plus its history row.
-- **Read-side fixes:**
-  - The view's first page initially read the whole snapshot past the cursor (23 ms at 50,000). Bounding each
-    side of the merge brought it to 3 ms.
-  - On workerd's D1 the first layered query still read 3,555 rows for one page, because a per-row `NOT EXISTS`
-    re-evaluated the layer set. The query now reads each side once and deduplicates after the merge. A property
-    test checks that the result equals a naive merge.
+- **Read-side fixes:** the view's first page initially read the whole snapshot past the cursor (23 ms at 50,000).
+  Bounding each side of the merge brought it to 3 ms.
+
+### Benchmarks (Miniflare / workerd D1, in CI)
+
+Measured by `miniflare-check.mjs` in CI, with D1's own `rows_read` and `rows_written`, on Cloudflare's local
+runtime (Miniflare 4.20260730.0). These are local-runtime figures, not the remote, billed D1.
+
+| Base (items) | Full import (read / written) | Δ 1 | Δ 20 | Δ 60 | Δ 300 | 20 revisions | Replay | Layered first page (read) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 5,604 / 2,056 | 46 / 24 | 205 / 119 | 579 / 319 | 3,051 / 1,531 | 225 / 99 | 8 / 2 | 835 |
+| 5,000 | 55,516 / 20,325 | 52 / 24 | 205 / 119 | 585 / 319 | 3,057 / 1,531 | 225 / 99 | 8 / 2 | 835 |
+
+- **Cost per delta:** about 5 rows written and 10 rows read per item, the same at both base sizes. The ten-fold
+  larger base changes neither.
+- **Write amplification:** a delta item is written to its layer (with an index entry), the registry and its
+  history: about 5 D1 rows. A full import writes about 4 rows per item.
+- **Layered page reads, step by step:**
+
+  | Step | Rows read for one page |
+  |---|---:|
+  | First version (per-row `NOT EXISTS` over a CTE) | 3,555 |
+  | Window de-duplication | 1,637 (of which 1,213 in the window function) |
+  | Final: two disjoint bounded index seeks, then one sort | 835 |
+
+  The final 835 is about 8 rows per item shown, against about 1 for a page without layers. It depends on the
+  page size, not on the scope, and a full traversal resets the run to a single snapshot. The diagnostic stays in
+  `miniflare-check.mjs`, and a property test checks every layered page against a naive merge.
 
 ## Limitations
 
