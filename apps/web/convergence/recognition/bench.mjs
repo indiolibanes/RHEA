@@ -19,7 +19,7 @@ import { materializePage } from './project.mjs';
 import { reviewItem, reviewQueueGroups } from './review.mjs';
 import { searchTitles } from './search.mjs';
 import { clearIndexCache } from './computed.mjs';
-import { logicalDecision } from '../resolution/registry.mjs';
+import { entityHead, logicalDecision } from '../resolution/registry.mjs';
 import { scopePage } from '../view.mjs';
 
 const owner = 'bench@example.invalid';
@@ -152,12 +152,21 @@ export async function storeBench(db, { count, scope, catalog, file, mode = 'comp
     const head = await db.prepare("SELECT h.decision_id, a.value FROM annotation_head h JOIN annotation_decision d USING (decision_id) JOIN annotation a USING (annotation_id) WHERE h.scope_key = ? AND h.message_id = ? AND h.field = 'work' AND h.human = 1").bind(key, row.message_id).first();
     const work = JSON.parse(head.value);
     if (promoted.includes(work)) continue;
-    await logicalDecision(db, { scopeKey: key, entityId: work, op: 'promote', kind: 'work', basis: { messageId: row.message_id, decision: head.decision_id }, clientKey: 'lgd:bench-p' + index }, context);
+    // Work keys of the synthetic catalog repeat across fixture scopes sharing one database (the Miniflare check runs
+    // both modes on one binding): an entity already registered is reused, never registered twice.
+    if (!(await entityHead(db, work))?.version) {
+      await logicalDecision(db, { scopeKey: key, entityId: work, op: 'promote', kind: 'work', basis: { messageId: row.message_id, decision: head.decision_id },
+        clientKey: 'lgd:bench-p' + index }, context);
+    }
     promoted.push(work);
   }
-  if (promoted.length === 2) {
-    await measure('merge', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'merge', target: promoted[0], expectedVersion: 1, clientKey: 'lgd:bench-m' }, context));
-    await measure('restore', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'restore', expectedVersion: 2, clientKey: 'lgd:bench-r' }, context));
+  const version = async entity => (await entityHead(db, entity)).version;
+  if (promoted.length === 2 && (await entityHead(db, promoted[0])).state === 'active' && (await entityHead(db, promoted[1])).state === 'active') {
+    const merging = await version(promoted[1]);
+    await measure('merge', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'merge', target: promoted[0], expectedVersion: merging,
+      clientKey: 'lgd:bench-m' }, context));
+    await measure('restore', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'restore', expectedVersion: merging + 1,
+      clientKey: 'lgd:bench-r' }, context));
   }
   return results;
 }
