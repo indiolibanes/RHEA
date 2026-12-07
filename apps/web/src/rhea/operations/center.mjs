@@ -16,9 +16,41 @@ if (root) {
   const summary = root.querySelector('[data-summary]');
   const list = root.querySelector('[data-list]');
   const more = root.querySelector('[data-more]');
+  const collection = root.querySelector('[data-published-operations]');
+  document.addEventListener('rhea:published-collection-status', event => {
+    if (!collection) return;
+    const { sources, operations, synthetic } = event.detail;
+    if (synthetic) root.querySelector('.operations-actions').hidden = true;
+    collection.hidden = !sources.length;
+    const list = collection.querySelector('[data-published-sources]');
+    list.replaceChildren(...sources.map(source => {
+      const li = document.createElement('li');
+      const archive = { primary: 'Primary archive (A)', backup: 'Backup archive (B)', optional: 'Optional origin (C)' };
+      li.textContent = [archive[source.origin],
+        source.indexed ? 'Published' : 'Not indexed',
+        source.lastFullAt && 'Full traversal: ' + new Date(source.lastFullAt).toLocaleString('en'),
+        source.lastSyncAt && 'Incremental synchronization: ' + new Date(source.lastSyncAt).toLocaleString('en'),
+        source.historyPending && 'Registry reconciliation pending',
+        source.needsFull && 'Full reconciliation needed',
+        source.paused && 'Index paused', source.sourceUnavailable && 'Source unavailable',
+      ].filter(Boolean).join(' · ');
+      return li;
+    }), ...operations.map(operation => {
+      const li = document.createElement('li');
+      const kind = { ingestion: operation.evidence === 'delta' ? 'Incremental ingestion' : 'Full ingestion',
+        incremental: 'Reader synchronization', registry: 'Registry reconciliation' };
+      li.textContent = [kind[operation.type], label(operation.origin), label(operation.state),
+        operation.pages != null && operation.pages + ' pages',
+        operation.records != null && operation.records + (operation.expected != null ? ' of ' + operation.expected : '') + ' records',
+        operation.updatedAt && 'Updated ' + new Date(operation.updatedAt).toLocaleString('en'),
+        operation.nextRunAt && 'Next attempt ' + new Date(operation.nextRunAt).toLocaleString('en'),
+        operation.reason && label(operation.reason)].filter(Boolean).join(' · ');
+      return li;
+    }));
+  });
   const nodes = new Map();
   const startKeys = new Map();
-  let timer, request, next;
+  let timer, request, next, opener;
   let changing = false;
   let expanded = false;
 
@@ -184,6 +216,7 @@ if (root) {
     let interval = 60_000;
     try {
       const { active, operations, next: offset } = await operationsRequest({ signal: controller.signal });
+      if (request !== controller || controller.signal.aborted) return;
       button.textContent = active ? 'Operations (' + active + ')' : 'Operations';
       if (dialog.open) {
         const waiting = operations.filter(row => row.state.startsWith('waiting_')).length;
@@ -205,11 +238,17 @@ if (root) {
       }
       interval = active ? (dialog.open ? 3500 : 15_000) : dialog.open ? 30_000 : 0;
     } catch (error) {
+      if (request !== controller || controller.signal.aborted) return;
       // A reader without /v1/operations (an older deployment) answers invalid_request: hide the center and stop
       // asking, so a staged rollout never shows a control that cannot work.
       if (error.message === 'unsupported_reader') {
-        root.hidden = true;
-        if (dialog.open) dialog.close();
+        if (collection && !collection.hidden) {
+          root.querySelector('.operations-actions').hidden = true;
+          if (dialog.open) summary.textContent = 'Inventory controls are unavailable on this reader.';
+        } else {
+          root.hidden = true;
+          if (dialog.open) dialog.close();
+        }
         interval = 0;
         return;
       }
@@ -222,9 +261,9 @@ if (root) {
     }
   }
 
-  button.onclick = () => { dialog.showModal(); expanded = false; void update(); };
+  button.onclick = () => { opener = document.activeElement; dialog.showModal(); expanded = false; void update(); };
   root.querySelector('[data-close]').onclick = () => dialog.close();
-  dialog.addEventListener('close', () => { button.focus(); void update(); });
+  dialog.addEventListener('close', () => { (opener?.isConnected && opener !== document.body ? opener : button).focus(); void update(); });
   for (const control of root.querySelectorAll('[data-start]')) {
     control.onclick = () => {
       const origin = control.dataset.start;
