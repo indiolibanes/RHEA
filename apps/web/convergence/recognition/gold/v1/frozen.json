@@ -1,0 +1,3854 @@
+{
+ "version": "gold-v1",
+ "split": "frozen",
+ "items": [
+  {
+   "id": "frozen-001",
+   "input": "[Lumen-Raws] Aurora Ledger - 12 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 12,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-002",
+   "input": "[Quartz] Aurora Ledger - 10 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-003",
+   "input": "[AtelierSubs] Aurora Ledger - 16 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 16,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-004",
+   "input": "Aurora.Ledger.S02E12.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 12,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-005",
+   "input": "Aurora Ledger S2 E13 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-006",
+   "input": "Aurora Ledger 02x14.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 14,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-007",
+   "input": "[Quartz] Aurora Ledger 2nd Season - 12v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 12,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "frozen-008",
+   "input": "Aurora Ledger S02E12 (24).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 12,
+    "absoluteEpisode": 24,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-009",
+   "input": "Aurora Ledger S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-010",
+   "input": "Aurora Ledger - 12.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-011",
+   "input": "Aurora Ledger 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-012",
+   "input": "Aurora Ledger S02E12E13.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-013",
+   "input": "Aurora Ledger S01E12 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-014",
+   "input": "[Lumen-Raws] Aurora Ledger - 12 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-015",
+   "input": "Aurora Ledger - 18 - A Map Without Roads.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-016",
+   "input": "aurora_ledger_ep18.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-017",
+   "input": "Auroa Ledger - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-018",
+   "input": "Aurora Ledger Complete Season 2 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-019",
+   "input": "【AtelierSubs】Aurora Ledger - 18【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:aurora-ledger",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-020",
+   "input": "[AtelierSubs] Mirror Canal - 21 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 21,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-021",
+   "input": "[AtelierSubs] Mirror Canal - 05 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-022",
+   "input": "[Quartz] Mirror Canal - 21 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 21,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-023",
+   "input": "Mirror.Canal.S01E02.1080p.WEB-DL.x264-NebulaFS.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 2,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-024",
+   "input": "Mirror Canal S1 E03 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-025",
+   "input": "Mirror Canal 01x04.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 4,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-026",
+   "input": "Kagami Unga S01E02.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "frozen-027",
+   "input": "Mirror Canal S01E02 (2).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 2,
+    "absoluteEpisode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-028",
+   "input": "Mirror Canal S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-029",
+   "input": "Mirror Canal - 02.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-030",
+   "input": "Mirror Canal 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-031",
+   "input": "Mirror Canal S01E02E03.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-032",
+   "input": "Mirror Canal S01E02 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-033",
+   "input": "[AtelierSubs] Mirror Canal - 02 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series",
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-034",
+   "input": "Mirror Canal - 02 - The Quiet Bell.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-035",
+   "input": "mirror_canal_ep02.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-036",
+   "input": "Miror Canal - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-037",
+   "input": "Mirror Canal Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-038",
+   "input": "【Lumen-Raws】Mirror Canal - 02【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:mirror-canal",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-039",
+   "input": "[AtelierSubs] Thunder Atelier - 11 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 11,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-040",
+   "input": "[Kumo-Subs] Thunder Atelier - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-041",
+   "input": "[OrbitFansub] Thunder Atelier - 09 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 9,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-042",
+   "input": "Thunder.Atelier.S02E16.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 16,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-043",
+   "input": "Thunder Atelier S2 E17 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-044",
+   "input": "Thunder Atelier 02x18.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-045",
+   "input": "[Quartz] Thunder Atelier 2nd Season - 16v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 16,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "frozen-046",
+   "input": "Raimei Atelier S02E16.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "frozen-047",
+   "input": "Thunder Atelier S02E16 (28).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 16,
+    "absoluteEpisode": 28,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-048",
+   "input": "Thunder Atelier S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-049",
+   "input": "Thunder Atelier - 16.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-050",
+   "input": "Thunder Atelier 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-051",
+   "input": "Thunder Atelier S02E16E17.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-052",
+   "input": "Thunder Atelier S01E16 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-053",
+   "input": "[OrbitFansub] Thunder Atelier - 16 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 16,
+    "category": "series",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-054",
+   "input": "Thunder Atelier - 12 - The Last Ferry.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-055",
+   "input": "thunder_atelier_ep12.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-056",
+   "input": "Thundr Atelier - 12 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-057",
+   "input": "Thunder Atelier Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-058",
+   "input": "【Lumen-Raws】Thunder Atelier - 12【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:thunder-atelier",
+    "outcome": "resolved",
+    "episode": 12,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-059",
+   "input": "[Quartz] Pale Harbor Express - 15 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-060",
+   "input": "[Lumen-Raws] Pale Harbor Express - 14 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 14,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-061",
+   "input": "[Quartz] Pale Harbor Express - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-062",
+   "input": "Pale.Harbor.Express.S01E15.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 15,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-063",
+   "input": "Pale Harbor Express S1 E16 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-064",
+   "input": "Pale Harbor Express 01x17.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-065",
+   "input": "Pale Harbor Express S01E15 (15).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 15,
+    "absoluteEpisode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-066",
+   "input": "Pale Harbor Express S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-067",
+   "input": "Pale Harbor Express - 15.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-068",
+   "input": "Pale Harbor Express 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-069",
+   "input": "Pale Harbor Express S01E15E16.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-070",
+   "input": "Pale Harbor Express S01E15 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-071",
+   "input": "[Kumo-Subs] Pale Harbor Express - 15 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-072",
+   "input": "Pale Harbor Express - 07 - Lanterns at Dawn.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-073",
+   "input": "pale_harbor_express_ep07.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-074",
+   "input": "Pale Harbor Expess - 07 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-075",
+   "input": "Pale Harbor Express Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-076",
+   "input": "【NebulaFS】Pale Harbor Express - 07【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:pale-harbor-express",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-077",
+   "input": "Sable Comet OVA 01 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:sable-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 1
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "frozen-078",
+   "input": "Sable Comet OVA 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:sable-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 2
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "frozen-079",
+   "input": "Sable Comet OVA 03 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:sable-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 3
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "frozen-080",
+   "input": "[AtelierSubs] Sable Comet OVA [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:sable-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "frozen-081",
+   "input": "[Lumen-Raws] Orbit Bakery - 07 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-082",
+   "input": "[AtelierSubs] Orbit Bakery - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-083",
+   "input": "[NebulaFS] Orbit Bakery - 18 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-084",
+   "input": "Orbit.Bakery.S02E15.1080p.WEB-DL.x264-Kumo-Subs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 15,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-085",
+   "input": "Orbit Bakery S2 E16 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-086",
+   "input": "Orbit Bakery 02x17.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-087",
+   "input": "[Kumo-Subs] Orbit Bakery 2nd Season - 15v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 15,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "frozen-088",
+   "input": "Kidou Panya S02E15.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "frozen-089",
+   "input": "Orbit Bakery S02E15 (27).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 15,
+    "absoluteEpisode": 27,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-090",
+   "input": "Orbit Bakery S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-091",
+   "input": "Orbit Bakery - 15.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-092",
+   "input": "Orbit Bakery 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-093",
+   "input": "Orbit Bakery S02E15E16.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-094",
+   "input": "Orbit Bakery S01E15 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-095",
+   "input": "[NebulaFS] Orbit Bakery - 15 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series",
+    "releaseGroup": "NebulaFS"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-096",
+   "input": "Orbit Bakery - 02 - Lanterns at Dawn.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-097",
+   "input": "orbit_bakery_ep02.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-098",
+   "input": "Orbit Bakry - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-099",
+   "input": "Kido Panya - 02.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "romanization"
+   ]
+  },
+  {
+   "id": "frozen-100",
+   "input": "Orbit Bakery Complete Season 2 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-101",
+   "input": "【Quartz】Orbit Bakery - 02【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:orbit-bakery",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-102",
+   "input": "[Kumo-Subs] Lantern Fox - 17 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-103",
+   "input": "[Lumen-Raws] Lantern Fox - 21 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 21,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-104",
+   "input": "[Kumo-Subs] Lantern Fox - 07 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-105",
+   "input": "Lantern.Fox.S01E17.1080p.WEB-DL.x264-Lumen-Raws.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 17,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-106",
+   "input": "Lantern Fox S1 E18 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-107",
+   "input": "Lantern Fox 01x19.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 19,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-108",
+   "input": "Lantern Fox S01E17 (17).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 17,
+    "absoluteEpisode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-109",
+   "input": "Lantern Fox S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-110",
+   "input": "Lantern Fox - 17.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-111",
+   "input": "Lantern Fox 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-112",
+   "input": "Lantern Fox S01E17E18.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-113",
+   "input": "Lantern Fox S01E17 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-114",
+   "input": "[Kumo-Subs] Lantern Fox - 17 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-115",
+   "input": "Lantern Fox - 18 - Paper Wings.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-116",
+   "input": "lantern_fox_ep18.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-117",
+   "input": "Lntern Fox - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-118",
+   "input": "Lantern Fox Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-119",
+   "input": "【Quartz】Lantern Fox - 18【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lantern-fox",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-120",
+   "input": "[Quartz] Frost Signal The Movie [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:frost-signal",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "frozen-121",
+   "input": "Frost Signal Movie [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:frost-signal",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "frozen-122",
+   "input": "Frost Signal (2019) [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:frost-signal",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie",
+    "year"
+   ]
+  },
+  {
+   "id": "frozen-123",
+   "input": "[Quartz] Frost Signal Director's Cut [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:frost-signal",
+    "outcome": "resolved",
+    "category": "movie",
+    "edition": "directors-cut",
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "edition"
+   ]
+  },
+  {
+   "id": "frozen-124",
+   "input": "Frost.Signal.2019.1080p.BluRay.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:frost-signal",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "noisy",
+    "scene_movie"
+   ]
+  },
+  {
+   "id": "frozen-125",
+   "input": "[OrbitFansub] Clockwork Meadow - 01 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 1,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-126",
+   "input": "[NebulaFS] Clockwork Meadow - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-127",
+   "input": "[OrbitFansub] Clockwork Meadow - 23 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 23,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-128",
+   "input": "Clockwork.Meadow.S02E24.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-129",
+   "input": "Clockwork Meadow S2 E25 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 25,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-130",
+   "input": "Clockwork Meadow 02x26.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 26,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-131",
+   "input": "[OrbitFansub] Clockwork Meadow 2nd Season - 24v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "frozen-132",
+   "input": "Clockwork Meadow S02E24 (36).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "absoluteEpisode": 36,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-133",
+   "input": "Clockwork Meadow S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-134",
+   "input": "Clockwork Meadow - 24.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-135",
+   "input": "Clockwork Meadow 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-136",
+   "input": "Clockwork Meadow S02E24E25.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-137",
+   "input": "Clockwork Meadow S01E24 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 24,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-138",
+   "input": "[Lumen-Raws] Clockwork Meadow - 24 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 24,
+    "category": "series",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-139",
+   "input": "Clockwork Meadow - 15 - Paper Wings.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-140",
+   "input": "clockwork_meadow_ep15.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-141",
+   "input": "Clokwork Meadow - 15 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-142",
+   "input": "Clockwork Meadow Complete Season 3 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "season": 3,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-143",
+   "input": "【Lumen-Raws】Clockwork Meadow - 15【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:clockwork-meadow",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-144",
+   "input": "[Quartz] Dawn Cartography - 04 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 4,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-145",
+   "input": "[Quartz] Dawn Cartography - 17 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-146",
+   "input": "[Quartz] Dawn Cartography - 09 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 9,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-147",
+   "input": "Dawn.Cartography.S01E01.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 1,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-148",
+   "input": "Dawn Cartography S1 E02 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-149",
+   "input": "Dawn Cartography 01x03.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-150",
+   "input": "Dawn Cartography S01E01 (1).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 1,
+    "absoluteEpisode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-151",
+   "input": "Dawn Cartography S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-152",
+   "input": "Dawn Cartography - 01.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-153",
+   "input": "Dawn Cartography 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-154",
+   "input": "Dawn Cartography S01E01E02.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-155",
+   "input": "Dawn Cartography S01E01 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-156",
+   "input": "[Lumen-Raws] Dawn Cartography - 01 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-157",
+   "input": "Dawn Cartography - 15 - A Map Without Roads.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-158",
+   "input": "dawn_cartography_ep15.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-159",
+   "input": "Dawn Carography - 15 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-160",
+   "input": "Dawn Cartography Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-161",
+   "input": "【Lumen-Raws】Dawn Cartography - 15【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:dawn-cartography",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-162",
+   "input": "[Quartz] Hidden Orchard - 15 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-163",
+   "input": "[Lumen-Raws] Hidden Orchard - 19 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 19,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-164",
+   "input": "[NebulaFS] Hidden Orchard - 17 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-165",
+   "input": "Hidden.Orchard.S01E17.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 17,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-166",
+   "input": "Hidden Orchard S1 E18 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 18,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-167",
+   "input": "Hidden Orchard 01x19.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 19,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-168",
+   "input": "Hidden Orchard S01E17 (17).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 17,
+    "absoluteEpisode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-169",
+   "input": "Hidden Orchard S00E02 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 2,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-170",
+   "input": "Hidden Orchard - 17.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-171",
+   "input": "Hidden Orchard 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-172",
+   "input": "Hidden Orchard S01E17E18.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-173",
+   "input": "Hidden Orchard S01E17 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-174",
+   "input": "[Kumo-Subs] Hidden Orchard - 17 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-175",
+   "input": "Hidden Orchard - 11 - The Last Ferry.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-176",
+   "input": "hidden_orchard_ep11.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-177",
+   "input": "Hidden Orhard - 11 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-178",
+   "input": "Hidden Orchard Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-179",
+   "input": "【AtelierSubs】Hidden Orchard - 11【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hidden-orchard",
+    "outcome": "resolved",
+    "episode": 11,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-180",
+   "input": "[Kumo-Subs] River Atlas - 19 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 19,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-181",
+   "input": "[OrbitFansub] River Atlas - 15 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-182",
+   "input": "[Quartz] River Atlas - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 18,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-183",
+   "input": "River.Atlas.S02E07.1080p.WEB-DL.x264-AtelierSubs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 7,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-184",
+   "input": "River Atlas S2 E08 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-185",
+   "input": "River Atlas 02x09.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-186",
+   "input": "[AtelierSubs] River Atlas 2nd Season - 07v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 7,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "frozen-187",
+   "input": "River Atlas S02E07 (19).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 7,
+    "absoluteEpisode": 19,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-188",
+   "input": "River Atlas S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-189",
+   "input": "River Atlas - 07.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-190",
+   "input": "River Atlas 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-191",
+   "input": "River Atlas S02E07E08.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-192",
+   "input": "River Atlas S01E07 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-193",
+   "input": "[AtelierSubs] River Atlas - 07 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series",
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-194",
+   "input": "River Atlas - 07 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "shared_with_movie"
+   ]
+  },
+  {
+   "id": "frozen-195",
+   "input": "River Atlas - 17 - The Last Ferry.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-196",
+   "input": "river_atlas_ep17.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-197",
+   "input": "Rver Atlas - 17 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 17,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-198",
+   "input": "River Atlas Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-199",
+   "input": "【Quartz】River Atlas - 17【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-200",
+   "input": "[Kumo-Subs] River Atlas The Movie [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas-movie",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "frozen-201",
+   "input": "River Atlas Movie [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas-movie",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "frozen-202",
+   "input": "River Atlas (2020) [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas-movie",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie",
+    "year"
+   ]
+  },
+  {
+   "id": "frozen-203",
+   "input": "[Kumo-Subs] River Atlas Director's Cut [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:river-atlas-movie",
+    "outcome": "ambiguous",
+    "edition": "directors-cut",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "edition",
+    "shared_title"
+   ]
+  },
+  {
+   "id": "frozen-204",
+   "input": "[Lumen-Raws] Echo Bastion - 19 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "episode": 19,
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-205",
+   "input": "[OrbitFansub] Echo Bastion - 11 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "episode": 11,
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-206",
+   "input": "[AtelierSubs] Echo Bastion - 03 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "episode": 3,
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-207",
+   "input": "Echo.Bastion.S01E04.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 4,
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "scene",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-208",
+   "input": "Echo Bastion S1 E05 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 5
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-209",
+   "input": "Echo Bastion 01x06.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 6
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-210",
+   "input": "[OrbitFansub] Echo Bastion (2009) - 04 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2009",
+    "outcome": "resolved",
+    "episode": 4,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "homonym",
+    "year"
+   ]
+  },
+  {
+   "id": "frozen-211",
+   "input": "[AtelierSubs] Echo Bastion - 09 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "episode": 9,
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-212",
+   "input": "[AtelierSubs] Echo Bastion - 16 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "episode": 16,
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-213",
+   "input": "[Lumen-Raws] Echo Bastion - 01 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "episode": 1,
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-214",
+   "input": "Echo.Bastion.S01E10.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 10,
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "scene",
+    "homonym"
+   ]
+  },
+  {
+   "id": "frozen-215",
+   "input": "Echo Bastion S1 E11 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 11
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-216",
+   "input": "Echo Bastion 01x12.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 12
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-217",
+   "input": "[Quartz] Echo Bastion (2024) - 10 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:echo-bastion-2024",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "homonym",
+    "year"
+   ]
+  },
+  {
+   "id": "frozen-218",
+   "input": "Paper Moon Signal SP1 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-moon-signal",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "frozen-219",
+   "input": "Paper Moon Signal SP2 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-moon-signal",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "frozen-220",
+   "input": "Paper Moon Signal SP3 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-moon-signal",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "frozen-221",
+   "input": "Paper Moon Signal NCOP [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-moon-signal",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special",
+    "creditless"
+   ]
+  },
+  {
+   "id": "frozen-222",
+   "input": "[OrbitFansub] Cobalt Tea House - 13 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 13,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-223",
+   "input": "[OrbitFansub] Cobalt Tea House - 07 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-224",
+   "input": "[AtelierSubs] Cobalt Tea House - 14 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 14,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-225",
+   "input": "Cobalt.Tea.House.S01E11.1080p.WEB-DL.x264-Kumo-Subs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 11,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-226",
+   "input": "Cobalt Tea House S1 E12 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-227",
+   "input": "Cobalt Tea House 01x13.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-228",
+   "input": "コバルト茶房 第11話.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "japanese"
+   ]
+  },
+  {
+   "id": "frozen-229",
+   "input": "Cobalt Tea House S01E11 (11).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 11,
+    "absoluteEpisode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-230",
+   "input": "Cobalt Tea House S00E02 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 2,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-231",
+   "input": "Cobalt Tea House - 11.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-232",
+   "input": "Cobalt Tea House 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-233",
+   "input": "Cobalt Tea House S01E11E12.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-234",
+   "input": "Cobalt Tea House S01E11 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-235",
+   "input": "[Quartz] Cobalt Tea House - 11 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series",
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-236",
+   "input": "Cobalt Tea House - 16 - A Map Without Roads.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-237",
+   "input": "cobalt_tea_house_ep16.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-238",
+   "input": "Coalt Tea House - 16 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-239",
+   "input": "Cobalt Tea House Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-240",
+   "input": "【Quartz】Cobalt Tea House - 16【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:cobalt-tea-house",
+    "outcome": "resolved",
+    "episode": 16,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-241",
+   "input": "[AtelierSubs] Violet Harbor Line - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-242",
+   "input": "[AtelierSubs] Violet Harbor Line - 05 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-243",
+   "input": "[Lumen-Raws] Violet Harbor Line - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "frozen-244",
+   "input": "Violet.Harbor.Line.S01E14.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 14,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "frozen-245",
+   "input": "Violet Harbor Line S1 E15 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "frozen-246",
+   "input": "Violet Harbor Line 01x16.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "frozen-247",
+   "input": "Violet Harbor Line S01E14 (14).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 14,
+    "absoluteEpisode": 14,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "frozen-248",
+   "input": "Violet Harbor Line S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "frozen-249",
+   "input": "Violet Harbor Line - 14.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "frozen-250",
+   "input": "Violet Harbor Line 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "frozen-251",
+   "input": "Violet Harbor Line S01E14E15.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "frozen-252",
+   "input": "Violet Harbor Line S01E14 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 14,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "frozen-253",
+   "input": "[Lumen-Raws] Violet Harbor Line - 14 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 14,
+    "category": "series",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "frozen-254",
+   "input": "Violet Harbor Line - 02 - Paper Wings.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "frozen-255",
+   "input": "violet_harbor_line_ep02.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "frozen-256",
+   "input": "Violt Harbor Line - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "frozen-257",
+   "input": "Violet Harbor Line Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "frozen-258",
+   "input": "【Kumo-Subs】Violet Harbor Line - 02【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:violet-harbor-line",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "frozen-259",
+   "input": "Totally Unknown Title - 03 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": null,
+    "outcome": "none",
+    "episode": 3
+   },
+   "tags": [
+    "unknown_title"
+   ]
+  },
+  {
+   "id": "frozen-260",
+   "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": null,
+    "outcome": "none"
+   },
+   "tags": [
+    "too_long"
+   ]
+  }
+ ]
+}

@@ -58,7 +58,7 @@ function entry(root, item, synthetic) {
   }
   let parent = work;
   if (item.category === 'series') {
-    const season = group(work, 'season:' + item.season, item.season ? 'Season ' + item.season : 'Unknown season');
+    const season = group(work, 'season:' + item.season, item.season != null ? 'Season ' + item.season : 'Unknown season');
     const caption = [item.episode ? 'Episode ' + item.episode : 'Unknown episode', item.episodeTitle].filter(Boolean).join(' · ');
     parent = group(season, item.slotKey ?? item.key, caption);
   } else if (item.edition) {
