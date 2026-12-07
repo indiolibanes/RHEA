@@ -107,9 +107,11 @@ function tokenize(clean, limits) {
   return { tokens, groups, extension };
 }
 
-export function parseName(input, { limits = defaultLimits } = {}) {
+export function parseName(input, { limits = defaultLimits, version = rulesVersion } = {}) {
+  if (![rulesVersion, 'rules-2'].includes(version)) throw new RangeError('Unsupported parser version');
+  const conservative = version === 'rules-2';
   const normalized = normalize(input, limits);
-  if (!normalized.ok) return { ok: false, reason: normalized.reason, version: rulesVersion };
+  if (!normalized.ok) return { ok: false, reason: normalized.reason, version };
   const { clean } = normalized;
   const { tokens, groups, extension } = tokenize(clean, limits);
   const observations = [];
@@ -275,7 +277,7 @@ export function parseName(input, { limits = defaultLimits } = {}) {
     for (let at = text.indexOf('-'); at > 0 && at < text.length - 1; at = text.indexOf('-', at + 1)) {
       if (tagLike(text.slice(0, at).toLowerCase()) && /^[A-Za-z0-9][A-Za-z0-9-]{1,23}$/.test(text.slice(at + 1))) { dash = at; break; }
     }
-    if (dash > 0) {
+    if (dash > 0 && (!conservative || (mainTokens.length > 1 && !text.slice(dash + 1).split('-').some(word => tagLike(word.toLowerCase()))))) {
       const left = text.slice(0, dash).toLowerCase();
       const right = text.slice(dash + 1);
       {
@@ -310,7 +312,7 @@ export function parseName(input, { limits = defaultLimits } = {}) {
     const dashBefore = mainTokens[m - 1]?.token.text === '-';
     const restAreTags = mainTokens.slice(m + 1).every(({ token: t, index: i }) => used.has(i) || tagLike(t.lower) || t.text === '-');
     let match;
-    if (!hasEpisode && m > 0 && (dashBefore || restAreTags)) {
+    if (!hasEpisode && m > 0 && (dashBefore || (restAreTags && (!conservative || /^0\d/.test(token.lower))))) {
       // Scene style "Title.2020.1080p...": a year right before the tags is a year, never an episode.
       if (/^(?:19|20)\d{2}$/.test(token.lower) && !dashBefore && restAreTags && mainTokens.slice(m + 1).some(({ token: t }) => tagLike(t.lower))) {
         observe('year', Number(token.lower), 'scene_year', index);
@@ -349,7 +351,7 @@ export function parseName(input, { limits = defaultLimits } = {}) {
     const values = new Set(observations.filter(item => item.field === field).map(item => JSON.stringify(item.value)));
     if (values.size > 1) conflicts.push(field);
   }
-  return { ok: true, version: rulesVersion, normalizer: normalized.version, original: input, clean, flags: normalized.flags,
+  return { ok: true, version, normalizer: normalized.version, original: input, clean, flags: normalized.flags,
     suspicious: normalized.suspicious,
     title: title ? { text: title, folded, loose: looseKey(folded), numericKey: numericKey(folded),
       tokens: folded ? folded.split(' ') : [], start: titleTokens[0].start, end: titleTokens.at(-1).end } : null,

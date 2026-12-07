@@ -50,7 +50,7 @@ export async function interpret({ scopeKey, run, seq, occurrence, parsed, rankin
   const evidence = await evidenceDigest(occurrence);
   const physical = [occurrence.origin, occurrence.channelId, occurrence.topicId ?? 'directory', occurrence.messageId].join(':');
   const base = { scope: scopeKey, run, seq, message: occurrence.messageId };
-  const provenanceFor = (extra) => ({ method: recognizerMethod, version: recognizerVersion, rules: rulesVersion, normalizer: normalizerVersion,
+  const provenanceFor = (extra) => ({ method: recognizerMethod, version: recognizerVersion, rules: parsed.version, normalizer: normalizerVersion,
     ranking: rankingVersion, evidence: 'evidence:' + evidence, physical, scope: scopeKey, run, seq, sourceField: 'filename', ...extra });
   const assertions = [];
   const attributes = [];

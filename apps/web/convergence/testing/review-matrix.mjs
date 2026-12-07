@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { collectionImporter, scopeKey } from '../importer.mjs';
 import { meteredDb } from '../ingestion.mjs';
 import { recognizeScope } from '../recognition/recognize.mjs';
+import { reviewItem } from '../recognition/review.mjs';
 import { decide, fieldHistory } from '../recognition/store.mjs';
 import { scopePage } from '../view.mjs';
 import { materializePage } from '../recognition/project.mjs';
@@ -46,7 +47,7 @@ export async function reviewMatrix(a,b) {
     }
     return result;
   }
-  const run = (db,scope=scopes[0])=>recognizeScope({db,owner,scope,authorize:async()=>true,now:()=>200});
+  const run = (db,scope=scopes[0])=>recognizeScope({db,owner,scope,authorize:async()=>true,now:()=>200,mode:'persisted'});
   async function publish(scope,name='Fixture S01E02.mkv') {
     const g=++generation, key=scopeKey(scope);
     const observations = name ? [{origin:scope.origin,channelId:scope.channelId,topicId:scope.topicId,messageId:11,
@@ -228,6 +229,31 @@ export async function reviewMatrix(a,b) {
   same(await fieldHistory(b,keyB,11,'season',bob),{error:'denied'});
   results.push('concurrent identical delivery; D1-only revocation after failed CAS; hidden key parity');
   results.push('committed response withheld and recovered; budget exhaustion rolls back');
+  const computedScope = {...scopes[0], topicId: 73};
+  const computedKey = scopeKey(computedScope);
+  await b.prepare('INSERT INTO approved_scope(scope_key,approved_at,approved_by) VALUES(?,1,?)').bind(computedKey,owner).run();
+  await publish(computedScope);
+  const authorized = Object.assign(async () => true, { sources: async () => new Set([computedKey]) });
+  const recognition = await recognizeScope({db:b,owner,scope:computedScope,authorize:authorized,mode:'computed',now:()=>200});
+  assert.equal(recognition.outcome,'completed');
+  const reviewer = {...alice,sources:new Set([computedKey])};
+  const lazyHead = (await reviewItem(b,computedKey,11,reviewer)).fields.episode.head;
+  assert.equal(lazyHead.computed,true);
+  const common = {scopeKey:computedKey,messageId:11,field:'episode',expected:lazyHead.decision};
+  const confirm = {...common,action:'confirm',annotationId:lazyHead.annotation,decisionId:'dec:lazy-confirm'};
+  const runKey = await b.prepare('SELECT published_run FROM scope WHERE scope_key=?').bind(computedKey).first('published_run');
+  const suspended = barrier(a);
+  const correcting = decide(suspended.db,{...common,action:'correct',value:4,candidate:'fixture',run:runKey,
+    seq:0,decisionId:'dec:lazy-correct'},{...reviewer,principal:'bob'});
+  await suspended.reached;
+  let applied;
+  try { applied = await decide(b,confirm,reviewer); } finally { suspended.release(); }
+  same(await correcting,{error:'conflict'});
+  assert.equal(applied.outcome,'applied');
+  same(await decide(a,confirm,reviewer),{outcome:'applied',decision:applied.decision,replay:true});
+  same((await fieldHistory(b,computedKey,11,'episode',reviewer)).map(entry=>entry.kind),['recognizer','confirm']);
+  assert.equal(await b.prepare("SELECT count(*) AS n FROM review_receipt WHERE client_key='dec:lazy-correct'").first('n'),0);
+  results.push('computed head: concurrent correction suspended before batch; confirmation commits; losing materialization rolls back; lost response replays');
   same((await b.prepare('PRAGMA foreign_key_check').all()).results,[]);
   let integrityCheck='PASS';
   try { assert.equal(await b.prepare('PRAGMA integrity_check').first('integrity_check'),'ok'); }

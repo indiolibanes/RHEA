@@ -1,0 +1,231 @@
+{
+  "items": 5,
+  "perField": {
+    "work": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "expected": 4,
+      "predicted": 2,
+      "abstained": 2,
+      "precision": 1,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "coverage": 0.4,
+      "abstention": 0.5
+    },
+    "category": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "expected": 4,
+      "predicted": 2,
+      "abstained": 2,
+      "precision": 1,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "coverage": 0.4,
+      "abstention": 0.5
+    },
+    "season": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "expected": 1,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 0.2,
+      "abstention": 0
+    },
+    "episode": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 1,
+      "expected": 2,
+      "predicted": 2,
+      "abstained": 1,
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1": 0.5,
+      "coverage": 0.4,
+      "abstention": 0.5
+    },
+    "absoluteEpisode": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "edition": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "releaseGroup": {
+      "tp": 0,
+      "fp": 1,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 0,
+      "recall": null,
+      "f1": null,
+      "coverage": 0.2,
+      "abstention": null
+    }
+  },
+  "outcomes": {
+    "resolved": {
+      "weak": 2,
+      "resolved": 2
+    },
+    "none": {
+      "none": 1
+    }
+  },
+  "work": {
+    "candidateRecall": {
+      "at1": 1,
+      "at3": 1,
+      "at5": 1
+    },
+    "ambiguityRate": 0,
+    "ambiguityCorrect": 0,
+    "falseMerges": 0,
+    "falseSplits": 0,
+    "reviewerOverrides": 0
+  },
+  "structural": {
+    "unauthorizedDisclosures": 0,
+    "fabricatedConfirmations": 0
+  },
+  "calibration": [
+    {
+      "range": "[0.55, 0.65)",
+      "total": 0,
+      "accuracy": null
+    },
+    {
+      "range": "[0.65, 0.75)",
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "range": "[0.75, 0.85)",
+      "total": 0,
+      "accuracy": null
+    },
+    {
+      "range": "[0.85, 1)",
+      "total": 0,
+      "accuracy": null
+    }
+  ],
+  "errors": [
+    {
+      "id": "calibration1",
+      "input": "Platform 14.mkv",
+      "field": "work",
+      "expected": "work:platform-14",
+      "observed": null,
+      "type": "unnecessary_abstention",
+      "cause": "candidate below resolve threshold",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": 0.4436
+    },
+    {
+      "id": "calibration1",
+      "input": "Platform 14.mkv",
+      "field": "category",
+      "expected": "series",
+      "observed": null,
+      "type": "category_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "calibration1",
+      "input": "Platform 14.mkv",
+      "field": "episode",
+      "expected": null,
+      "observed": 14,
+      "type": "wrong_episode",
+      "cause": "value asserted where the label has none",
+      "severity": "medium",
+      "fix": "tighten the rule that produced the value",
+      "confidence": null
+    },
+    {
+      "id": "calibration2",
+      "input": "Platform 14 #10.mkv",
+      "field": "work",
+      "expected": "work:platform-14",
+      "observed": null,
+      "type": "unnecessary_abstention",
+      "cause": "candidate below resolve threshold",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": 0.5153
+    },
+    {
+      "id": "calibration2",
+      "input": "Platform 14 #10.mkv",
+      "field": "category",
+      "expected": "series",
+      "observed": null,
+      "type": "category_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "calibration2",
+      "input": "Platform 14 #10.mkv",
+      "field": "episode",
+      "expected": 10,
+      "observed": null,
+      "type": "episode_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "calibrationnoise",
+      "input": "hevc-720p-final.mkv",
+      "field": "releaseGroup",
+      "expected": null,
+      "observed": "720p-final",
+      "type": "release_confused",
+      "cause": "value asserted where the label has none",
+      "severity": "medium",
+      "fix": "tighten the rule that produced the value",
+      "confidence": null
+    }
+  ],
+  "digest": "4a0a365cec514422114a03bd44857247",
+  "deterministicReplay": true
+}

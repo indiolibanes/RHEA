@@ -4,6 +4,7 @@
 // revision and the incremental bookkeeping (recognition_input, recognition_run).
 import { validateAnnotation } from '../../../../docs/contracts/foundation-iv-annotation.mjs';
 import { annotationId, contractSchema, digestOf, evidenceDigest, recognizerMethod } from './assertions.mjs';
+import { annotationRow, computedField } from './computed.mjs';
 
 export const reviewMethod = 'human-review';
 export const reviewVersion = 'review-1';
@@ -147,14 +148,33 @@ export async function grantFor(db, scopeKey, context) {
     WHERE g.scope_key=? AND a.approved_by=? AND a.revoked_at IS NULL`).bind(scopeKey,context.owner).first('grant_id');
 }
 
+// Sources are selected by the host. Every selected grant is sampled again before disclosure.
+export async function sourceGrants(db, key, context, knownGrant = null) {
+  const sources = context.sources ?? new Set([key]);
+  if (!(sources instanceof Set) || sources.size > 200) return null;
+  const pins = new Map();
+  for (const scope of new Set([key, ...sources])) {
+    const generation = scope === key && knownGrant ? knownGrant : await grantFor(db,scope,context);
+    if (!generation) return null;
+    pins.set(scope,generation);
+  }
+  return pins;
+}
+export async function grantsCurrent(db, pins, context) {
+  for (const [scope, generation] of pins) if (await grantFor(db,scope,context) !== generation) return false;
+  return true;
+}
+
 // The server supplies identity, clock and verifier separately from the client payload.
 export async function decide(db, request, context) {
   const { scopeKey, messageId, field, expected = null, action, reason = null, decisionId: clientKey } = request;
   const grant = await grantFor(db, scopeKey, context);
-  if (!grant) return { error: 'denied' };
+  if (!grant || (context.expectedGrant && context.expectedGrant !== grant)) return { error: 'denied' };
+  const pins = await sourceGrants(db,scopeKey,context,grant);
+  if (!pins || pins.get(scopeKey) !== grant) return { error: 'denied' };
   const reviewer = context.principal;
   const at = context.now?.() ?? Date.now();
-  const finish = async result => (await grantFor(db, scopeKey, context)) === grant ? result : { error: 'denied' };
+  const finish = async result => await grantsCurrent(db,pins,context) ? result : { error: 'denied' };
   const common = ['scopeKey','messageId','field','expected','action','reason','decisionId'];
   const keys = action === 'correct' ? [...common,'candidate','value','run','seq'] : [...common,'annotationId'];
   if (Object.keys(request).some(key => !keys.includes(key)) || !decisionFields.includes(field) ||
@@ -186,8 +206,18 @@ export async function decide(db, request, context) {
   if (!row || row.removed_run !== null) return finish({ error: 'not_found' });
   const evidence = await evidenceDigest({ origin: row.origin, channelId: row.channel_id, topicId: row.topic_id, messageId, kind: row.kind,
     filename: row.filename, sizeBytes: row.size_bytes, albumId: row.album_id });
-  const current = await db.prepare(`SELECT h.decision_id, a.* FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
+  let current = await db.prepare(`SELECT h.decision_id, a.* FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
     JOIN annotation a ON a.annotation_id = d.annotation_id WHERE h.scope_key = ? AND h.message_id = ? AND h.field = ?`).bind(scopeKey, messageId, field).first();
+  // Foundation IV-B: no stored head, but the reviewer saw a computed one. It is recomputed here from the stored
+  // evidence and the reviewer's authorized alias sources; it must be exactly the head the reviewer saw. It is then
+  // materialized in the decision's own batch, fenced by the processing gate and the catalog revisions.
+  let computed = null;
+  if (!current && expected !== null) {
+    computed = await computedField(db, { scopeKey, row, field, sources: context.sources, rejectionsFor, at });
+    if (computed?.head.decisionId === expected && computed.evidence === evidence) {
+      current = { decision_id: expected, ...annotationRow(computed.head, { evidence, at }) };
+    } else computed = null;
+  }
   if ((current?.decision_id ?? null) !== expected) {
     const concurrent = await lookup();
     return concurrent ? replay(concurrent) : finish({error:'conflict'});
@@ -200,6 +230,9 @@ export async function decide(db, request, context) {
   } else {
     target = await db.prepare('SELECT * FROM annotation WHERE annotation_id = ? AND scope_key = ? AND message_id = ? AND field = ?')
       .bind(request.annotationId ?? '', scopeKey, messageId, field).first();
+    // A computed alternative (an ambiguous work, for instance) of the head the reviewer saw.
+    const alternative = computed?.entries.find(entry => entry.id === request.annotationId);
+    if (!target && alternative) target = annotationRow(alternative, { evidence, at });
     if (!target) return finish({ error: 'not_found' });
     // A decision is bound to the evidence it was made on: the target must be about the occurrence as it is now.
     if (target.evidence_digest !== evidence) return finish({ error: 'evidence_changed' });
@@ -222,6 +255,7 @@ export async function decide(db, request, context) {
       AND o.message_id=? AND o.removed_run IS NULL AND o.kind IS ? AND o.filename IS ? AND o.size_bytes IS ? AND o.album_id IS ?
       AND o.last_seen_at=? AND o.last_run=?)`).bind(scopeKey,scope.published_run,scope.published_seq,messageId,row.kind,row.filename,
         row.size_bytes,row.album_id,row.last_seen_at,row.last_run),
+    ...(computed ? [...computed.fences, ...computed.materialize] : []),
     // Compare-and-swap: the head must still be what the reviewer saw.
     expected === null ?
       db.prepare('INSERT INTO lease_fence (ok) SELECT 0 WHERE EXISTS (SELECT 1 FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = ?)')
@@ -246,7 +280,12 @@ export async function decide(db, request, context) {
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).bind(scopeKey, messageId, field, rejectedValue, evidence, decisionId));
   if (await grantFor(db,scopeKey,context) !== grant) return {error:'denied'};
   // Reserve conservatively inside the same batch, so a failed CAS consumes no budget.
-  statements.unshift(...budgetReservation(db,32,at,context.budget));
+  for (const [scope, generation] of pins) if (scope !== scopeKey) {
+    statements.unshift(db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS
+      (SELECT 1 FROM review_grant g JOIN approved_scope a USING(scope_key) WHERE g.scope_key=? AND g.grant_id=?
+        AND a.approved_by=? AND a.revoked_at IS NULL)`).bind(scope,generation,context.owner));
+  }
+  statements.unshift(...budgetReservation(db,32 + (computed?.entries.length ?? 0) * 12,at,context.budget));
   try {
     await db.batch(statements);
   } catch (error) {

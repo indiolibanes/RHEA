@@ -15,6 +15,12 @@ import { parseName } from './parse.mjs';
 import { rankCandidates } from './rank.mjs';
 import { recognitionLimits, recognizeScope, storeCatalog } from './recognize.mjs';
 import { decide } from './store.mjs';
+import { materializePage } from './project.mjs';
+import { reviewItem, reviewQueueGroups } from './review.mjs';
+import { searchTitles } from './search.mjs';
+import { clearIndexCache } from './computed.mjs';
+import { entityHead, logicalDecision } from '../resolution/registry.mjs';
+import { scopePage } from '../view.mjs';
 
 const owner = 'bench@example.invalid';
 const words = ['Synthetic', 'Harbor', 'Lantern', 'Comet', 'Orchard', 'Atlas', 'Meadow', 'Signal', 'Archive', 'Garden', 'Engine', 'Canal',
@@ -58,7 +64,7 @@ export async function pipelineBench(count, catalog, scope) {
 }
 
 // Storage costs on one scope of `count` occurrences.
-export async function storeBench(db, { count, scope, catalog, file }) {
+export async function storeBench(db, { count, scope, catalog, file, mode = 'computed' }) {
   const key = scopeKey(scope);
   await db.prepare('INSERT INTO approved_scope (scope_key, approved_at, approved_by) VALUES (?, 1, ?) ON CONFLICT DO NOTHING').bind(key, owner).run();
   let items = Array.from({ length: count }, (_, i) => [1000 + i * 2, benchName(i, catalog)]);
@@ -76,24 +82,42 @@ export async function storeBench(db, { count, scope, catalog, file }) {
   await storeCatalog(db, catalog, { owner });
   const size = async () => (file ? (await stat(file)).size : null);
   const results = [];
-  const measure = async (label, task) => {
+  const measure = async (label, task, { cold = false } = {}) => {
+    if (cold) clearIndexCache();
     const meter = meteredDb(db);
     const before = await size();
     const started = performance.now();
+    const heap = process.memoryUsage().heapUsed;
     const outcome = await task(meter.db);
-    if (!['completed','applied'].includes(outcome?.outcome)) throw new Error(label + ' did not complete: ' + JSON.stringify(outcome));
+    if (!['completed', 'applied', 'ok'].includes(outcome?.outcome)) throw new Error(label + ' did not complete: ' + JSON.stringify(outcome));
+    // rowsWritten is whatever the binding reports: SQLite change counts on the node:sqlite stand-in (no index
+    // entries), D1's rows_written on workerd (index entries included). Never compare the two as equivalent.
     results.push({ label, ms: Math.round(performance.now() - started), statements: meter.totals.statements, rowsWritten: meter.totals.rowsWritten,
       rowsRead: meter.totals.measuredStatements === meter.totals.statements ? meter.totals.rowsRead : null,
-      recognized: outcome?.recognized ?? null, storageDelta: before === null ? null : (await size()) - before });
+      recognized: outcome?.recognized ?? null, storageDelta: before === null ? null : (await size()) - before,
+      heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heap) / 1e5) / 10 });
   };
   const authorize = Object.assign(async () => true, { sources: async () => new Set([key]) });
   // Use a dedicated synthetic UTC day so previous ingestion scenarios cannot consume this fixture's budget.
   let fixtureTime = Date.UTC(2001, 0, 15);
   const now = () => ++fixtureTime;
-  const recognize = metered => recognizeScope({ db: metered, scope, authorize, owner, now, budget: { dailyRows: 1e12, reserve: 0 },
+  const context = { principal: 'bench', owner, now, budget: { dailyRows: 1e12, reserve: 0 }, authorized: async () => true, sources: new Set([key]) };
+  const recognize = metered => recognizeScope({ db: metered, scope, authorize, owner, now, mode, budget: { dailyRows: 1e12, reserve: 0 },
     limits: { ...recognitionLimits, itemsPerCall: 1e9, maxMillis: 1e9 } });
-  await measure('initial', recognize);
+  await measure('initial', recognize, { cold: true });
   await measure('rerun_unchanged', recognize);
+  const page = async metered => {
+    const view = await scopePage(metered, scope);
+    const fields = await materializePage(metered, { scope, items: view.items, authorized: true, sources: new Set([key]) });
+    return { outcome: fields.size ? 'ok' : 'empty' };
+  };
+  await measure('page_query_cold', page, { cold: true });
+  await measure('page_query_warm', page);
+  const queued = (await reviewQueueGroups(db, key, context)).groups[0];
+  await measure('review_queue', async metered => ({ outcome: (await reviewQueueGroups(metered, key, context)).groups ? 'ok' : 'error' }));
+  const target = queued?.first ?? 1000;
+  await measure('review_candidates', async metered => ({ outcome: (await reviewItem(metered, key, target, context)).fields ? 'ok' : 'error' }));
+  await measure('search', async metered => ({ outcome: (await searchTitles(metered, { scopes: [key], query: catalog[0].titles[0].text, limit: 20 }, context)).state }));
   items = [...items, [1000 + count * 2, benchName(count, catalog)]];
   await publish();
   await measure('new_1', recognize);
@@ -108,10 +132,42 @@ export async function storeBench(db, { count, scope, catalog, file }) {
     await metered.prepare("UPDATE recognition_input SET rules = 'rules-0' WHERE scope_key = ?").bind(key).run();
     return recognize(metered);
   });
-  const head = await db.prepare("SELECT h.decision_id, h.message_id, d.annotation_id FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id WHERE h.scope_key = ? AND h.field = 'work' LIMIT 1").bind(key).first();
-  await measure('human_correction', metered => decide(metered, { scopeKey: key, messageId: head.message_id, field: 'work', expected: head.decision_id,
-    action: 'confirm', annotationId: head.annotation_id, decisionId: 'dec:bench-1' }, { principal: 'bench', owner, now, budget:{dailyRows:1e12,reserve:0}, authorized: async () => true }));
+  const resolved = (await db.prepare("SELECT message_id FROM recognition_input WHERE scope_key = ? AND outcome = 'resolved' ORDER BY message_id LIMIT 2").bind(key).all()).results;
+  const confirm = async (metered, message, clientKey) => {
+    const item = await reviewItem(metered, key, message, context);
+    return decide(metered, { scopeKey: key, messageId: message, field: 'work', expected: item.fields.work.head.decision, action: 'confirm',
+      annotationId: item.fields.work.head.annotation, decisionId: clientKey }, context);
+  };
+  await measure('human_confirmation', metered => confirm(metered, resolved[0].message_id, 'dec:bench-1'));
+  await measure('human_correction', async metered => {
+    const item = await reviewItem(metered, key, resolved[0].message_id, context);
+    return decide(metered, { scopeKey: key, messageId: resolved[0].message_id, field: 'episode', expected: item.fields.episode?.head.decision ?? null,
+      action: 'correct', value: 99, candidate: 'candidate:bench', run: item.run, seq: item.seq, decisionId: 'dec:bench-2' }, context);
+  });
   await measure('replay', recognize);
+  // Merge and its undo between two promoted works.
+  await confirm(db, resolved[1].message_id, 'dec:bench-3');
+  const promoted = [];
+  for (const [index, row] of resolved.entries()) {
+    const head = await db.prepare("SELECT h.decision_id, a.value FROM annotation_head h JOIN annotation_decision d USING (decision_id) JOIN annotation a USING (annotation_id) WHERE h.scope_key = ? AND h.message_id = ? AND h.field = 'work' AND h.human = 1").bind(key, row.message_id).first();
+    const work = JSON.parse(head.value);
+    if (promoted.includes(work)) continue;
+    // Work keys of the synthetic catalog repeat across fixture scopes sharing one database (the Miniflare check runs
+    // both modes on one binding): an entity already registered is reused, never registered twice.
+    if (!(await entityHead(db, work))?.version) {
+      await logicalDecision(db, { scopeKey: key, entityId: work, op: 'promote', kind: 'work', basis: { messageId: row.message_id, decision: head.decision_id },
+        clientKey: 'lgd:bench-p' + index }, context);
+    }
+    promoted.push(work);
+  }
+  const version = async entity => (await entityHead(db, entity)).version;
+  if (promoted.length === 2 && (await entityHead(db, promoted[0])).state === 'active' && (await entityHead(db, promoted[1])).state === 'active') {
+    const merging = await version(promoted[1]);
+    await measure('merge', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'merge', target: promoted[0], expectedVersion: merging,
+      clientKey: 'lgd:bench-m' }, context));
+    await measure('restore', metered => logicalDecision(metered, { scopeKey: key, entityId: promoted[1], op: 'restore', expectedVersion: merging + 1,
+      clientKey: 'lgd:bench-r' }, context));
+  }
   return results;
 }
 
@@ -121,13 +177,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const count of sizes.length ? sizes : [500, 5000, 20_000, 50_000]) {
     const scope = { kind: 'publications', origin: 'primary', channelId: '77', topicId: 1 };
     const catalog = benchCatalog(scope);
-    const folder = await mkdtemp(join(tmpdir(), 'rhea-recognition-bench-'));
-    const file = join(folder, 'index.sqlite');
-    const local = localD1({ path: file, migrations: join(import.meta.dirname, '..', 'migrations'), queriesPerInvocation: 1e12 });
     const pipeline = await pipelineBench(count, catalog, scope);
-    const store = await storeBench(local.db, { count, scope, catalog, file });
-    local.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    console.log(JSON.stringify({ count, pipeline, store, bytes: (await stat(file)).size, rssMb: Math.round(process.memoryUsage().rss / 1e6) }));
-    await rm(folder, { recursive: true, force: true });
+    for (const mode of (process.env.RHEA_BENCH_MODES ?? 'persisted,computed').split(',')) {
+      const folder = await mkdtemp(join(tmpdir(), 'rhea-recognition-bench-'));
+      const file = join(folder, 'index.sqlite');
+      const local = localD1({ path: file, migrations: join(import.meta.dirname, '..', 'migrations'), queriesPerInvocation: 1e12 });
+      const store = await storeBench(local.db, { count, scope, catalog, file, mode });
+      local.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      const rows = Object.fromEntries(['annotation', 'annotation_decision', 'annotation_head', 'recognition_candidate', 'occurrence_attribute', 'recognition_input',
+        'review_transition'].map(table => [table, local.sqlite.prepare('SELECT count(*) AS n FROM ' + table).get().n]));
+      console.log(JSON.stringify({ count, mode, pipeline, store, rows, bytes: (await stat(file)).size, rssMb: Math.round(process.memoryUsage().rss / 1e6) }));
+      local.close?.();
+      await rm(folder, { recursive: true, force: true });
+    }
   }
 }
