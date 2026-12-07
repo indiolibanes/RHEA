@@ -38,7 +38,7 @@ export async function loadCatalog(db, sources) {
 
 export const computedVersion = 'computed-1';
 const cacheLimit = 8;
-const cache = new Map();
+let databases = new WeakMap();
 export const indexCacheStats = { hits: 0, misses: 0 };
 
 export async function catalogRevisions(db, sources) {
@@ -67,6 +67,8 @@ export async function aliasIndexFor(db, sources) {
   if (!(sources instanceof Set)) throw new TypeError('authorized source scopes are required');
   const revisions = await catalogRevisions(db, sources);
   const key = JSON.stringify(revisions);
+  let cache = databases.get(db);
+  if (!cache) databases.set(db, cache = new Map());
   const cached = cache.get(key);
   if (cached) {
     indexCacheStats.hits++;
@@ -80,7 +82,7 @@ export async function aliasIndexFor(db, sources) {
   while (cache.size > cacheLimit) cache.delete(cache.keys().next().value);
   return { index, revisions };
 }
-export const clearIndexCache = () => { cache.clear(); results.clear(); };
+export const clearIndexCache = () => { databases = new WeakMap(); results.clear(); };
 
 // The same alias digest recognizeScope records for a run.
 export const aliasDigestOf = index => digestOf(['aliases-1', [...index.aliases.keys()].sort()], 24);
@@ -91,7 +93,7 @@ const recognizerDecision = id => digestOf(['recognizer-1', id], 32).then(digest 
 // instance (one per exact authorized source set and catalog revisions), scope, published run and sequence, the
 // evidence digest inputs, the rejections on this and earlier evidence, and the limits. A new generation, catalog
 // revision, rejection or source set is simply a different key; entries are never shared across source sets.
-const resultLimit = 20_000;
+const resultLimit = 512;
 const results = new Map();
 const indexIds = new WeakMap();
 let nextIndexId = 1;

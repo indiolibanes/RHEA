@@ -36,6 +36,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/miniflare"
           npm install --prefix "$RUNNER_TEMP/miniflare" --no-audit --no-fund --no-save miniflare@4 > /dev/null
+          MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/review-workerd.mjs
           MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/miniflare-check.mjs
           MINIFLARE_DIR="$RUNNER_TEMP/miniflare" node convergence/testing/collection-bench.mjs
       - name: Test the isolated Telegram MTProto adapter

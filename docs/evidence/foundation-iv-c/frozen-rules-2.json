@@ -1,0 +1,246 @@
+{
+  "items": 14,
+  "perField": {
+    "work": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 3,
+      "expected": 11,
+      "predicted": 8,
+      "abstained": 3,
+      "precision": 1,
+      "recall": 0.7273,
+      "f1": 0.8421,
+      "coverage": 0.5714,
+      "abstention": 0.2727
+    },
+    "category": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 3,
+      "expected": 11,
+      "predicted": 8,
+      "abstained": 3,
+      "precision": 1,
+      "recall": 0.7273,
+      "f1": 0.8421,
+      "coverage": 0.5714,
+      "abstention": 0.2727
+    },
+    "season": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "expected": 1,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 0.0714,
+      "abstention": 0
+    },
+    "episode": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "expected": 4,
+      "predicted": 2,
+      "abstained": 2,
+      "precision": 1,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "coverage": 0.1429,
+      "abstention": 0.5
+    },
+    "absoluteEpisode": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "edition": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "releaseGroup": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "expected": 1,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 0.0714,
+      "abstention": 0
+    }
+  },
+  "outcomes": {
+    "resolved": {
+      "resolved": 8,
+      "weak": 3
+    },
+    "ambiguous": {
+      "ambiguous": 1
+    },
+    "none": {
+      "none": 2
+    }
+  },
+  "work": {
+    "candidateRecall": {
+      "at1": 1,
+      "at3": 1,
+      "at5": 1
+    },
+    "ambiguityRate": 0.0714,
+    "ambiguityCorrect": 1,
+    "falseMerges": 0,
+    "falseSplits": 0,
+    "reviewerOverrides": 0
+  },
+  "structural": {
+    "unauthorizedDisclosures": 0,
+    "fabricatedConfirmations": 0
+  },
+  "calibration": [
+    {
+      "range": "[0.55, 0.65)",
+      "total": 0,
+      "accuracy": null
+    },
+    {
+      "range": "[0.65, 0.75)",
+      "total": 6,
+      "accuracy": 1
+    },
+    {
+      "range": "[0.75, 0.85)",
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "range": "[0.85, 1)",
+      "total": 0,
+      "accuracy": null
+    }
+  ],
+  "errors": [
+    {
+      "id": "frozen2",
+      "input": "Room 27 #10.mkv",
+      "field": "work",
+      "expected": "work:room-27",
+      "observed": null,
+      "type": "unnecessary_abstention",
+      "cause": "candidate below resolve threshold",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": 0.478
+    },
+    {
+      "id": "frozen2",
+      "input": "Room 27 #10.mkv",
+      "field": "category",
+      "expected": "series",
+      "observed": null,
+      "type": "category_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "frozen2",
+      "input": "Room 27 #10.mkv",
+      "field": "episode",
+      "expected": 10,
+      "observed": null,
+      "type": "episode_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "frozen5",
+      "input": "Room 27 ep 3.5.mkv",
+      "field": "work",
+      "expected": "work:room-27",
+      "observed": null,
+      "type": "unnecessary_abstention",
+      "cause": "candidate below resolve threshold",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": 0.4392
+    },
+    {
+      "id": "frozen5",
+      "input": "Room 27 ep 3.5.mkv",
+      "field": "category",
+      "expected": "series",
+      "observed": null,
+      "type": "category_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "frozen5",
+      "input": "Room 27 ep 3.5.mkv",
+      "field": "episode",
+      "expected": 3.5,
+      "observed": null,
+      "type": "episode_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    },
+    {
+      "id": "frozen6",
+      "input": "Room 27 episódios 4-6.mkv",
+      "field": "work",
+      "expected": "work:room-27",
+      "observed": null,
+      "type": "unnecessary_abstention",
+      "cause": "candidate below resolve threshold",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": 0.394
+    },
+    {
+      "id": "frozen6",
+      "input": "Room 27 episódios 4-6.mkv",
+      "field": "category",
+      "expected": "series",
+      "observed": null,
+      "type": "category_missed",
+      "cause": "no rule matched this form",
+      "severity": "low",
+      "fix": "extend the parser rules (new version) if the form is common and unambiguous",
+      "confidence": null
+    }
+  ],
+  "digest": "1d932445907a0a1d0a4275537e443acc",
+  "deterministicReplay": true
+}

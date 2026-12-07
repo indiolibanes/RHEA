@@ -11,7 +11,7 @@
 import { digestOf, evidenceDigest } from './assertions.mjs';
 import { catalogRevisions } from './computed.mjs';
 import { normalize } from './normalize.mjs';
-import { grantFor } from './store.mjs';
+
 
 export const searchLimits = Object.freeze({ scopes: 200, page: 50, queryLength: 120 });
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -24,23 +24,32 @@ export async function searchTitles(db, { scopes, query, cursor = null, limit = 2
   if (!folded.ok || !folded.folded || folded.suspicious) return { state: 'invalid_request' };
   const prefix = folded.folded;
   const size = Math.max(1, Math.min(searchLimits.page, limit));
-  const grants = new Map();
-  for (const key of scopes) {
-    const grant = await grantFor(db, key, context);
-    if (!grant) return { state: 'denied' };
-    grants.set(key, grant);
+  if (!Number.isSafeInteger(limit) || limit < 1 || scopes.some(key => typeof key !== 'string' || !key || key.length > 240)) return { state: 'invalid_request' };
+  async function readGrants() {
+    if (typeof context?.principal !== 'string' || !context.principal.trim() || context.principal.length > 240 ||
+        typeof context.owner !== 'string' || !context.owner || typeof context.authorized !== 'function') return null;
+    try {
+      for (const key of scopes) if (await context.authorized(context.principal, key) !== true) return null;
+    } catch { return null; }
+    const rows = (await db.prepare(`SELECT g.scope_key, g.grant_id FROM review_grant g JOIN approved_scope a USING(scope_key)
+      WHERE a.approved_by=? AND a.revoked_at IS NULL AND g.scope_key IN (SELECT value FROM json_each(?)) ORDER BY g.scope_key`)
+      .bind(context.owner, JSON.stringify(scopes)).all()).results;
+    return rows.length === scopes.length ? new Map(rows.map(row => [row.scope_key, row.grant_id])) : null;
   }
+  const grants = await readGrants();
+  if (!grants) return { state: 'denied' };
   const fingerprint = async () => {
     const rows = (await db.prepare(`SELECT s.scope_key, s.published_run, s.published_seq, s.history_run, s.history_seq, s.available,
       coalesce(r.revision, 0) AS revision FROM scope s LEFT JOIN annotation_revision r USING (scope_key) WHERE s.scope_key IN (SELECT value FROM json_each(?))
       ORDER BY s.scope_key`).bind(JSON.stringify(scopes)).all()).results;
-    return digestOf(['search-1', prefix, rows.map(row => Object.values(row)), await catalogRevisions(db, context.sources ?? new Set())], 32);
+    return digestOf(['search-2', context.owner, context.principal, [...grants].sort(), size, prefix, rows.map(row => Object.values(row)), await catalogRevisions(db, context.sources ?? new Set())], 32);
   };
   const pinned = await fingerprint();
   let after = null;
   if (cursor !== null) {
     const state = decode(cursor);
-    if (!state || state.fp !== pinned) return { state: 'changed' };
+    if (!state || state.fp !== pinned || !Array.isArray(state.after) || state.after.length !== 3 ||
+        typeof state.after[0] !== 'string' || !grants.has(state.after[1]) || !Number.isSafeInteger(state.after[2])) return { state: 'changed' };
     after = state.after;
   }
   const states = (await db.prepare(`SELECT * FROM scope WHERE scope_key IN (SELECT value FROM json_each(?)) AND available = 1
@@ -73,8 +82,10 @@ export async function searchTitles(db, { scopes, query, cursor = null, limit = 2
   merged.sort(order);
   const comparable = boundary ? merged.filter(row => order(row, boundary) <= 0) : merged;
   const page = comparable.slice(0, size);
-  for (const [key, grant] of grants) if (await grantFor(db, key, context) !== grant) return { state: 'denied' };
-  if (await fingerprint() !== pinned) return { state: 'changed' };
+  const changed = await fingerprint() !== pinned;
+  const closing = await readGrants();
+  if (!closing || [...grants].some(([key, grant]) => closing.get(key) !== grant)) return { state: 'denied' };
+  if (changed) return { state: 'changed' };
   const last = comparable.length > size ? page.at(-1) : boundary;
   return { state: 'ok', items: page.map(row => ({ scopeKey: row.scope_key, messageId: row.message_id, title: row.title_key, filename: row.filename })),
     next: last ? encode({ fp: pinned, after: [last.title_key, last.scope_key, last.message_id] }) : null, scopesRead: reads.length };

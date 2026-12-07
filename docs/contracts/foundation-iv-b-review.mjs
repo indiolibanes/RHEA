@@ -10,7 +10,8 @@
 // - A response leaves the host only after the service's closing grant check passed (services return 'denied'
 //   otherwise); conflict and denial responses carry no head, annotation or decision identifiers.
 
-export const reviewContractVersion = 1;
+import { validLogicalRequest } from '../../apps/web/convergence/resolution/registry.mjs';
+export const reviewContractVersion = 2;
 
 export const operations = Object.freeze({
   queue: { method: 'GET', service: 'reviewQueueGroups', params: ['scopeKey', 'limit', 'after'], pagination: 'keyset (count, title)' },
@@ -69,17 +70,22 @@ export function validateRequest(operation, body) {
       return positive(body.messageId) && positive(body.until) && /^def:[\w-]{3,64}$/.test(body.clientKey ?? '') && optionalReason(body.reason);
     case 'batch':
       return /^[\w-]{3,40}$/.test(body.batchKey ?? '') && Array.isArray(body.items) && body.items.length > 0 && body.items.length <= limits.batchMax &&
-        body.items.every(item => item && positive(item.messageId) && fields.includes(item.field) && ['confirm', 'reject', 'correct'].includes(item.action) &&
-          !('scopeKey' in item) && !('decisionId' in item));
+        body.items.every(item => {
+          if (!item || typeof item !== 'object' || !['confirm','reject','correct'].includes(item.action) ||
+              ['scopeKey','decisionId'].some(key => Object.hasOwn(item, key))) return false;
+          const {action, ...fields} = item;
+          return validateRequest(action, {...fields, scopeKey: body.scopeKey, decisionId: 'dec:batch'});
+        });
     case 'entityDecision':
-      return text(body.entityId, 100) && /^lgd:[\w-]{3,64}$/.test(body.clientKey ?? '') && typeof body.op === 'string' && optionalReason(body.reason);
+      // Numbering and release require dedicated service adapters with additional evidence fences.
+      return !['numbering', 'release'].includes(body.op) && validLogicalRequest(body);
     default: return false;
   }
 }
 
 // Response shape of reviewItem (candidates/compare).
 export function validateReviewItem(item) {
-  if (!item || !text(item.scope) || !positive(item.message) || typeof item.fields !== 'object' || !Array.isArray(item.suggestions)) return false;
+  if (!item || !text(item.scope) || !positive(item.message) || (!item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields)) || !Array.isArray(item.suggestions)) return false;
   return Object.entries(item.fields).every(([field, entry]) => fields.includes(field) && entry?.head && text(entry.head.decision) &&
     text(entry.head.annotation) && states.annotation.includes(entry.head.state) && typeof entry.head.human === 'boolean' &&
     Array.isArray(entry.alternatives) && entry.alternatives.every(alternative => text(alternative.annotation) && states.annotation.includes(alternative.state)) &&
@@ -88,10 +94,10 @@ export function validateReviewItem(item) {
 
 // Response shape of decideBatch: every item appears in exactly one list, and 'complete' means all applied now.
 export function validateBatchReport(report, total) {
-  if (!report || !states.batch.includes(report.outcome) || report.total !== total) return false;
+  if (!positive(total) || total > limits.batchMax || !report || !states.batch.includes(report.outcome) || report.total !== total) return false;
   const lists = [report.applied, report.conflicts, report.failed, report.notExecuted];
-  if (!lists.every(Array.isArray)) return false;
+  if (!lists.every(list => Array.isArray(list) && list.every(item => item && Number.isSafeInteger(item.index)))) return false;
   const indexes = lists.flat().map(item => item.index).sort((a, b) => a - b);
   if (indexes.length !== total || indexes.some((index, position) => index !== position)) return false;
-  return report.outcome !== 'complete' || report.applied.every(item => item.outcome === 'applied');
+  return report.outcome !== 'complete' || report.applied.length === total && report.applied.every(item => item.outcome === 'applied');
 }

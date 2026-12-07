@@ -5,7 +5,7 @@
 // never a new release. Several occurrences (an A copy and a B copy) can be one version of one release; several
 // legitimate releases of one episode stay side by side. Similar files are not equivalent by similarity alone.
 import { digestOf } from '../recognition/assertions.mjs';
-import { currentEvidence, logicalDecision } from './registry.mjs';
+import { currentEvidence, evidenceFence, logicalDecision } from './registry.mjs';
 
 export const releaseKey = ({ work, group, source = null, resolution = null, edition = null }) =>
   digestOf(['release-1', work, String(group).toLowerCase(), source, resolution, edition], 24).then(digest => 'release:' + digest);
@@ -49,7 +49,7 @@ export async function confirmReleaseVersion(db, { scopeKey, workId, release, ver
     if (current && (current.kind !== 'release' || current.parent_id !== workId || current.state !== 'active')) return { error: 'conflict' };
     const evidence = await currentEvidence(db, scopeKey, messageId);
     if (!evidence) return { error: 'evidence_changed' };
-    const statements = [db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM logical_head WHERE entity_id = ? AND state = 'active')`)
+    const statements = [evidenceFence(db, scopeKey, evidence), db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM logical_head WHERE entity_id = ? AND state = 'active')`)
       .bind(workId), db.prepare(`INSERT INTO release_version (release_key, version, scope_key, message_id, evidence_digest, decision_id) VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(release, version, scopeKey, messageId, evidence.digest, decisionId)];
     return { statements, payload: { version, messageId, evidence: evidence.digest }, ...(!current && { create: { kind: 'release', parent: workId, attributes: {} } }) };

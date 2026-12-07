@@ -658,3 +658,33 @@ test('FULL, DELTA, rename, removal, reappearance and alias change keep decisions
   assert.deepEqual(await orphanEntities(s.db, key, s.context()), []);
   assert.equal((await s.materialized()).get(101).work.state, 'confirmed');
 });
+
+test('IV-C rejects invalid host payloads and inconsistent complete reports', () => {
+  const merge = {scopeKey:key,entityId:'work:first',target:'work:second',expectedVersion:1,op:'merge',clientKey:'lgd:merge'};
+  assert.ok(validateRequest('entityDecision',merge));
+  for (const invalid of [{...merge,owner:'other'},{...merge,target:null},{...merge,op:'constructor'}])
+    assert.equal(validateRequest('entityDecision',invalid),false);
+  const confirm = {messageId:1, action:'confirm', field:'episode', expected:null, annotationId:'ann:one'};
+  for (const invalid of [{...confirm,principal:'other'},{...confirm,annotationId:null},{...confirm,source:'alternate'}])
+    assert.equal(validateRequest('batch',{scopeKey:key,batchKey:'one',items:[invalid]}),false);
+  assert.equal(validateBatchReport({total:1,outcome:'complete',applied:[],conflicts:[{index:0}],failed:[],notExecuted:[]},1),false);
+});
+
+test('a promotion requires the current physical observation even if the human head survives', async () => {
+  const s = await setup();
+  await s.publish(library);
+  await s.recognize();
+  const decision = await confirmWork(s,101,'work:skies','dec:source');
+  await s.publish([[101,'An entirely different work.mkv']]);
+  assert.deepEqual(await logicalDecision(s.db,{scopeKey:key,entityId:'work:skies',op:'promote',kind:'work',
+    basis:{messageId:101,decision},clientKey:'lgd:stale'},s.context()),{error:'evidence_changed'});
+  assert.equal(s.count('logical_entity'),0);
+});
+
+test('rules-2 abstains on unmarked terminal numbers and technical-only trailers', async () => {
+  const {parseName} = await import('../convergence/recognition/parse.mjs');
+  for (const [name,field] of [['Gate 7.mkv','episode'],['x264-1080p-final.mkv','releaseGroup']]) {
+    assert.ok(parseName(name).observations.some(item => item.field === field));
+    assert.ok(!parseName(name,{version:'rules-2'}).observations.some(item => item.field === field));
+  }
+});

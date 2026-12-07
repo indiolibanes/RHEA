@@ -8,7 +8,7 @@
 import { foldText } from '../recognition/aliases.mjs';
 import { digestOf } from '../recognition/assertions.mjs';
 import { budgetReservation, grantFor } from '../recognition/store.mjs';
-import { currentEvidence } from './registry.mjs';
+import { currentEvidence, evidenceFence } from './registry.mjs';
 
 export const origins = ['primary', 'backup', 'optional'];
 export const correspondenceLimits = Object.freeze({ candidatesPerItem: 5, itemsPerCall: 2_000 });
@@ -64,13 +64,15 @@ export async function decideCorrespondence(db, { a, b, relation, state, clientKe
   if (existing) {
     const same = existing.b_scope === b.scopeKey && existing.b_message === b.messageId && existing.a_message === a.messageId && existing.relation === relation &&
       existing.state === state;
-    return recheck(same ? { outcome: 'applied', replay: true, correspondence: id } : { error: 'invalid_request' });
+    if (existing.a_evidence !== ea.digest || existing.b_evidence !== eb.digest) return recheck({ error: 'evidence_changed' });
+    return recheck(same && (JSON.parse(existing.basis).reason ?? null) === reason ? { outcome: 'applied', replay: true, correspondence: id } : { error: 'invalid_request' });
   }
   const basis = { sizeA: ea.row.size_bytes, sizeB: eb.row.size_bytes, sameName: stem(ea.row.filename) === stem(eb.row.filename), ...(reason && { reason }) };
   const fenceOf = (scopeKey, grant) => db.prepare(`INSERT INTO lease_fence (ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM review_grant g JOIN approved_scope s
     USING (scope_key) WHERE g.scope_key = ? AND g.grant_id = ? AND s.revoked_at IS NULL AND s.approved_by = ?)`).bind(scopeKey, grant, context.owner);
   try {
     await db.batch([...budgetReservation(db, 16, at, context.budget), fenceOf(a.scopeKey, grantA), fenceOf(b.scopeKey, grantB),
+      evidenceFence(db, a.scopeKey, ea), evidenceFence(db, b.scopeKey, eb),
       db.prepare(`INSERT INTO occurrence_correspondence (correspondence_id, a_scope, a_message, a_evidence, b_scope, b_message, b_evidence, relation, basis, state,
         principal, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, a.scopeKey, a.messageId, ea.digest, b.scopeKey, b.messageId, eb.digest, relation,
         JSON.stringify(basis), state, context.principal, at)]);
@@ -85,7 +87,9 @@ export async function decideCorrespondence(db, { a, b, relation, state, clientKe
 // Decisions about one occurrence whose other side the reader can see, on the current evidence of both sides. The
 // latest decision per pair wins; earlier ones are history.
 export async function correspondencesOf(db, { scopeKey, messageId }, context, visible) {
-  if (!await grantFor(db, scopeKey, context)) return { error: 'denied' };
+  const grant = await grantFor(db, scopeKey, context);
+  if (!grant) return { error: 'denied' };
+  const peers = new Map();
   const own = await currentEvidence(db, scopeKey, messageId);
   if (!own) return { error: 'evidence_changed' };
   const rows = (await db.prepare(`SELECT * FROM occurrence_correspondence WHERE (a_scope = ?1 AND a_message = ?2) OR (b_scope = ?1 AND b_message = ?2)
@@ -94,11 +98,15 @@ export async function correspondencesOf(db, { scopeKey, messageId }, context, vi
   for (const row of rows) {
     const mine = row.a_scope === scopeKey && row.a_message === messageId;
     const other = mine ? { scopeKey: row.b_scope, messageId: row.b_message, evidence: row.b_evidence } : { scopeKey: row.a_scope, messageId: row.a_message, evidence: row.a_evidence };
-    if ((mine ? row.a_evidence : row.b_evidence) !== own.digest || !visible.has(other.scopeKey) || !await grantFor(db, other.scopeKey, context)) continue;
+    if ((mine ? row.a_evidence : row.b_evidence) !== own.digest || !visible.has(other.scopeKey)) continue;
+    const peerGrant = await grantFor(db, other.scopeKey, context);
+    if (!peerGrant) continue;
+    peers.set(other.scopeKey, peerGrant);
     const otherNow = await currentEvidence(db, other.scopeKey, other.messageId);
     if (otherNow?.digest !== other.evidence) continue;
     latest.set(other.scopeKey + '#' + other.messageId, { other: { scopeKey: other.scopeKey, messageId: other.messageId }, relation: row.relation, state: row.state,
       decided: row.at });
   }
-  return (await grantFor(db, scopeKey, context)) ? [...latest.values()] : { error: 'denied' };
+  for (const [peer, pin] of peers) if (await grantFor(db, peer, context) !== pin) return { error: 'denied' };
+  return (await grantFor(db, scopeKey, context)) === grant ? [...latest.values()] : { error: 'denied' };
 }

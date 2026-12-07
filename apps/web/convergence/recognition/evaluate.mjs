@@ -23,8 +23,8 @@ export async function loadGold(version = 'v1') {
   return { catalog, splits };
 }
 
-export async function predict(item, index, catalog) {
-  const parsed = parseName(item.input);
+export async function predict(item, index, catalog, rules = 'rules-1') {
+  const parsed = parseName(item.input, { version: rules });
   const generated = parsed.ok ? generateCandidates(parsed, index) : { candidates: [] };
   const ranking = parsed.ok ? rankCandidates(generated, parsed, index) : { outcome: 'none', reason: parsed.reason, ranked: [] };
   const occurrence = { origin: 'primary', channelId: '900', topicId: 1, messageId: 1, kind: 'document', filename: item.input };
@@ -42,8 +42,8 @@ export async function predict(item, index, catalog) {
 
 const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
 
-export async function evaluate(items, catalog) {
-  const index = await buildAliasIndex(catalog.works, { authorized: new Set([catalog.visible, catalog.backup]) });
+export async function evaluate(items, catalog, rules = 'rules-1') {
+  const index = await buildAliasIndex(catalog.works, { rulesVersion: rules, authorized: new Set([catalog.visible, catalog.backup]) });
   const hiddenWorks = new Set(catalog.works.filter(work => work.sourceScope === catalog.hidden).map(work => work.workKey));
   const counts = Object.fromEntries(evaluatedFields.map(field => [field, { tp: 0, fp: 0, fn: 0, expected: 0, predicted: 0, abstained: 0 }]));
   const outcomes = {};
@@ -54,7 +54,7 @@ export async function evaluate(items, catalog) {
   let falseMerges = 0, unauthorized = 0, fabricated = 0, ambiguous = 0, ambiguityCorrect = 0, overrides = 0;
   const trace = [];
   for (const item of items) {
-    const result = await predict(item, index, catalog);
+    const result = await predict(item, index, catalog, rules);
     trace.push([item.id, result.outcome, result.predicted, result.ranked.map(entry => [entry.workKey, entry.score])]);
     const expected = item.expected;
     outcomes[expected.outcome] ??= {};

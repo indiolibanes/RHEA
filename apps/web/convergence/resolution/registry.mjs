@@ -28,7 +28,7 @@ export function validAttributes(attributes) {
   if (attributes === undefined) return true;
   if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) return false;
   return Object.entries(attributes).every(([name, value]) => {
-    const rule = attributeNames[name];
+    const rule = Object.hasOwn(attributeNames, name) && attributeNames[name];
     if (!rule) return false;
     if (Array.isArray(rule)) return rule.includes(value);
     if (rule === 'year') return Number.isSafeInteger(value) && value >= 1900 && value <= 2100;
@@ -63,11 +63,11 @@ export async function resolveEntity(db, entityId, scopes) {
   return { entity: current, state: 'redirect_limit', path };
 }
 
-function validRequest(request) {
+export function validLogicalRequest(request) {
   const { scopeKey, entityId, op, expectedVersion = null, clientKey, reason = null } = request ?? {};
   const allowed = { promote: ['kind', 'parentId', 'attributes', 'basis', 'legacyWorkId'], merge: ['target'], split: ['into', 'attributes', 'occurrences'],
     correct: ['attributes'], reject: [], restore: [], alias: ['aliasIds'], numbering: ['entry'], release: ['parentId', 'release'] }[op];
-  if (!allowed || typeof scopeKey !== 'string' || !scopeKey || !entityPattern.test(entityId ?? '') || typeof clientKey !== 'string' ||
+  if (!Array.isArray(allowed) || typeof scopeKey !== 'string' || !scopeKey || !entityPattern.test(entityId ?? '') || typeof clientKey !== 'string' ||
       !/^lgd:[\w-]{3,64}$/.test(clientKey) || (reason !== null && (typeof reason !== 'string' || reason.length > 500)) ||
       (expectedVersion !== null && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1))) return false;
   const common = ['scopeKey', 'entityId', 'op', 'expectedVersion', 'clientKey', 'reason'];
@@ -75,12 +75,12 @@ function validRequest(request) {
   if (JSON.stringify(request).length > registryLimits.payloadBytes) return false;
   switch (op) {
     case 'promote': return request.kind === 'work' && entityId.startsWith('work:') && expectedVersion === null && validAttributes(request.attributes) &&
-      Number.isSafeInteger(request.basis?.messageId) && typeof request.basis?.decision === 'string' &&
+      Object.keys(request.basis ?? {}).every(k => ['messageId', 'decision'].includes(k)) && request.basis?.messageId > 0 && Number.isSafeInteger(request.basis?.messageId) && typeof request.basis?.decision === 'string' &&
       (request.legacyWorkId === undefined || Number.isSafeInteger(request.legacyWorkId));
     case 'merge': return entityPattern.test(request.target ?? '') && request.target !== entityId && expectedVersion !== null;
     case 'split': return entityPattern.test(request.into ?? '') && request.into.split(':')[0] === entityId.split(':')[0] && request.into !== entityId &&
       validAttributes(request.attributes) && Array.isArray(request.occurrences) && request.occurrences.length <= registryLimits.splitOccurrences &&
-      request.occurrences.every(item => Number.isSafeInteger(item?.messageId) && item.messageId > 0) && expectedVersion !== null;
+      request.occurrences.every(item => Number.isSafeInteger(item?.messageId) && item.messageId > 0 && Object.keys(item).length === 1) && expectedVersion !== null;
     case 'correct': return validAttributes(request.attributes) && Object.keys(request.attributes ?? {}).length > 0 && expectedVersion !== null;
     case 'alias': return Array.isArray(request.aliasIds) && request.aliasIds.length > 0 && request.aliasIds.length <= registryLimits.aliasesPerDecision &&
       request.aliasIds.every(id => typeof id === 'string' && /^alias:[0-9a-f]{6,64}$/.test(id)) && expectedVersion !== null;
@@ -97,7 +97,7 @@ export async function logicalDecision(db, request, context, extra = null) {
   const grant = await grantFor(db, request?.scopeKey, context);
   if (!grant) return { error: 'denied' };
   const finish = async result => (await grantFor(db, request.scopeKey, context)) === grant ? result : { error: 'denied' };
-  if (!validRequest(request)) return finish({ error: 'invalid_request' });
+  if (!validLogicalRequest(request) || (['release', 'numbering'].includes(request.op) && typeof extra !== 'function')) return finish({ error: 'invalid_request' });
   const { scopeKey, entityId, op, expectedVersion = null, clientKey, reason = null } = request;
   const at = context.now?.() ?? Date.now();
   const hash = await digestOf(['logical-1', request], 64);
@@ -129,10 +129,13 @@ export async function logicalDecision(db, request, context, extra = null) {
 
   if (op === 'promote') {
     // The basis must be a current human confirmation of this very work key on a current occurrence of this scope.
-    const basis = await db.prepare(`SELECT a.value, a.state FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
+    const basis = await db.prepare(`SELECT a.value, a.state, a.evidence_digest FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id
       JOIN annotation a ON a.annotation_id = d.annotation_id WHERE h.scope_key = ? AND h.message_id = ? AND h.field = 'work' AND h.human = 1
       AND h.decision_id = ?`).bind(scopeKey, request.basis.messageId, request.basis.decision).first();
     if (!basis || basis.state !== 'confirmed' || JSON.parse(basis.value) !== entityId) return finish({ error: 'not_confirmed' });
+    const observed = await currentEvidence(db, scopeKey, request.basis.messageId);
+    if (!observed || observed.digest !== basis.evidence_digest) return finish({ error: 'evidence_changed' });
+    statements.push(evidenceFence(db, scopeKey, observed));
     if (current) return finish({ error: 'conflict' });
     statements.push(fence(db, `NOT EXISTS (SELECT 1 FROM annotation_head WHERE scope_key = ? AND message_id = ? AND field = 'work' AND human = 1
       AND decision_id = ?)`, scopeKey, request.basis.messageId, request.basis.decision));
@@ -252,8 +255,17 @@ export async function currentEvidence(db, scopeKey, messageId) {
   const row = await db.prepare('SELECT * FROM occurrence WHERE origin = ? AND channel_id = ? AND topic_id IS ? AND message_id = ? AND removed_run IS NULL')
     .bind(scope.origin, scope.channel_id, scope.topic_id, messageId).first();
   if (!row) return null;
-  return { row, digest: await evidenceDigest({ origin: row.origin, channelId: row.channel_id, topicId: row.topic_id, messageId, kind: row.kind,
+  return { row, scope, digest: await evidenceDigest({ origin: row.origin, channelId: row.channel_id, topicId: row.topic_id, messageId, kind: row.kind,
     filename: row.filename, sizeBytes: row.size_bytes, albumId: row.album_id }) };
+}
+
+export function evidenceFence(db, scopeKey, { row, scope }) {
+  return fence(db, `NOT EXISTS (SELECT 1 FROM scope s JOIN occurrence o USING (scope_key)
+    WHERE s.scope_key=? AND s.available=1 AND s.published_run=? AND s.published_seq=?
+    AND s.history_run=s.published_run AND s.history_seq=s.published_seq AND o.message_id=?
+    AND o.removed_run IS NULL AND o.kind IS ? AND o.filename IS ? AND o.size_bytes IS ?
+    AND o.album_id IS ? AND o.last_run=? AND o.last_seen_at=?)`, scopeKey, scope.published_run,
+    scope.published_seq, row.message_id, row.kind, row.filename, row.size_bytes, row.album_id, row.last_run, row.last_seen_at);
 }
 
 export { fence };

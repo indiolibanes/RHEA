@@ -4,7 +4,7 @@
 // before disclosing, exactly as decide() does.
 import { digestOf, evidenceDigest } from './assertions.mjs';
 import { aliasIndexFor, gateOpen, interpretOccurrence, occurrenceOf } from './computed.mjs';
-import { approvalFence, decide, decisionFields, grantFor, rejectionsFor } from './store.mjs';
+import { budgetReservation, decide, decisionFields, grantFor, rejectionsFor } from './store.mjs';
 
 export const reviewLimits = Object.freeze({ queuePage: 50, queueMax: 200, batchMax: 100, deferMaxMillis: 90 * 86_400_000 });
 const queueOutcomes = ['ambiguous', 'weak', 'refused', 'invalid'];
@@ -104,14 +104,19 @@ export function reviewItem(db, key, messageId, context) {
 // suggestion is never a decision: it does not confirm anything, and a value rejected on this evidence is excluded.
 export async function learnedSuggestions(db, key, titleKey, context, rejectedWorks = new Set()) {
   const scopes = [key, ...[...(context.sources ?? [])].filter(source => source !== key)];
-  const authorized = [];
-  for (const scope of scopes.slice(0, 32)) if (await grantFor(db, scope, context)) authorized.push(scope);
+  const pins = new Map();
+  for (const scope of scopes.slice(0, 32)) {
+    const grant = await grantFor(db, scope, context);
+    if (grant) pins.set(scope, grant);
+  }
+  const authorized = [...pins.keys()];
   if (!authorized.length) return [];
   const rows = await db.prepare(`SELECT a.value, count(*) AS n FROM recognition_input r
     JOIN annotation_head h ON h.scope_key = r.scope_key AND h.message_id = r.message_id AND h.field = 'work' AND h.human = 1
     JOIN annotation_decision d ON d.decision_id = h.decision_id JOIN annotation a ON a.annotation_id = d.annotation_id
     WHERE r.scope_key IN (SELECT value FROM json_each(?)) AND r.title_key = ? AND d.kind IN ('confirm', 'correct') AND a.state = 'confirmed'
     GROUP BY a.value ORDER BY n DESC, a.value LIMIT 5`).bind(JSON.stringify(authorized), titleKey).all();
+  for (const [scope, grant] of pins) if (await grantFor(db, scope, context) !== grant) return [];
   return rows.results.filter(row => !rejectedWorks?.has(row.value)).map(row => ({ work: JSON.parse(row.value), confirmations: row.n, basis: 'human_decisions' }));
 }
 
@@ -124,16 +129,20 @@ export async function deferItem(db, { scopeKey, messageId, until, reason = null,
       typeof clientKey !== 'string' || !/^def:[\w-]{3,64}$/.test(clientKey) || (reason !== null && (typeof reason !== 'string' || reason.length > 500))) {
     return { error: 'invalid_request' };
   }
-  const id = 'def:' + await digestOf(['defer-1', context.principal, scopeKey, clientKey], 32);
+  const id = 'def:' + await digestOf(['defer-2', context.principal, scopeKey, grant, clientKey], 32);
   const existing = await db.prepare('SELECT * FROM review_deferral WHERE deferral_id = ?').bind(id).first();
   if (existing) {
     const same = existing.message_id === messageId && existing.until_at === until && existing.reason === reason;
     return (await grantFor(db, scopeKey, context)) === grant ? (same ? { outcome: 'deferred', replay: true, deferral: id } : { error: 'invalid_request' }) : { error: 'denied' };
   }
   try {
-    await db.batch([approvalFence(db, scopeKey, context.owner), db.prepare(`INSERT INTO review_deferral (deferral_id, scope_key, message_id, principal, until_at, reason, at)
+    await db.batch([...budgetReservation(db, 8, at, context.budget),
+      db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM review_grant g
+        JOIN approved_scope a USING(scope_key) WHERE g.scope_key=? AND g.grant_id=? AND a.approved_by=? AND a.revoked_at IS NULL)`)
+        .bind(scopeKey,grant,context.owner), db.prepare(`INSERT INTO review_deferral (deferral_id, scope_key, message_id, principal, until_at, reason, at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, scopeKey, messageId, context.principal, until, reason, at)]);
   } catch (error) {
+    if (/review_quota/.test(String(error?.message))) return { error: 'waiting_quota' };
     if (/lease_lost/.test(String(error?.message))) return { error: 'denied' };
     throw error;
   }
@@ -148,7 +157,8 @@ export async function decideBatch(db, { scopeKey, batchKey, items }, context) {
   if (typeof batchKey !== 'string' || !/^[\w-]{3,40}$/.test(batchKey) || !Array.isArray(items) || !items.length || items.length > reviewLimits.batchMax) {
     return { error: 'invalid_request' };
   }
-  if (!await grantFor(db, scopeKey, context)) return { error: 'denied' };
+  const grant = await grantFor(db, scopeKey, context);
+  if (!grant) return { error: 'denied' };
   const report = { applied: [], conflicts: [], failed: [], notExecuted: [] };
   let stopped = null;
   for (const [index, item] of items.entries()) {
@@ -166,6 +176,7 @@ export async function decideBatch(db, { scopeKey, batchKey, items }, context) {
   // A replayed item whose decision was later superseded is reported as such, never as a current success.
   const current = report.applied.filter(item => item.outcome === 'applied').length;
   const outcome = current === items.length ? 'complete' : stopped ? 'stopped' : report.applied.length ? 'partial' : 'none_applied';
+  if (await grantFor(db, scopeKey, context) !== grant) return { error: 'denied' };
   return { outcome, total: items.length, ...report, ...(stopped && { stoppedBy: stopped }) };
 }
 
