@@ -688,3 +688,37 @@ test('rules-2 abstains on unmarked terminal numbers and technical-only trailers'
     assert.ok(!parseName(name,{version:'rules-2'}).observations.some(item => item.field === field));
   }
 });
+
+test('a split receipt recovers the plan after interruption and leaves associations untouched', async () => {
+  const s=await setup();
+  await s.publish(library);
+  await s.recognize();
+  const decision=await confirmWork(s,101,'work:skies','dec:split-basis');
+  await logicalDecision(s.db,{scopeKey:key,entityId:'work:skies',op:'promote',kind:'work',basis:{messageId:101,decision},clientKey:'lgd:start'},s.context());
+  const request={scopeKey:key,entityId:'work:skies',op:'split',expectedVersion:1,into:'work:new',occurrences:[{messageId:101}],clientKey:'lgd:plan'};
+  const first=await logicalDecision(s.db,request,s.context());
+  const retry=await logicalDecision(s.db,request,s.context());
+  assert.equal(first.separation,'planned');
+  assert.deepEqual(retry.plan,first.plan);
+  assert.equal((await reviewItem(s.db,key,101,s.context())).fields.work.head.value,'work:skies');
+});
+
+test('a computed search continuation is bound to the authenticated reviewer', async () => {
+  const s=await setup();
+  await s.publish(library);
+  await s.recognize();
+  const query={scopes:[key],query:'silent',limit:1};
+  const first=await searchTitles(s.db,query,s.context());
+  assert.ok(first.next);
+  assert.deepEqual(await searchTitles(s.db,{...query,cursor:first.next},s.context('another')), {state:'changed'});
+});
+
+test('a referenced alias source cannot contribute persisted ranking to a restricted review item', async () => {
+  const s=await setup({mode:'persisted'});
+  await s.publish(library);
+  await s.recognize();
+  const restricted=await reviewItem(s.db,key,101,s.context('reader',{sources:new Set()}));
+  assert.deepEqual(restricted.fields,{});
+  assert.equal(restricted.outcome,null);
+  assert.deepEqual(restricted.suggestions,[]);
+});

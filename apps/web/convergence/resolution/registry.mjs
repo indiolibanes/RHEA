@@ -52,8 +52,11 @@ export async function resolveEntity(db, entityId, scopes) {
   const path = [entityId];
   let current = entityId;
   for (let depth = 0; depth < registryLimits.redirectDepth; depth++) {
-    const row = await db.prepare(`SELECT h.state, h.redirect, d.scope_key FROM logical_head h JOIN logical_decision d ON d.decision_id = h.decision_id
+    const row = await db.prepare(`SELECT h.state, h.redirect, d.scope_key, e.scope_key AS origin_scope, t.scope_key AS target_scope FROM logical_head h JOIN logical_decision d ON d.decision_id = h.decision_id JOIN logical_entity e ON e.entity_id=h.entity_id LEFT JOIN logical_entity t ON t.entity_id=h.redirect
       WHERE h.entity_id = ?`).bind(current).first();
+    if (row && (!scopes.has(row.scope_key) || !scopes.has(row.origin_scope) || (row.redirect && !scopes.has(row.target_scope)))) {
+      return { entity: current, state: 'unregistered', path };
+    }
     if (!row || row.state !== 'merged' || !scopes.has(row.scope_key) || path.includes(row.redirect)) {
       return { entity: current, state: row?.state ?? 'unregistered', path };
     }
@@ -96,7 +99,17 @@ export function validLogicalRequest(request) {
 export async function logicalDecision(db, request, context, extra = null) {
   const grant = await grantFor(db, request?.scopeKey, context);
   if (!grant) return { error: 'denied' };
-  const finish = async result => (await grantFor(db, request.scopeKey, context)) === grant ? result : { error: 'denied' };
+  const pins = new Map([[request.scopeKey, grant]]);
+  async function pin(scope) {
+    if (pins.has(scope)) return true;
+    const value = await grantFor(db, scope, context);
+    if (value) pins.set(scope, value);
+    return Boolean(value);
+  }
+  const finish = async result => {
+    for (const [scope, generation] of pins) if (await grantFor(db, scope, context) !== generation) return { error: 'denied' };
+    return result;
+  };
   if (!validLogicalRequest(request) || (['release', 'numbering'].includes(request.op) && typeof extra !== 'function')) return finish({ error: 'invalid_request' });
   const { scopeKey, entityId, op, expectedVersion = null, clientKey, reason = null } = request;
   const at = context.now?.() ?? Date.now();
@@ -104,14 +117,19 @@ export async function logicalDecision(db, request, context, extra = null) {
   const lookup = () => db.prepare(`SELECT r.*, h.decision_id AS head FROM logical_receipt r JOIN logical_decision d ON d.decision_id = r.decision_id
     LEFT JOIN logical_head h ON h.entity_id = d.entity_id WHERE r.principal = ? AND r.scope_key = ? AND r.client_key = ?`)
     .bind(context.principal, scopeKey, clientKey).first();
+  const splitPlan = () => ({ separation: 'planned', plan: request.occurrences.map(item => ({
+    messageId: item.messageId, field: 'work', action: 'correct', value: request.into
+  })) });
   const replay = receipt => finish(receipt.grant_id !== grant ? { error: 'denied' } : receipt.request_hash !== hash ? { error: 'invalid_request' } :
-    { outcome: receipt.head === receipt.decision_id ? 'applied' : 'superseded', replay: true, decision: receipt.decision_id });
+    { outcome: receipt.head === receipt.decision_id ? 'applied' : 'superseded', replay: true, decision: receipt.decision_id, ...(op === 'split' && receipt.head === receipt.decision_id && splitPlan()) });
+  const current = await entityHead(db, entityId);
+  if (current && !await pin(current.scope_key)) return { error: 'not_found' };
+  for (const id of [request.target, request.parentId, current?.redirect].filter(Boolean)) {
+    const related = await entityHead(db, id);
+    if (!related || !await pin(related.scope_key)) return { error: 'not_found' };
+  }
   const existing = await lookup();
   if (existing) return replay(existing);
-
-  const current = await entityHead(db, entityId);
-  // Every scope whose data the decision touches must be authorized for this principal now.
-  if (current && current.scope_key !== scopeKey && !await grantFor(db, current.scope_key, context)) return finish({ error: 'denied' });
   if ((current?.version ?? null) !== expectedVersion) return finish({ error: 'conflict' });
   if (op === 'release' ? false : op !== 'promote' && !current) return finish({ error: 'not_found' });
   const decisionId = 'lgd:' + crypto.randomUUID();
@@ -167,7 +185,8 @@ export async function logicalDecision(db, request, context, extra = null) {
     payload = { attributes: request.attributes };
   } else if (op === 'split') {
     if (current.state !== 'active') return finish({ error: 'conflict' });
-    if (await entityHead(db, request.into)) return finish({ error: 'conflict' });
+    const occupied = await entityHead(db, request.into);
+    if (occupied) return finish({ error: await pin(occupied.scope_key) ? 'conflict' : 'not_found' });
     target = request.into;
     payload = { into: request.into, occurrences: request.occurrences.map(item => item.messageId), attributes: request.attributes ?? {} };
     created = createEntity(request.into, current.kind, current.parent_id, request.attributes, null);
@@ -177,6 +196,10 @@ export async function logicalDecision(db, request, context, extra = null) {
     if (rows.length !== new Set(request.aliasIds).size || rows.some(row => row.retired_at !== null)) return finish({ error: 'not_found' });
     // An alias from a source the principal cannot see can never be bound (nor reveal that it exists).
     if (!(context.sources instanceof Set) || rows.some(row => !context.sources.has(row.source_scope))) return finish({ error: 'not_found' });
+    for (const row of rows) {
+      if (!await pin(row.source_scope)) return { error: 'not_found' };
+      statements.push(fence(db, 'NOT EXISTS (SELECT 1 FROM recognition_alias WHERE alias_id=? AND source_scope=? AND retired_at IS NULL)', row.alias_id, row.source_scope));
+    }
     if (current.state !== 'active') return finish({ error: 'conflict' });
     payload = { aliases: [...request.aliasIds].sort() };
   }
@@ -209,6 +232,7 @@ export async function logicalDecision(db, request, context, extra = null) {
     db.prepare(`INSERT INTO logical_head (entity_id, decision_id, version, state, redirect) VALUES (?, ?, 1, 'active', NULL)`).bind(request.into, splitId));
   }
   if (await grantFor(db, scopeKey, context) !== grant) return { error: 'denied' };
+  for (const [scope, generation] of pins) if (scope !== scopeKey) statements.unshift(grantFence(db, scope, generation, context.owner));
   statements.unshift(...budgetReservation(db, 16 + statements.length * 4, at, context.budget));
   try {
     await db.batch(statements);
@@ -220,9 +244,7 @@ export async function logicalDecision(db, request, context, extra = null) {
     if (!/lease_lost|constraint/i.test(String(error?.message))) throw error;
     return finish({ error: 'conflict' });
   }
-  return finish({ outcome: 'applied', decision: decisionId, version, state, ...(op === 'split' && {
-    // The occurrences move by ordinary per-occurrence decisions (correct work -> into), each with its own CAS.
-    plan: request.occurrences.map(item => ({ messageId: item.messageId, field: 'work', action: 'correct', value: request.into })) }) });
+  return finish({ outcome: 'applied', decision: decisionId, version, state, ...(op === 'split' && splitPlan()) });
 }
 
 // Entity view for review: current state, effective attributes (creation + corrections, latest wins), aliases from
@@ -233,18 +255,40 @@ export async function entityView(db, entityId, context, { scopes = new Set() } =
   const grant = await grantFor(db, row.scope_key, context);
   if (!grant) return { error: 'not_found' };
   const history = (await db.prepare('SELECT * FROM logical_decision WHERE entity_id = ? ORDER BY version, at').bind(entityId).all()).results;
+  const dependencies = new Set([row.scope_key, ...history.map(item => item.scope_key)]);
+  const related = [...new Set([row.parent_id, ...history.map(item => item.target_id)].filter(Boolean))];
+  if (related.length) {
+    const entities = (await db.prepare('SELECT scope_key FROM logical_entity WHERE entity_id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(related)).all()).results;
+    for (const entity of entities) dependencies.add(entity.scope_key);
+  }
+  const aliasSources = (await db.prepare(`SELECT DISTINCT a.source_scope FROM logical_alias l JOIN recognition_alias a USING(alias_id)
+    WHERE l.entity_id=?`).bind(entityId).all()).results;
+  for (const {source_scope} of aliasSources) {
+    if (context.sources?.has(source_scope)) dependencies.add(source_scope);
+  }
+  const generations = new Map([[row.scope_key,grant]]);
+  for (const scope of new Set([...dependencies, ...scopes])) {
+    if (generations.has(scope)) continue;
+    const generation = await grantFor(db,scope,context);
+    if (generation) generations.set(scope,generation);
+    else if (dependencies.has(scope)) return { error: 'not_found' };
+  }
   const attributes = { ...JSON.parse(row.attributes) };
   for (const decision of history) if (decision.op === 'correct') Object.assign(attributes, JSON.parse(decision.payload).attributes);
   const aliases = (await db.prepare(`SELECT DISTINCT a.alias_id, a.text, a.kind, a.source_scope, a.rules_version FROM logical_alias l
     JOIN recognition_alias a USING (alias_id) WHERE l.entity_id = ? AND a.retired_at IS NULL ORDER BY a.alias_id`).bind(entityId).all()).results
     .filter(alias => context.sources instanceof Set && context.sources.has(alias.source_scope))
     .map(alias => ({ alias: alias.alias_id, text: alias.text, kind: alias.kind, rules: alias.rules_version }));
-  const resolved = await resolveEntity(db, entityId, new Set([row.scope_key, ...scopes]));
-  if (await grantFor(db, row.scope_key, context) !== grant) return { error: 'not_found' };
+  const resolved = await resolveEntity(db, entityId, new Set(generations.keys()));
+  for (const [scope, generation] of generations) if (await grantFor(db, scope, context) !== generation) return { error: 'not_found' };
+  const visibleAliasIds = new Set(aliases.map(item => item.alias));
+  const visibleHistory = history.filter(item => item.op !== 'alias' || JSON.parse(item.payload).aliases.every(id => visibleAliasIds.has(id)));
+  const visibleDecisions = new Set(visibleHistory.map(item => item.decision_id));
   return { entity: entityId, kind: row.kind, parent: row.parent_id, state: row.state, version: row.version, attributes, aliases,
     resolved: resolved.entity, path: resolved.path,
-    history: history.map(decision => ({ decision: decision.decision_id, op: decision.op, target: decision.target_id, version: decision.version,
-      previous: decision.previous, principal: decision.principal, at: decision.at, payload: JSON.parse(decision.payload) })) };
+    history: visibleHistory.map(decision => ({ decision: decision.decision_id, op: decision.op, target: decision.target_id, version: decision.version,
+      previous: visibleDecisions.has(decision.previous) ? decision.previous : null, principal: decision.principal, at: decision.at, payload: JSON.parse(decision.payload) })) };
 }
 
 // The physical evidence digest of a current occurrence of a scope (null if not current).

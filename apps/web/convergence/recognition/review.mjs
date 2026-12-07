@@ -3,8 +3,8 @@
 // sources: Set of currently authorized alias source scopes } and proves the scope grant before reading and again
 // before disclosing, exactly as decide() does.
 import { digestOf, evidenceDigest } from './assertions.mjs';
-import { aliasIndexFor, gateOpen, interpretOccurrence, occurrenceOf } from './computed.mjs';
-import { budgetReservation, decide, decisionFields, grantFor, rejectionsFor } from './store.mjs';
+import { aliasDigestOf, aliasIndexFor, gateOpen, interpretOccurrence, occurrenceOf } from './computed.mjs';
+import { budgetReservation, decide, decisionFields, grantFor, grantsCurrent, sourceGrants, rejectionsFor } from './store.mjs';
 
 export const reviewLimits = Object.freeze({ queuePage: 50, queueMax: 200, batchMax: 100, deferMaxMillis: 90 * 86_400_000 });
 const queueOutcomes = ['ambiguous', 'weak', 'refused', 'invalid'];
@@ -12,11 +12,17 @@ const queueOutcomes = ['ambiguous', 'weak', 'refused', 'invalid'];
 const queuePredicate = `(outcome IN ('ambiguous', 'weak', 'refused', 'invalid') OR reevaluation IS NOT NULL)`;
 
 const guarded = async (db, key, context, read) => {
-  const grant = await grantFor(db, key, context);
-  if (!grant) return { error: 'denied' };
-  const value = await read(grant);
-  return (await grantFor(db, key, context)) === grant ? value : { error: 'denied' };
+  const pins = await sourceGrants(db,key,context);
+  if (!pins) return { error: 'denied' };
+  const value = await read();
+  return await grantsCurrent(db,pins,context) ? value : { error: 'denied' };
 };
+
+async function visibleCatalogDigest(db,key,context) {
+  const {index} = await aliasIndexFor(db,context.sources ?? new Set([key]));
+  return aliasDigestOf(index);
+}
+const eligibleRun = `recognition_id IN (SELECT recognition_id FROM recognition_run WHERE scope_key=? AND alias_digest=?)`;
 
 // The queue, grouped by the folded title the recognizer read, largest groups first: one decision about a title
 // usually settles many occurrences. Deferred items (until a future time) are left out. Keyset pagination on
@@ -27,12 +33,12 @@ export function reviewQueueGroups(db, key, context, { limit = reviewLimits.queue
     const size = Math.max(1, Math.min(reviewLimits.queueMax, limit));
     const rows = await db.prepare(`SELECT coalesce(title_key, '') AS title, count(*) AS n, min(message_id) AS first,
         group_concat(DISTINCT outcome) AS outcomes, sum(reevaluation IS NOT NULL) AS reevaluations
-      FROM recognition_input r WHERE scope_key = ? AND ${queuePredicate}
+      FROM recognition_input r WHERE scope_key = ? AND ${eligibleRun} AND ${queuePredicate}
         AND NOT EXISTS (SELECT 1 FROM review_deferral f WHERE f.scope_key = r.scope_key AND f.message_id = r.message_id AND f.until_at > ?
           AND f.at = (SELECT max(at) FROM review_deferral g WHERE g.scope_key = r.scope_key AND g.message_id = r.message_id))
       GROUP BY coalesce(title_key, '')
       HAVING ? IS NULL OR n < ? OR (n = ? AND title > ?)
-      ORDER BY n DESC, title LIMIT ?`).bind(key, now, after?.n ?? null, after?.n ?? null, after?.n ?? null, after?.title ?? '', size + 1).all();
+      ORDER BY n DESC, title LIMIT ?`).bind(key, key, await visibleCatalogDigest(db,key,context), now, after?.n ?? null, after?.n ?? null, after?.n ?? null, after?.title ?? '', size + 1).all();
     const groups = rows.results.slice(0, size).map(row => ({ title: row.title || null, count: row.n, first: row.first,
       reasons: [...new Set([...String(row.outcomes ?? '').split(',').filter(Boolean).map(reasonOf), ...(row.reevaluations ? ['reevaluation'] : [])])].sort() }));
     const last = groups.at(-1);
@@ -45,8 +51,8 @@ const reasonOf = outcome => ({ ambiguous: 'ambiguity', weak: 'weak_match', refus
 export function reviewGroupItems(db, key, title, context, { limit = reviewLimits.queuePage, after = 0 } = {}) {
   return guarded(db, key, context, async () => {
     const rows = await db.prepare(`SELECT message_id, outcome, reason, reevaluation, updated_at FROM recognition_input WHERE scope_key = ?
-      AND title_key IS ? AND ${queuePredicate} AND message_id > ? ORDER BY message_id LIMIT ?`)
-      .bind(key, title, after, Math.max(1, Math.min(reviewLimits.queueMax, limit))).all();
+      AND title_key IS ? AND ${eligibleRun} AND ${queuePredicate} AND message_id > ? ORDER BY message_id LIMIT ?`)
+      .bind(key, title, key, await visibleCatalogDigest(db,key,context), after, Math.max(1, Math.min(reviewLimits.queueMax, limit))).all();
     return rows.results.map(row => ({ message: row.message_id, outcome: row.outcome, reason: row.reason,
       reevaluation: row.reevaluation ? JSON.parse(row.reevaluation) : null, updatedAt: row.updated_at }));
   });
@@ -67,13 +73,16 @@ export function reviewItem(db, key, messageId, context) {
     const occurrence = occurrenceOf(null, row);
     const evidence = await evidenceDigest(occurrence);
     const input = await db.prepare('SELECT * FROM recognition_input WHERE scope_key = ? AND message_id = ?').bind(key, messageId).first();
+    const visibleDigest = await visibleCatalogDigest(db,key,context);
+    const matchesRun = input && await db.prepare('SELECT 1 FROM recognition_run WHERE recognition_id=? AND alias_digest=?')
+      .bind(input.recognition_id,visibleDigest).first();
     const stored = await db.prepare(`SELECT h.field, h.decision_id, h.human, d.kind, a.annotation_id, a.value, a.state, a.confidence, a.evidence_digest
       FROM annotation_head h JOIN annotation_decision d ON d.decision_id = h.decision_id JOIN annotation a ON a.annotation_id = d.annotation_id
       WHERE h.scope_key = ? AND h.message_id = ?`).bind(key, messageId).all();
     const rejected = (await rejectionsFor(db, key, new Map([[messageId, evidence]]))).get(messageId);
     const fields = {};
     for (const head of stored.results) {
-      if (head.evidence_digest !== evidence || (head.human === 0 && input?.mode === 'computed')) continue;
+      if (!matchesRun || head.evidence_digest !== evidence || (head.human === 0 && input?.mode === 'computed')) continue;
       fields[head.field] = { head: { decision: head.decision_id, annotation: head.annotation_id, value: JSON.parse(head.value), state: head.state,
         confidence: head.confidence, human: head.human === 1, kind: head.kind }, alternatives: [] };
     }
@@ -94,9 +103,9 @@ export function reviewItem(db, key, messageId, context) {
       const values = rejected.same.get(field);
       if (values?.size) fields[field].rejected = [...values].map(value => JSON.parse(value)).sort();
     }
-    return { scope: key, message: messageId, filename: row.filename, outcome: input?.outcome ?? null, mode: input?.mode ?? null,
+    return { scope: key, message: messageId, filename: row.filename, outcome: computed?.outcome ?? (matchesRun ? input.outcome : null), mode: input?.mode ?? null,
       run: scope.published_run, seq: scope.published_seq, fields,
-      suggestions: input?.title_key ? await learnedSuggestions(db, key, input.title_key, context, rejected.same.get('work')) : [] };
+      suggestions: matchesRun && input?.title_key ? await learnedSuggestions(db, key, input.title_key, context, rejected.same.get('work')) : [] };
   });
 }
 
@@ -165,7 +174,7 @@ export async function decideBatch(db, { scopeKey, batchKey, items }, context) {
     const identity = { index, scopeKey, messageId: item?.messageId, field: item?.field, expected: item?.expected ?? null };
     if (stopped) { report.notExecuted.push({ ...identity, reason: stopped }); continue; }
     if (!item || typeof item !== 'object' || !decisionFields.includes(item.field)) { report.failed.push({ ...identity, error: 'invalid_request' }); continue; }
-    const result = await decide(db, { ...item, scopeKey, decisionId: `dec:${batchKey}-${index}` }, context);
+    const result = await decide(db, { ...item, scopeKey, decisionId: `dec:${batchKey}-${index}` }, {...context, expectedGrant: grant});
     if (result.outcome) report.applied.push({ ...identity, decision: result.decision, outcome: result.outcome, replay: result.replay === true });
     else if (result.error === 'conflict') report.conflicts.push({ ...identity, error: 'conflict' });
     else if (result.error === 'denied' || result.error === 'waiting_quota') {

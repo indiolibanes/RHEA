@@ -10,7 +10,7 @@
 // - A response leaves the host only after the service's closing grant check passed (services return 'denied'
 //   otherwise); conflict and denial responses carry no head, annotation or decision identifiers.
 
-import { validLogicalRequest } from '../../apps/web/convergence/resolution/registry.mjs';
+import { validLogicalRequest, entityPattern } from '../../apps/web/convergence/resolution/registry.mjs';
 export const reviewContractVersion = 2;
 
 export const operations = Object.freeze({
@@ -51,9 +51,33 @@ const text = (value, max = 240) => typeof value === 'string' && value.trim().len
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const optionalReason = value => value === undefined || value === null || text(value, limits.reasonLength);
 
+// The host decodes integer parameters and the opaque pagination envelope before validation.
+function validateRead(operation, spec, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !spec.params.includes(key))) return false;
+  if (operation === 'entity') return typeof body.entityId === 'string' && entityPattern.test(body.entityId);
+  if (!text(body.scopeKey)) return false;
+  if (body.limit !== undefined && (!positive(body.limit) || body.limit > limits.queueMax)) return false;
+  switch (operation) {
+    case 'queue': return body.after == null || (typeof body.after === 'object' &&
+      Object.keys(body.after).every(key => ['n','title'].includes(key)) && positive(body.after.n) &&
+      typeof body.after.title === 'string' && body.after.title.length <= 240);
+    case 'groupItems': return (body.title === null || text(body.title)) && (body.after === undefined ||
+      (Number.isSafeInteger(body.after) && body.after >= 0));
+    case 'candidates': case 'compare': return positive(body.messageId);
+    case 'explain': return text(body.annotationId);
+    case 'history': return positive(body.messageId) && fields.includes(body.field);
+    default: return false;
+  }
+}
+function validValue(field,value) {
+  if (['episode','season','absoluteEpisode'].includes(field)) return Number.isSafeInteger(value) && value >= 0;
+  if (field === 'category') return ['series','movie','ova','special','unclassified'].includes(value);
+  return text(value);
+}
 // Request validation as the host must apply it before calling a service (the services validate again).
 export function validateRequest(operation, body) {
-  const spec = operations[operation];
+  const spec = Object.hasOwn(operations, operation) && operations[operation];
+  if (spec?.method === 'GET') return validateRead(operation, spec, body);
   if (!spec || spec.method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) return false;
   const allowed = new Set(spec.body.filter(name => !name.startsWith('...')));
   if (operation !== 'entityDecision' && Object.keys(body).some(name => !allowed.has(name))) return false;
@@ -64,7 +88,7 @@ export function validateRequest(operation, body) {
         /^dec:[\w-]{3,64}$/.test(body.decisionId ?? '') && optionalReason(body.reason);
     case 'correct':
       return positive(body.messageId) && fields.includes(body.field) && (body.expected === null || text(body.expected)) &&
-        ['string', 'number'].includes(typeof body.value) && text(body.candidate) && text(body.run) && Number.isSafeInteger(body.seq) &&
+        validValue(body.field, body.value) && text(body.candidate) && text(body.run) && Number.isSafeInteger(body.seq) && body.seq >= 0 &&
         /^dec:[\w-]{3,64}$/.test(body.decisionId ?? '') && optionalReason(body.reason);
     case 'defer':
       return positive(body.messageId) && positive(body.until) && /^def:[\w-]{3,64}$/.test(body.clientKey ?? '') && optionalReason(body.reason);
@@ -78,7 +102,7 @@ export function validateRequest(operation, body) {
         });
     case 'entityDecision':
       // Numbering and release require dedicated service adapters with additional evidence fences.
-      return !['numbering', 'release'].includes(body.op) && validLogicalRequest(body);
+      return typeof body.entityId === 'string' && !['numbering', 'release'].includes(body.op) && validLogicalRequest(body);
     default: return false;
   }
 }
@@ -99,5 +123,9 @@ export function validateBatchReport(report, total) {
   if (!lists.every(list => Array.isArray(list) && list.every(item => item && Number.isSafeInteger(item.index)))) return false;
   const indexes = lists.flat().map(item => item.index).sort((a, b) => a - b);
   if (indexes.length !== total || indexes.some((index, position) => index !== position)) return false;
-  return report.outcome !== 'complete' || report.applied.length === total && report.applied.every(item => item.outcome === 'applied');
+  if (!report.applied.every(item => ['applied','superseded'].includes(item.outcome))) return false;
+  const complete = report.applied.length === total && report.applied.every(item => item.outcome === 'applied');
+  if (complete) return report.outcome === 'complete';
+  if (report.notExecuted.length) return report.outcome === 'stopped' && ['denied','waiting_quota'].includes(report.stoppedBy);
+  return report.outcome === (report.applied.length ? 'partial' : 'none_applied');
 }

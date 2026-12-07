@@ -148,14 +148,33 @@ export async function grantFor(db, scopeKey, context) {
     WHERE g.scope_key=? AND a.approved_by=? AND a.revoked_at IS NULL`).bind(scopeKey,context.owner).first('grant_id');
 }
 
+// Sources are selected by the host. Every selected grant is sampled again before disclosure.
+export async function sourceGrants(db, key, context, knownGrant = null) {
+  const sources = context.sources ?? new Set([key]);
+  if (!(sources instanceof Set) || sources.size > 200) return null;
+  const pins = new Map();
+  for (const scope of new Set([key, ...sources])) {
+    const generation = scope === key && knownGrant ? knownGrant : await grantFor(db,scope,context);
+    if (!generation) return null;
+    pins.set(scope,generation);
+  }
+  return pins;
+}
+export async function grantsCurrent(db, pins, context) {
+  for (const [scope, generation] of pins) if (await grantFor(db,scope,context) !== generation) return false;
+  return true;
+}
+
 // The server supplies identity, clock and verifier separately from the client payload.
 export async function decide(db, request, context) {
   const { scopeKey, messageId, field, expected = null, action, reason = null, decisionId: clientKey } = request;
   const grant = await grantFor(db, scopeKey, context);
-  if (!grant) return { error: 'denied' };
+  if (!grant || (context.expectedGrant && context.expectedGrant !== grant)) return { error: 'denied' };
+  const pins = await sourceGrants(db,scopeKey,context,grant);
+  if (!pins || pins.get(scopeKey) !== grant) return { error: 'denied' };
   const reviewer = context.principal;
   const at = context.now?.() ?? Date.now();
-  const finish = async result => (await grantFor(db, scopeKey, context)) === grant ? result : { error: 'denied' };
+  const finish = async result => await grantsCurrent(db,pins,context) ? result : { error: 'denied' };
   const common = ['scopeKey','messageId','field','expected','action','reason','decisionId'];
   const keys = action === 'correct' ? [...common,'candidate','value','run','seq'] : [...common,'annotationId'];
   if (Object.keys(request).some(key => !keys.includes(key)) || !decisionFields.includes(field) ||
@@ -261,7 +280,12 @@ export async function decide(db, request, context) {
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).bind(scopeKey, messageId, field, rejectedValue, evidence, decisionId));
   if (await grantFor(db,scopeKey,context) !== grant) return {error:'denied'};
   // Reserve conservatively inside the same batch, so a failed CAS consumes no budget.
-  statements.unshift(...budgetReservation(db,32,at,context.budget));
+  for (const [scope, generation] of pins) if (scope !== scopeKey) {
+    statements.unshift(db.prepare(`INSERT INTO lease_fence(ok) SELECT 0 WHERE NOT EXISTS
+      (SELECT 1 FROM review_grant g JOIN approved_scope a USING(scope_key) WHERE g.scope_key=? AND g.grant_id=?
+        AND a.approved_by=? AND a.revoked_at IS NULL)`).bind(scope,generation,context.owner));
+  }
+  statements.unshift(...budgetReservation(db,32 + (computed?.entries.length ?? 0) * 12,at,context.budget));
   try {
     await db.batch(statements);
   } catch (error) {

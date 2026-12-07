@@ -12,7 +12,8 @@ export const episodeStates = ['observed', 'not_observed', 'possibly_missing', 'n
 //   traversal: { complete: boolean, verified: boolean }         last traversal of every relevant scope of this origin
 // }
 export function seasonCoverage({ universe = null, numberingConfirmed = false, observed = [], traversal = { complete: false, verified: false } }) {
-  const seen = [...new Set(observed.filter(Number.isFinite))].sort((a, b) => a - b);
+  const validNumber = number => Number.isFinite(number) && number >= 0 && number <= 99_999;
+  const seen = [...new Set(observed.filter(validNumber))].sort((a, b) => a - b);
   const traversed = traversal.complete === true && traversal.verified === true;
   const episodes = new Map(seen.map(number => [number, 'observed']));
   if (!numberingConfirmed) {
@@ -28,10 +29,11 @@ export function seasonCoverage({ universe = null, numberingConfirmed = false, ob
     return { state: traversed ? 'universe_unknown' : 'partial_coverage', episodes: Object.fromEntries([...episodes].sort((a, b) => a[0] - b[0])),
       missing: [...episodes].filter(([, state]) => state === 'possibly_missing').map(([number]) => number) };
   }
-  const expected = [...new Set(universe.episodes.filter(Number.isFinite))].sort((a, b) => a - b);
+  const expected = [...new Set(universe.episodes.filter(validNumber))].sort((a, b) => a - b);
   for (const number of expected) if (!episodes.has(number)) episodes.set(number, traversed ? 'absent' : 'not_observed');
-  const missing = expected.filter(number => !seen.includes(number));
-  const state = !missing.length ? 'complete' : traversed ? 'incomplete_season' : 'partial_coverage';
+  const observedSet = new Set(seen);
+  const missing = expected.filter(number => !observedSet.has(number));
+  const state = !traversed ? 'partial_coverage' : !missing.length ? 'complete' : traversed ? 'incomplete_season' : 'partial_coverage';
   return { state, episodes: Object.fromEntries([...episodes].sort((a, b) => a[0] - b[0])), missing, outsideUniverse: seen.filter(number => !expected.includes(number)) };
 }
 
