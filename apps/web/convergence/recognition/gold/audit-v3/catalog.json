@@ -1,0 +1,139 @@
+{
+  "visible": "publications:primary:960:1",
+  "backup": "publications:backup:960:2",
+  "hidden": "publications:primary:961:1",
+  "works": [
+    {
+      "workKey": "work:stairs-6",
+      "sourceScope": "publications:primary:960:1",
+      "category": "series",
+      "titles": [
+        {
+          "text": "Stairs 6",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:platform-14",
+      "sourceScope": "publications:primary:960:1",
+      "category": "series",
+      "titles": [
+        {
+          "text": "Platform 14",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:ash",
+      "sourceScope": "publications:primary:960:1",
+      "category": "movie",
+      "titles": [
+        {
+          "text": "Copper Ash",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:room-27",
+      "sourceScope": "publications:primary:960:1",
+      "category": "series",
+      "titles": [
+        {
+          "text": "Room 27",
+          "kind": "english"
+        },
+        {
+          "text": "部屋二十七",
+          "kind": "localized"
+        },
+        {
+          "text": "Heya Nijuunana",
+          "kind": "localized"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:copper-glass",
+      "sourceScope": "publications:primary:960:1",
+      "category": "movie",
+      "titles": [
+        {
+          "text": "The Copper Glass",
+          "kind": "english"
+        },
+        {
+          "text": "O Vidro de Cobre",
+          "kind": "localized"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:frost",
+      "sourceScope": "publications:primary:960:1",
+      "category": "ova",
+      "titles": [
+        {
+          "text": "Frost Ledger",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:ink",
+      "sourceScope": "publications:primary:960:1",
+      "category": "special",
+      "titles": [
+        {
+          "text": "Ink Delta",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:morning",
+      "sourceScope": "publications:primary:960:1",
+      "category": "series",
+      "titles": [
+        {
+          "text": "Pale Window",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:evening",
+      "sourceScope": "publications:primary:960:1",
+      "category": "series",
+      "titles": [
+        {
+          "text": "Pale Window",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    },
+    {
+      "workKey": "work:veil",
+      "sourceScope": "publications:primary:961:1",
+      "category": "movie",
+      "titles": [
+        {
+          "text": "Silver Vault",
+          "kind": "english"
+        }
+      ],
+      "provenance": "independent synthetic editorial brief"
+    }
+  ]
+}
