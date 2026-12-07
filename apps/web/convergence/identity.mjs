@@ -87,3 +87,14 @@ export async function linkOccurrence(db, occurrence, releaseId, { method, confid
     .bind(...key).all();
   return links.results;
 }
+
+// Directory topic titles (#166): new topics are one letter (A-Z, or the Greek alias β) or '#' for numeric
+// entries; older topics keep their legacy names ('Letter A [NEW]', 'Numbers 0-9'). The form is recorded for the
+// owner's view only: a topic's identity is its topic ID, and nothing here renames or reorganizes a topic.
+export function topicTitleForm(title) {
+  const text = String(title ?? '').trim();
+  if (/^[A-Z]$/.test(text) || text === 'β') return 'letter';
+  if (text === '#') return 'number';
+  if (/^(?:letter|letra)\s+[a-zβ](?:\s+\[new\])?$/iu.test(text) || /^numbers\s+0-9(?:\s+\[new\])?$/i.test(text)) return 'legacy';
+  return 'other';
+}

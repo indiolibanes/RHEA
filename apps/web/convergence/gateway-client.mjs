@@ -7,6 +7,8 @@
 import { evidenceFormat } from './importer.mjs';
 
 export const gatewayContract = 'rhea-evidence-gateway-v1';
+export const deltaFormat = 'rhea-inventory-delta-v1';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const maxResponseBytes = 2 * 1024 * 1024;
 
 export class GatewayError extends Error {
@@ -109,10 +111,36 @@ export function evidenceGatewayClient(config, { fetcher = fetch, now = Date.now,
 
   return {
     // Completed traversals of approved scopes: identities, watermarks and counts only.
+    // Deltas are listed only when the gateway announces `delta-v1`: from an older gateway they are dropped, so an
+    // older reader or gateway simply yields full evidence.
     async discover() {
       const result = await request('/v1/evidence');
       if (result.status !== 200 || !Array.isArray(result.body.operations)) throw failure(result);
-      return result.body.operations;
+      const incremental = Array.isArray(result.body.capabilities) && result.body.capabilities.includes('delta-v1');
+      return result.body.operations.map(item => {
+        if (!incremental || !Array.isArray(item?.deltas)) {
+          const { deltas, ...rest } = item ?? {};
+          return rest;
+        }
+        return { ...item, deltas: item.deltas.filter(delta => uuid.test(delta?.deltaId ?? '') && (delta.prev === null || uuid.test(delta.prev ?? '')) &&
+          Number.isSafeInteger(delta.pages) && delta.pages >= 0 && Number.isSafeInteger(delta.count) && delta.count >= 0) };
+      });
+    },
+    // One verified page of a completed delta: `null` when the gateway does not have it (an older gateway, a delta
+    // retired by a newer traversal), `{ stale }` when its base is no longer the reader's confirmed watermark.
+    async delta(operationId, deltaId, { page = 0 } = {}) {
+      if (!uuid.test(operationId) || !uuid.test(deltaId) || !Number.isSafeInteger(page) || page < 0) throw new GatewayError('invalid_request');
+      const result = await request('/v1/evidence/' + operationId + '/delta/' + deltaId + '?' + new URLSearchParams({ page: String(page) }));
+      if (result.status === 409 && result.body.error === 'stale') return { stale: true };
+      if (result.status === 404) return null;
+      if (result.status !== 200) throw failure(result);
+      const evidence = result.body.evidence;
+      // Never read as a traversal: only the delta format, of this delta and page, is accepted here.
+      if (result.body.operationId !== operationId || evidence?.format !== deltaFormat || evidence.kind !== 'delta' ||
+          evidence.deltaId !== deltaId || evidence.page !== page || !Array.isArray(evidence.occurrences)) throw new GatewayError('malformed');
+      if (await sha256Hex(JSON.stringify(evidence.occurrences)) !== evidence.digest) throw new GatewayError('digest');
+      const { digest, ...rest } = evidence;
+      return rest;
     },
     // The importer's `evidence(operationId, { page, watermark })`: one verified page, or `{ stale }`, or null.
     async evidence(operationId, { page = 0, watermark } = {}) {

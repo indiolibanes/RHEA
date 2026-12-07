@@ -5,7 +5,7 @@ import { stagingControl } from './staging.mjs';
 import { cloudControl } from './cloud.mjs';
 import { cloudRebuildQueue } from './cloud-rebuild.mjs';
 import { inventoryOperations } from './inventory-operations.mjs';
-import { evidenceGateway } from './evidence-gateway.mjs';
+import { evidenceGateway, evidenceScopeKey } from './evidence-gateway.mjs';
 import { operationReply } from '../src/rhea/operations/contract.mjs';
 import { rebuildCheck } from './rebuild-check.mjs';
 import { auditRecordedCopies } from './rebuild-audit.mjs';
@@ -770,8 +770,12 @@ export function mtprotoControl(config, store, withClient, now = Date.now) {
     },
   });
 
+  // Autonomous incremental reads (RHEA_INVENTORY_SYNC, off by default) only ever cover scopes the evidence
+  // gateway approves: the same list that decides what the index may ingest.
+  const gatewayScopes = config.evidenceGateway && !config.evidenceGateway.invalid ? config.evidenceGateway.scopes : new Set();
   const operations = config.file && config.encryptionKey && inventoryOperations(config,
-    async (operation, input, signal) => (await inLane(operation, input, signal)).json(), { now });
+    async (operation, input, signal) => (await inLane(operation, input, signal)).json(),
+    { now, syncScopes: scope => gatewayScopes.has(evidenceScopeKey(scope)) });
 
   // The evidence gateway has its own credential and authorization; the connector key does not open it, and its
   // key opens nothing else.
