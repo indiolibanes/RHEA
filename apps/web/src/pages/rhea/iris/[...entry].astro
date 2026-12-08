@@ -80,7 +80,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
             <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
             <details>
               <summary>Identificação automática de imagens sem nome</summary>
-              <p class="meta">Ao preparar o ZIP, a Íris usa o título do autor e, na falta dele, reconhece a imagem neste dispositivo. Para revisar antes, analise as selecionadas.</p>
+              <p class="meta">Ao preparar o ZIP, a Íris usa o título do autor. Na falta dele, procura a mesma arte no IQDB e no SauceNAO, que levam ao Danbooru com o nome da personagem e da obra. O modelo visual opcional roda neste dispositivo. Para revisar antes, analise as selecionadas.</p>
               <label for="iris-references">Referências com nome conhecido (opcional)</label>
               <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
               <p class="meta">Até 12 imagens. A Íris procura versões da mesma arte.</p>

@@ -39,4 +39,7 @@ test('recognizes only when neither the page nor the file names the work', async 
   assert.equal(loads, 0);
   assert.equal((await automaticName({ name: opaque, title: null }, png(), { loadTagger })).name, 'test hero');
   assert.equal(await automaticName({ name: opaque, title: null }, png()), null);
+  const identify = async () => ({ name: 'Online match', kind: 'IQDB · Danbooru' });
+  assert.equal((await automaticName({ name: opaque, title: null }, png(), { identify, loadTagger })).name, 'Online match');
+  assert.equal(loads, 1);
 });
