@@ -1,0 +1,20 @@
+test
+Set up job	success
+Run actions/checkout@v4	success
+Run actions/setup-node@v4	success
+Verify the local Gemini CLI MCP	success
+Test the web app and gateway	success
+Validate the collection index on Cloudflare's local D1 runtime (Miniflare)	success
+Test the isolated Telegram MTProto adapter	success
+Verify the sandbox Node image and loopback access	success
+Verify the Railway reader image, its volume and restart recovery	success
+Install web dependencies	success
+Build the web application	success
+Run actions/setup-python@v5	success
+Install Chromium browser test dependencies	success
+Exercise the mobile explorer and upload queue	success
+Exercise the isolated published collection	success
+Post Run actions/setup-python@v5	success
+Post Run actions/setup-node@v4	success
+Post Run actions/checkout@v4	success
+Complete job	success

@@ -32,10 +32,12 @@ export async function scopePage(db, scope, { after = 0, run } = {}) {
     return { state: 'changed', run: viewToken(state.published_run, state.published_seq) };
   }
   const seq = pinned.seq;
-  const meta = await db.prepare('SELECT completed_at, coverage, expected_count FROM import_run WHERE run_key = ?').bind(state.published_run).first();
+  const meta = await db.prepare('SELECT completed_at, coverage, expected_count FROM import_run WHERE run_key = ? AND scope_key = ?').bind(state.published_run, key).first();
+  if (!meta) return { state: 'changed' };
   const layers = seq ? await db.prepare(`SELECT count(*) AS layers, coalesce(sum(added), 0) AS added, max(range_through) AS through,
       max(completed_at) AS observed FROM delta_layer WHERE run_key = ? AND status = 'published' AND seq <= ?`).bind(state.published_run, seq).first() :
     { layers: 0, added: 0, through: null, observed: null };
+  if (layers.layers !== seq) return { state: 'changed' };
   // Limit each ordered source before merging keys. Resolve the winning immutable layer
   // once per returned key, including revisions to items already present in the full run.
   const rows = seq ? await db.prepare(`WITH RECURSIVE

@@ -1,0 +1,144 @@
+{
+  "items": [
+    {
+      "id": "frozen1",
+      "input": "Room 27.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series"
+      }
+    },
+    {
+      "id": "frozen2",
+      "input": "Room 27 #10.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series",
+        "episode": 10
+      }
+    },
+    {
+      "id": "frozen3",
+      "input": "部屋二十七 第03話.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series",
+        "episode": 3
+      }
+    },
+    {
+      "id": "frozen4",
+      "input": "Heya Nijuunana S02E03.mkv",
+      "scope": "publications:backup:960:2",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series",
+        "season": 2,
+        "episode": 3
+      }
+    },
+    {
+      "id": "frozen5",
+      "input": "Room 27 ep 3.5.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series",
+        "episode": 3.5
+      }
+    },
+    {
+      "id": "frozen6",
+      "input": "Room 27 episódios 4-6.mkv",
+      "scope": "publications:backup:960:2",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:room-27",
+        "category": "series"
+      }
+    },
+    {
+      "id": "frozen7",
+      "input": "O Vidro de Cobre (2014).mkv",
+      "scope": "publications:backup:960:2",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:copper-glass",
+        "category": "movie"
+      }
+    },
+    {
+      "id": "frozen8",
+      "input": "The Coper Glass.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:copper-glass",
+        "category": "movie"
+      }
+    },
+    {
+      "id": "frozen9",
+      "input": "Copper Glass.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:copper-glass",
+        "category": "movie"
+      }
+    },
+    {
+      "id": "frozen10",
+      "input": "[PineSubs] Frost Ledger OVA v2.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:frost",
+        "category": "ova",
+        "releaseGroup": "PineSubs"
+      }
+    },
+    {
+      "id": "frozen11",
+      "input": "Ink Delta Special.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:ink",
+        "category": "special"
+      }
+    },
+    {
+      "id": "frozen12",
+      "input": "Pale Window.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "ambiguous"
+      }
+    },
+    {
+      "id": "frozen13",
+      "input": "Silver Vault.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "none"
+      }
+    },
+    {
+      "id": "frozennoise",
+      "input": "av1-2160p-final.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "none"
+      }
+    }
+  ]
+}

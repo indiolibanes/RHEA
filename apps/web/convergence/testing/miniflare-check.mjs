@@ -42,7 +42,7 @@ try {
   const folder = join(import.meta.dirname, '..', 'migrations');
   for (const file of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) {
     const statements = readFileSync(join(folder, file), 'utf8').split('\n').filter(line => !line.trim().startsWith('--')).join('\n')
-      .split(';').map(text => text.trim()).filter(Boolean);
+      .split(/;(?!\s*END;)/i).map(text => text.trim()).filter(Boolean);
     await db.batch(statements.map(sql => db.prepare(sql)));
     report.checks[file] = statements.length + ' statements';
   }
@@ -180,6 +180,26 @@ try {
     const values = sql.includes('?2') ? [run.published_run, run.published_seq] : [run.published_run];
     report.checks.viewReads.parts[name] = (await db.prepare(sql).bind(...values).all()).meta.rows_read;
   }
+  // Foundation IV-A: recognition on workerd's D1 (rows read and written as D1 counts them), 500 occurrences.
+  const { benchCatalog, storeBench } = await import('../recognition/bench.mjs');
+  const recognitionScope = { kind: 'publications', origin: 'primary', channelId: '77', topicId: 31 };
+  // Foundation IV-B: the same fixture in the IV-A 'persisted' mode (baseline) and the IV-B 'computed' mode.
+  const persistedScope = { kind: 'publications', origin: 'primary', channelId: '77', topicId: 32 };
+  const persisted = await storeBench(db, { count: 500, scope: persistedScope, catalog: benchCatalog(persistedScope), mode: 'persisted' });
+  const recognition = await storeBench(db, { count: 500, scope: recognitionScope, catalog: benchCatalog(recognitionScope), mode: 'computed' });
+  const step = label => recognition.find(entry => entry.label === label);
+  assert.equal(step('initial').recognized, 500);
+  // D1 counts index entries too: the run row and its update are a small constant, whatever the scope size.
+  const costs = JSON.stringify(recognition.map(({ label, rowsRead, rowsWritten }) => [label, rowsRead, rowsWritten]));
+  assert.ok(step('rerun_unchanged').rowsWritten <= 10 && step('replay').rowsWritten === step('rerun_unchanged').rowsWritten,
+    'unchanged evidence writes only run bookkeeping ' + costs);
+  assert.ok(step('new_1').rowsWritten <= 80, 'one new occurrence costs a bounded number of rows ' + costs);
+  const shape = list => list.map(({ label, statements, rowsRead, rowsWritten, recognized, ms }) => ({ label, statements, rowsRead, rowsWritten, recognized, ms }));
+  report.checks.recognition = shape(recognition);
+  report.checks.recognitionPersisted = shape(persisted);
+  const initial = { persisted: persisted.find(entry => entry.label === 'initial'), computed: step('initial') };
+  report.checks.recognitionPerOccurrence = { persisted: initial.persisted.rowsWritten / 500, computed: initial.computed.rowsWritten / 500 };
+  assert.ok(initial.computed.rowsWritten * 4 < initial.persisted.rowsWritten, 'computed recognition writes far less than IV-A ' + costs);
   const small = report.checks.deltaBench[500].find(entry => entry.label === 'delta:20');
   const large = report.checks.deltaBench[5000].find(entry => entry.label === 'delta:20');
   assert.ok(large.rowsWritten <= small.rowsWritten * 1.2 && large.rowsRead <= small.rowsRead * 2 + 50, 'delta cost independent of the base');

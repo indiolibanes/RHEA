@@ -1,0 +1,55 @@
+{
+  "items": [
+    {
+      "id": "calibration1",
+      "input": "Platform 14.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:platform-14",
+        "category": "series"
+      }
+    },
+    {
+      "id": "calibration2",
+      "input": "Platform 14 #10.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:platform-14",
+        "category": "series",
+        "episode": 10
+      }
+    },
+    {
+      "id": "calibration3",
+      "input": "Platform 14 S03E06.mkv",
+      "scope": "publications:backup:960:2",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:platform-14",
+        "category": "series",
+        "season": 3,
+        "episode": 6
+      }
+    },
+    {
+      "id": "calibration4",
+      "input": "Copper Ash (2011).mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:ash",
+        "category": "movie"
+      }
+    },
+    {
+      "id": "calibrationnoise",
+      "input": "hevc-720p-final.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "none"
+      }
+    }
+  ]
+}

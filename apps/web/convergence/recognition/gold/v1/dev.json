@@ -1,0 +1,3186 @@
+{
+ "version": "gold-v1",
+ "split": "dev",
+ "items": [
+  {
+   "id": "dev-001",
+   "input": "[Kumo-Subs] Synthetic Skies - 08 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 8,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-002",
+   "input": "[Lumen-Raws] Synthetic Skies - 06 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 6,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-003",
+   "input": "[Lumen-Raws] Synthetic Skies - 15 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-004",
+   "input": "Synthetic.Skies.S01E06.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 6,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-005",
+   "input": "Synthetic Skies S1 E07 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-006",
+   "input": "Synthetic Skies 01x08.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-007",
+   "input": "[Quartz] Synthetic Skies 1st Season - 06v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 6,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-008",
+   "input": "Gousei no Sora S01E06.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "dev-009",
+   "input": "合成の空 第06話.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "japanese"
+   ]
+  },
+  {
+   "id": "dev-010",
+   "input": "SynSky - 06.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "weak",
+    "episode": 6
+   },
+   "tags": [
+    "abbreviation"
+   ]
+  },
+  {
+   "id": "dev-011",
+   "input": "Synthetic Skies S01E06 (6).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 6,
+    "absoluteEpisode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-012",
+   "input": "Synthetic Skies S00E02 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 2,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-013",
+   "input": "Synthetic Skies - 06.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-014",
+   "input": "Synthetic Skies 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-015",
+   "input": "Synthetic Skies S01E06E07.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-016",
+   "input": "Synthetic Skies S01E06 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-017",
+   "input": "[Lumen-Raws] Synthetic Skies - 06 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-018",
+   "input": "Synthetic Skies - 22 - A Map Without Roads.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-019",
+   "input": "synthetic_skies_ep22.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-020",
+   "input": "Sythetic Skies - 22 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-021",
+   "input": "Gosei no Sora - 22.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "romanization"
+   ]
+  },
+  {
+   "id": "dev-022",
+   "input": "Synthetic Skies Complete Season 2 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-023",
+   "input": "【OrbitFansub】Synthetic Skies - 22【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:synthetic-skies",
+    "outcome": "resolved",
+    "episode": 22,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-024",
+   "input": "[AtelierSubs] Crimson Lantern - 10 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-025",
+   "input": "[Quartz] Crimson Lantern - 13 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 13,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-026",
+   "input": "[Lumen-Raws] Crimson Lantern - 04 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 4,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-027",
+   "input": "Crimson.Lantern.S01E10.1080p.WEB-DL.x264-Quartz.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 10,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-028",
+   "input": "Crimson Lantern S1 E11 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-029",
+   "input": "Crimson Lantern 01x12.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-030",
+   "input": "[Quartz] Crimson Lantern 1st Season - 10v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 10,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-031",
+   "input": "Crimson Lantern S01E10 (10).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 10,
+    "absoluteEpisode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-032",
+   "input": "Crimson Lantern S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-033",
+   "input": "Crimson Lantern - 10.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-034",
+   "input": "Crimson Lantern 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-035",
+   "input": "Crimson Lantern S01E10E11.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-036",
+   "input": "Crimson Lantern S01E10 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-037",
+   "input": "[AtelierSubs] Crimson Lantern - 10 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series",
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-038",
+   "input": "Crimson Lantern - 10 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "shared_with_movie"
+   ]
+  },
+  {
+   "id": "dev-039",
+   "input": "Crimson Lantern - 21 - The Quiet Bell.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 21,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-040",
+   "input": "crimson_lantern_ep21.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 21,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-041",
+   "input": "Crmson Lantern - 21 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 21,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-042",
+   "input": "Crimson Lantern Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-043",
+   "input": "【NebulaFS】Crimson Lantern - 21【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern",
+    "outcome": "resolved",
+    "episode": 21,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-044",
+   "input": "[Kumo-Subs] Crimson Lantern The Movie [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern-movie",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "dev-045",
+   "input": "Crimson Lantern Movie [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern-movie",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "dev-046",
+   "input": "Crimson Lantern (2017) [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern-movie",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie",
+    "year"
+   ]
+  },
+  {
+   "id": "dev-047",
+   "input": "[Kumo-Subs] Crimson Lantern Director's Cut [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:crimson-lantern-movie",
+    "outcome": "ambiguous",
+    "edition": "directors-cut",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "edition",
+    "shared_title"
+   ]
+  },
+  {
+   "id": "dev-048",
+   "input": "[Quartz] Silent Harbor - 13 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "episode": 13,
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-049",
+   "input": "[Quartz] Silent Harbor - 14 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "episode": 14,
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-050",
+   "input": "[AtelierSubs] Silent Harbor - 18 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "episode": 18,
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-051",
+   "input": "Silent.Harbor.S01E23.1080p.WEB-DL.x264-Kumo-Subs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 23,
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "scene",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-052",
+   "input": "Silent Harbor S1 E24 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 24
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-053",
+   "input": "Silent Harbor 01x25.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 25
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-054",
+   "input": "[Kumo-Subs] Silent Harbor (2009) - 23 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2009",
+    "outcome": "resolved",
+    "episode": 23,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "homonym",
+    "year"
+   ]
+  },
+  {
+   "id": "dev-055",
+   "input": "[Lumen-Raws] Silent Harbor - 13 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "episode": 13,
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-056",
+   "input": "[NebulaFS] Silent Harbor - 06 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "episode": 6,
+    "releaseGroup": "NebulaFS"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-057",
+   "input": "[Quartz] Silent Harbor - 18 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "episode": 18,
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "bare_number",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-058",
+   "input": "Silent.Harbor.S01E10.1080p.WEB-DL.x264-Kumo-Subs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 10,
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "scene",
+    "homonym"
+   ]
+  },
+  {
+   "id": "dev-059",
+   "input": "Silent Harbor S1 E11 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 11
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-060",
+   "input": "Silent Harbor 01x12.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "ambiguous",
+    "season": 1,
+    "episode": 12
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-061",
+   "input": "[Kumo-Subs] Silent Harbor (2021) - 10 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:silent-harbor-2021",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "homonym",
+    "year"
+   ]
+  },
+  {
+   "id": "dev-062",
+   "input": "Velvet Comet OVA 01 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:velvet-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 1
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "dev-063",
+   "input": "Velvet Comet OVA 02 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:velvet-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 2
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "dev-064",
+   "input": "Velvet Comet OVA 03 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:velvet-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "episode": 3
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "dev-065",
+   "input": "[Lumen-Raws] Velvet Comet OVA [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:velvet-comet",
+    "outcome": "resolved",
+    "category": "ova",
+    "releaseGroup": "Lumen-Raws"
+   },
+   "tags": [
+    "ova"
+   ]
+  },
+  {
+   "id": "dev-066",
+   "input": "[NebulaFS] Paper Lighthouse - 17 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-067",
+   "input": "[NebulaFS] Paper Lighthouse - 17 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-068",
+   "input": "[OrbitFansub] Paper Lighthouse - 13 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 13,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-069",
+   "input": "Paper.Lighthouse.S01E23.1080p.WEB-DL.x264-NebulaFS.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 23,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-070",
+   "input": "Paper Lighthouse S1 E24 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 24,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-071",
+   "input": "Paper Lighthouse 01x25.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 25,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-072",
+   "input": "Kami no Toudai S01E23.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 23,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "dev-073",
+   "input": "Paper Lighthouse S01E23 (23).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 23,
+    "absoluteEpisode": 23,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-074",
+   "input": "Paper Lighthouse S00E03 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 3,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-075",
+   "input": "Paper Lighthouse - 23.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-076",
+   "input": "Paper Lighthouse 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-077",
+   "input": "Paper Lighthouse S01E23E24.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-078",
+   "input": "Paper Lighthouse S01E23 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 23,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-079",
+   "input": "[Kumo-Subs] Paper Lighthouse - 23 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 23,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-080",
+   "input": "Paper Lighthouse - 22 - Paper Wings.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-081",
+   "input": "paper_lighthouse_ep22.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-082",
+   "input": "Paper Lghthouse - 22 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-083",
+   "input": "Kami no Todai - 22.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "romanization"
+   ]
+  },
+  {
+   "id": "dev-084",
+   "input": "Paper Lighthouse Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-085",
+   "input": "【Quartz】Paper Lighthouse - 22【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:paper-lighthouse",
+    "outcome": "resolved",
+    "episode": 22,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-086",
+   "input": "[AtelierSubs] Starlit Kitchen - 07 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-087",
+   "input": "[Quartz] Starlit Kitchen - 08 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 8,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-088",
+   "input": "[NebulaFS] Starlit Kitchen - 24 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 24,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-089",
+   "input": "Starlit.Kitchen.S02E08.1080p.WEB-DL.x264-NebulaFS.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 8,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-090",
+   "input": "Starlit Kitchen S2 E09 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-091",
+   "input": "Starlit Kitchen 02x10.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-092",
+   "input": "[NebulaFS] Starlit Kitchen 2nd Season - 08v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 8,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-093",
+   "input": "Hoshizora Kitchen S02E08.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "dev-094",
+   "input": "Starlit Kitchen S02E08 (20).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 8,
+    "absoluteEpisode": 20,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-095",
+   "input": "Starlit Kitchen S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-096",
+   "input": "Starlit Kitchen - 08.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-097",
+   "input": "Starlit Kitchen 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-098",
+   "input": "Starlit Kitchen S02E08E09.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-099",
+   "input": "Starlit Kitchen S01E08 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-100",
+   "input": "[NebulaFS] Starlit Kitchen - 08 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 8,
+    "category": "series",
+    "releaseGroup": "NebulaFS"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-101",
+   "input": "Starlit Kitchen - 02 - The Last Ferry.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-102",
+   "input": "starlit_kitchen_ep02.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-103",
+   "input": "Starlt Kitchen - 02 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-104",
+   "input": "Houshizora Kitchen - 02.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "romanization"
+   ]
+  },
+  {
+   "id": "dev-105",
+   "input": "Starlit Kitchen Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-106",
+   "input": "【Kumo-Subs】Starlit Kitchen - 02【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hoshizora-kitchen",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-107",
+   "input": "[NebulaFS] Iron Meadow - 14 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 14,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-108",
+   "input": "[OrbitFansub] Iron Meadow - 16 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 16,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-109",
+   "input": "[NebulaFS] Iron Meadow - 16 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 16,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-110",
+   "input": "Iron.Meadow.S02E24.1080p.WEB-DL.x264-AtelierSubs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-111",
+   "input": "Iron Meadow S2 E25 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 25,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-112",
+   "input": "Iron Meadow 02x26.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 26,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-113",
+   "input": "[AtelierSubs] Iron Meadow 2nd Season - 24v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-114",
+   "input": "Iron Meadow S02E24 (36).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 24,
+    "absoluteEpisode": 36,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-115",
+   "input": "Iron Meadow S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-116",
+   "input": "Iron Meadow - 24.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-117",
+   "input": "Iron Meadow 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-118",
+   "input": "Iron Meadow S02E24E25.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-119",
+   "input": "Iron Meadow S01E24 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 24,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-120",
+   "input": "[Kumo-Subs] Iron Meadow - 24 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 24,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-121",
+   "input": "Iron Meadow - 13 - Lanterns at Dawn.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-122",
+   "input": "iron_meadow_ep13.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-123",
+   "input": "Iron Meaow - 13 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-124",
+   "input": "Iron Meadow Complete Season 3 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "season": 3,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-125",
+   "input": "【Kumo-Subs】Iron Meadow - 13【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:iron-meadow",
+    "outcome": "resolved",
+    "episode": 13,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-126",
+   "input": "[Lumen-Raws] Quiet Tide Academy - 17 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 17,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-127",
+   "input": "[Kumo-Subs] Quiet Tide Academy - 10 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-128",
+   "input": "[OrbitFansub] Quiet Tide Academy - 15 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-129",
+   "input": "Quiet.Tide.Academy.S01E14.1080p.WEB-DL.x264-AtelierSubs.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 14,
+    "releaseGroup": "AtelierSubs",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-130",
+   "input": "Quiet Tide Academy S1 E15 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 15,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-131",
+   "input": "Quiet Tide Academy 01x16.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 16,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-132",
+   "input": "QTA - 14.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "weak",
+    "episode": 14
+   },
+   "tags": [
+    "abbreviation"
+   ]
+  },
+  {
+   "id": "dev-133",
+   "input": "Quiet Tide Academy S01E14 (14).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 14,
+    "absoluteEpisode": 14,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-134",
+   "input": "Quiet Tide Academy S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-135",
+   "input": "Quiet Tide Academy - 14.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-136",
+   "input": "Quiet Tide Academy 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-137",
+   "input": "Quiet Tide Academy S01E14E15.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-138",
+   "input": "Quiet Tide Academy S01E14 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 14,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-139",
+   "input": "[Quartz] Quiet Tide Academy - 14 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 14,
+    "category": "series",
+    "releaseGroup": "Quartz"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-140",
+   "input": "Quiet Tide Academy - 09 - The Quiet Bell.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-141",
+   "input": "quiet_tide_academy_ep09.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-142",
+   "input": "Quiet Tide Acadey - 09 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-143",
+   "input": "Quiet Tide Academy Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-144",
+   "input": "【Kumo-Subs】Quiet Tide Academy - 09【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:quiet-tide-academy",
+    "outcome": "resolved",
+    "episode": 9,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-145",
+   "input": "Ember Clockwork SP1 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:ember-clockwork",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "dev-146",
+   "input": "Ember Clockwork SP2 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:ember-clockwork",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "dev-147",
+   "input": "Ember Clockwork SP3 [DVD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:ember-clockwork",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special"
+   ]
+  },
+  {
+   "id": "dev-148",
+   "input": "Ember Clockwork NCOP [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:ember-clockwork",
+    "outcome": "resolved",
+    "category": "special"
+   },
+   "tags": [
+    "special",
+    "creditless"
+   ]
+  },
+  {
+   "id": "dev-149",
+   "input": "[Kumo-Subs] Moonlit Cartographer - 03 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 3,
+    "releaseGroup": "Kumo-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-150",
+   "input": "[Lumen-Raws] Moonlit Cartographer - 02 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 2,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-151",
+   "input": "[Lumen-Raws] Moonlit Cartographer - 22 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 22,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-152",
+   "input": "Moonlit.Cartographer.S02E10.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 10,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-153",
+   "input": "Moonlit Cartographer S2 E11 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-154",
+   "input": "Moonlit Cartographer 02x12.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-155",
+   "input": "[OrbitFansub] Moonlit Cartographer 2nd Season - 10v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 10,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-156",
+   "input": "Moonlit Cartographer S02E10 (22).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 10,
+    "absoluteEpisode": 22,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-157",
+   "input": "Moonlit Cartographer S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-158",
+   "input": "Moonlit Cartographer - 10.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-159",
+   "input": "Moonlit Cartographer 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-160",
+   "input": "Moonlit Cartographer S02E10E11.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-161",
+   "input": "Moonlit Cartographer S01E10 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-162",
+   "input": "[AtelierSubs] Moonlit Cartographer - 10 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series",
+    "releaseGroup": "AtelierSubs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-163",
+   "input": "Moonlit Cartographer - 05 - Lanterns at Dawn.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-164",
+   "input": "moonlit_cartographer_ep05.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-165",
+   "input": "Moonlit Cartograher - 05 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-166",
+   "input": "Moonlit Cartographer Complete Season 2 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-167",
+   "input": "【Quartz】Moonlit Cartographer - 05【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:moonlit-cartographer",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-168",
+   "input": "[Quartz] Saltwind Chronicle - 10 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 10,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-169",
+   "input": "[NebulaFS] Saltwind Chronicle - 14 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 14,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-170",
+   "input": "[Quartz] Saltwind Chronicle - 21 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 21,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-171",
+   "input": "Saltwind.Chronicle.S02E11.1080p.WEB-DL.x264-NebulaFS.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 11,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-172",
+   "input": "Saltwind Chronicle S2 E12 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-173",
+   "input": "Saltwind Chronicle 02x13.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-174",
+   "input": "[NebulaFS] Saltwind Chronicle 2nd Season - 11v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 11,
+    "releaseGroup": "NebulaFS",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-175",
+   "input": "Shiokaze Senki S02E11.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "romanized"
+   ]
+  },
+  {
+   "id": "dev-176",
+   "input": "Saltwind Chronicle S02E11 (23).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 11,
+    "absoluteEpisode": 23,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-177",
+   "input": "Saltwind Chronicle S00E01 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 1,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-178",
+   "input": "Saltwind Chronicle - 11.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-179",
+   "input": "Saltwind Chronicle 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-180",
+   "input": "Saltwind Chronicle S02E11E12.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-181",
+   "input": "Saltwind Chronicle S01E11 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-182",
+   "input": "[Kumo-Subs] Saltwind Chronicle - 11 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 11,
+    "category": "series",
+    "releaseGroup": "Kumo-Subs"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-183",
+   "input": "Saltwind Chronicle - 05 - Lanterns at Dawn.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-184",
+   "input": "saltwind_chronicle_ep05.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-185",
+   "input": "Saltwind Chronile - 05 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-186",
+   "input": "Shioukaze Senki - 05.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "romanization"
+   ]
+  },
+  {
+   "id": "dev-187",
+   "input": "Saltwind Chronicle Complete Season 1 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-188",
+   "input": "【Quartz】Saltwind Chronicle - 05【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:saltwind-chronicle",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-189",
+   "input": "[OrbitFansub] Lumen Drift The Movie [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lumen-drift",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "dev-190",
+   "input": "Lumen Drift Movie [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lumen-drift",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie"
+   ]
+  },
+  {
+   "id": "dev-191",
+   "input": "Lumen Drift (2020) [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lumen-drift",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie",
+    "year"
+   ]
+  },
+  {
+   "id": "dev-192",
+   "input": "[OrbitFansub] Lumen Drift Director's Cut [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lumen-drift",
+    "outcome": "resolved",
+    "category": "movie",
+    "edition": "directors-cut",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "edition"
+   ]
+  },
+  {
+   "id": "dev-193",
+   "input": "Lumen.Drift.2020.1080p.BluRay.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:lumen-drift",
+    "outcome": "resolved",
+    "category": "movie",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "noisy",
+    "scene_movie"
+   ]
+  },
+  {
+   "id": "dev-194",
+   "input": "[Lumen-Raws] Hollow Orchard - 23 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 23,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-195",
+   "input": "[Lumen-Raws] Hollow Orchard - 15 [720p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 15,
+    "releaseGroup": "Lumen-Raws",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-196",
+   "input": "[Quartz] Hollow Orchard - 11 [2160p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 11,
+    "releaseGroup": "Quartz",
+    "category": "series"
+   },
+   "tags": [
+    "bare_number"
+   ]
+  },
+  {
+   "id": "dev-197",
+   "input": "Hollow.Orchard.S01E08.1080p.WEB-DL.x264-OrbitFansub.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 8,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "scene"
+   ]
+  },
+  {
+   "id": "dev-198",
+   "input": "Hollow Orchard S1 E09 [720p].mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "s_e"
+   ]
+  },
+  {
+   "id": "dev-199",
+   "input": "Hollow Orchard 01x10.avi",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "nxnn"
+   ]
+  },
+  {
+   "id": "dev-200",
+   "input": "[OrbitFansub] Hollow Orchard 1st Season - 08v2 [BD 1080p HEVC FLAC].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 8,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season",
+    "version"
+   ]
+  },
+  {
+   "id": "dev-201",
+   "input": "Hollow Orchard S01E08 (8).mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 8,
+    "absoluteEpisode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "absolute"
+   ]
+  },
+  {
+   "id": "dev-202",
+   "input": "Hollow Orchard S00E04 Recap.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 0,
+    "episode": 4,
+    "category": "special"
+   },
+   "tags": [
+    "season_zero"
+   ]
+  },
+  {
+   "id": "dev-203",
+   "input": "Hollow Orchard - 08.5 [WEB].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "fraction"
+   ]
+  },
+  {
+   "id": "dev-204",
+   "input": "Hollow Orchard 01-12 [BD].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "range"
+   ]
+  },
+  {
+   "id": "dev-205",
+   "input": "Hollow Orchard S01E08E09.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 1,
+    "category": "series"
+   },
+   "tags": [
+    "multi_episode"
+   ]
+  },
+  {
+   "id": "dev-206",
+   "input": "Hollow Orchard S01E08 Season 2.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "conflict"
+   ]
+  },
+  {
+   "id": "dev-207",
+   "input": "[OrbitFansub] Hollow Orchard - 08 [1080p].mkv",
+   "scope": "publications:backup:901:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 8,
+    "category": "series",
+    "releaseGroup": "OrbitFansub"
+   },
+   "tags": [
+    "release_b"
+   ]
+  },
+  {
+   "id": "dev-208",
+   "input": "Hollow Orchard - 07 - A Map Without Roads.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "episode_title"
+   ]
+  },
+  {
+   "id": "dev-209",
+   "input": "hollow_orchard_ep07.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "lowercase"
+   ]
+  },
+  {
+   "id": "dev-210",
+   "input": "Hollow Orchrd - 07 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "typo"
+   ]
+  },
+  {
+   "id": "dev-211",
+   "input": "Hollow Orchard Complete Season 2 [BD 1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "season": 2,
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "extra_words"
+   ]
+  },
+  {
+   "id": "dev-212",
+   "input": "【OrbitFansub】Hollow Orchard - 07【1080p】.mp4",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": "work:hollow-orchard",
+    "outcome": "resolved",
+    "episode": 7,
+    "releaseGroup": "OrbitFansub",
+    "category": "series"
+   },
+   "tags": [
+    "noisy",
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "dev-213",
+   "input": "05.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": null,
+    "outcome": "none"
+   },
+   "tags": [
+    "incomplete"
+   ]
+  },
+  {
+   "id": "dev-214",
+   "input": "Sуnthetic Skies - 01 [1080p].mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": null,
+    "outcome": "none",
+    "episode": 1
+   },
+   "tags": [
+    "confusable"
+   ]
+  },
+  {
+   "id": "dev-215",
+   "input": "Mirror‮Canal - 04.mkv",
+   "scope": "publications:primary:900:1",
+   "expected": {
+    "work": null,
+    "outcome": "none",
+    "episode": 4
+   },
+   "tags": [
+    "bidi"
+   ]
+  }
+ ]
+}

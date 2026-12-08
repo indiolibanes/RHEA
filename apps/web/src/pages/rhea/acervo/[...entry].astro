@@ -1,4 +1,5 @@
 ---
+import PublishedCollection from "../../../rhea/cloud/PublishedCollection.astro";
 import OperationsCenter from "../../../rhea/operations/OperationsCenter.astro";
 import '../../../styles/fonts.css';
 import '../../../rhea/tokens.css';
@@ -32,10 +33,17 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
   <link rel="stylesheet" href="/rhea-ui/combo.css" />
   <script defer src="/rhea-ui/combo.js"></script>
   <script>
+    import { mountPublishedCollection } from '../../../rhea/cloud/published-collection.mjs';
     import { mountOrganizedCatalog } from '../../../rhea/cloud/catalog-browser.mjs';
 
     const root = document.getElementById('tc-catalog');
-    if (root) mountOrganizedCatalog(root);
+    const published = document.querySelector('[data-published-collection]');
+    if (root instanceof HTMLElement && published instanceof HTMLElement) {
+      void mountPublishedCollection(published, () => {
+        root.hidden = false;
+        mountOrganizedCatalog(root);
+      });
+    }
   </script>
 </head>
 <body>
@@ -54,12 +62,13 @@ const provider = label => label === 'MEGA' ? 'mega' : label === 'Íris' ? 'iris'
       </header>
       <main class="tc-main" id="conteudo" tabindex="-1">
         <header class="tc-hero">
-          <p class="overline">Acervo de animes</p>
-          <h1 class="rhea-branded-heading"><BrandIcon provider="telegram" />Nuvem</h1>
-          <p>Busque séries e episódios nos tópicos organizados e abra os arquivos no Telegram.</p>
+          <p class="overline" data-cloud-overline>Acervo de animes</p>
+          <h1 class="rhea-branded-heading" data-cloud-label><BrandIcon provider="telegram" />Nuvem</h1>
+          <p data-cloud-intro>Busque séries e episódios nos tópicos organizados e abra os arquivos no Telegram.</p>
         </header>
 
-        <section class="tc-card tc-catalog" id="tc-catalog" aria-label="Consultar o acervo">
+        <PublishedCollection />
+        <section hidden class="tc-card tc-catalog" id="tc-catalog" aria-label="Consultar o acervo">
           <form class="tc-catalog-filters" id="tc-catalog-filters">
             <label><span>Buscar</span><input id="tc-catalog-query" type="search" maxlength="80" placeholder="Título, episódio ou fansub" autocomplete="off" enterkeyhint="search"></label>
             <label><span>Tópico</span><select id="tc-catalog-folder" disabled><option value="">Todos os tópicos organizados</option></select></label>

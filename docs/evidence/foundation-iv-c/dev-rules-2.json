@@ -1,0 +1,142 @@
+{
+  "items": 2,
+  "perField": {
+    "work": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "expected": 2,
+      "predicted": 2,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 1,
+      "abstention": 0
+    },
+    "category": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "expected": 2,
+      "predicted": 2,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 1,
+      "abstention": 0
+    },
+    "season": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "expected": 1,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 0.5,
+      "abstention": 0
+    },
+    "episode": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "expected": 1,
+      "predicted": 1,
+      "abstained": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "coverage": 0.5,
+      "abstention": 0
+    },
+    "absoluteEpisode": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "edition": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    },
+    "releaseGroup": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "expected": 0,
+      "predicted": 0,
+      "abstained": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "coverage": 0,
+      "abstention": null
+    }
+  },
+  "outcomes": {
+    "resolved": {
+      "resolved": 2
+    }
+  },
+  "work": {
+    "candidateRecall": {
+      "at1": 1,
+      "at3": 1,
+      "at5": 1
+    },
+    "ambiguityRate": 0,
+    "ambiguityCorrect": 0,
+    "falseMerges": 0,
+    "falseSplits": 0,
+    "reviewerOverrides": 0
+  },
+  "structural": {
+    "unauthorizedDisclosures": 0,
+    "fabricatedConfirmations": 0
+  },
+  "calibration": [
+    {
+      "range": "[0.55, 0.65)",
+      "total": 0,
+      "accuracy": null
+    },
+    {
+      "range": "[0.65, 0.75)",
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "range": "[0.75, 0.85)",
+      "total": 0,
+      "accuracy": null
+    },
+    {
+      "range": "[0.85, 1)",
+      "total": 0,
+      "accuracy": null
+    }
+  ],
+  "errors": [],
+  "digest": "27f9456251141c156816e1d27761db5d",
+  "deterministicReplay": true
+}

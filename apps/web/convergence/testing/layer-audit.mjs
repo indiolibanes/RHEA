@@ -12,7 +12,7 @@ try {
   const db = await mf.getD1Database('DB');
   const folder = join(import.meta.dirname, '../migrations');
   for (const file of readdirSync(folder).sort()) {
-    for (const sql of readFileSync(join(folder,file),'utf8').replace(/^\s*--.*$/gm,'').split(';').filter(s=>s.trim())) await db.prepare(sql).run();
+    for (const sql of readFileSync(join(folder,file),'utf8').replace(/^\s*--.*$/gm,'').split(/;(?!\s*END;)/i).filter(s=>s.trim())) await db.prepare(sql).run();
   }
   const scope = {kind:'publications',origin:'primary',channelId:'41',topicId:7};
   const key = 'publications:primary:41:7';

@@ -4,6 +4,7 @@
 export const host = Object.freeze({
   // Pages Functions prefix that serves Drive, Telegram, metadata and InfoAnime.
   api: '/api/rhea',
+  publishedCollectionRoute: true,
   // Prefix of the request headers the Drive functions read (X-Rhea-Account, ...).
   header: 'X-Rhea',
   // Prefix of browser storage that must survive a reload (IndexedDB, BroadcastChannel).

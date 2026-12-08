@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "id": "dev1",
+      "input": "Stairs 6.mkv",
+      "scope": "publications:primary:960:1",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:stairs-6",
+        "category": "series"
+      }
+    },
+    {
+      "id": "dev2",
+      "input": "Stairs 6 S02E04.mkv",
+      "scope": "publications:backup:960:2",
+      "expected": {
+        "outcome": "resolved",
+        "work": "work:stairs-6",
+        "category": "series",
+        "season": 2,
+        "episode": 4
+      }
+    }
+  ]
+}

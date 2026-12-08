@@ -1,0 +1,191 @@
+{
+ "version": "challenge-v2",
+ "visible": "publications:primary:950:1",
+ "backup": "publications:backup:950:2",
+ "hidden": "publications:primary:951:1",
+ "works": [
+  {
+   "workKey": "work:c2-velvet-orbit",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2016,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Velvet Orbit",
+     "kind": "english"
+    },
+    {
+     "text": "Biroodo no Kidou",
+     "kind": "romanized"
+    },
+    {
+     "text": "Órbita de Veludo",
+     "kind": "localized"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-gate-7",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2020,
+   "titles": [
+    {
+     "text": "Gate 7",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-paper-moth-2012",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2012,
+   "titles": [
+    {
+     "text": "Paper Moth",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-paper-moth-2023",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2023,
+   "titles": [
+    {
+     "text": "Paper Moth",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-ember-atlas",
+   "sourceScope": "publications:primary:950:1",
+   "category": "movie",
+   "year": 2019,
+   "titles": [
+    {
+     "text": "Ember Atlas",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-ember-atlas-series",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2021,
+   "titles": [
+    {
+     "text": "Ember Atlas",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-quiet-forge",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2014,
+   "seasons": 3,
+   "titles": [
+    {
+     "text": "The Quiet Forge",
+     "kind": "english"
+    },
+    {
+     "text": "Shizuka na Kajiba",
+     "kind": "romanized"
+    },
+    {
+     "text": "TQF",
+     "kind": "abbreviation"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-salt-and-signal",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2018,
+   "titles": [
+    {
+     "text": "Salt & Signal",
+     "kind": "english"
+    },
+    {
+     "text": "Sal y Señal",
+     "kind": "localized"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-lumen-harbor",
+   "sourceScope": "publications:backup:950:2",
+   "category": "ova",
+   "year": 2010,
+   "titles": [
+    {
+     "text": "Lumen Harbor",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-north-lantern",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2008,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Captain's North Lantern",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-glass-meridian",
+   "sourceScope": "publications:primary:951:1",
+   "category": "series",
+   "titles": [
+    {
+     "text": "Glass Meridian",
+     "kind": "english"
+    }
+   ],
+   "provenance": "challenge-v2"
+  },
+  {
+   "workKey": "work:c2-amber-relay",
+   "sourceScope": "publications:primary:950:1",
+   "category": "series",
+   "year": 2022,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Amber Relay: Second Light",
+     "kind": "english"
+    },
+    {
+     "text": "Amber Relay",
+     "kind": "alternate"
+    }
+   ],
+   "provenance": "challenge-v2"
+  }
+ ]
+}

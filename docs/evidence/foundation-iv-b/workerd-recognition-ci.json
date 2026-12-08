@@ -1,0 +1,267 @@
+{
+ "source": "GitHub Actions run 47719940653 (PR #182, 562af63), Miniflare 4 / workerd local D1",
+ "recognitionPersisted": [
+  {
+   "label": "initial",
+   "statements": 4323,
+   "rowsRead": 16425,
+   "rowsWritten": 17367,
+   "recognized": 500,
+   "ms": 25803
+  },
+  {
+   "label": "rerun_unchanged",
+   "statements": 46,
+   "rowsRead": 2045,
+   "rowsWritten": 6,
+   "recognized": 0,
+   "ms": 518
+  },
+  {
+   "label": "page_query_cold",
+   "statements": 8,
+   "rowsRead": 1920,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 116
+  },
+  {
+   "label": "page_query_warm",
+   "statements": 8,
+   "rowsRead": 1920,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 112
+  },
+  {
+   "label": "review_queue",
+   "statements": 3,
+   "rowsRead": 574,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 36
+  },
+  {
+   "label": "review_candidates",
+   "statements": 9,
+   "rowsRead": 1709,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 100
+  },
+  {
+   "label": "search",
+   "statements": 8,
+   "rowsRead": 24,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 84
+  },
+  {
+   "label": "new_1",
+   "statements": 70,
+   "rowsRead": 3893,
+   "rowsWritten": 48,
+   "recognized": 1,
+   "ms": 714
+  },
+  {
+   "label": "new_20",
+   "statements": 225,
+   "rowsRead": 2662,
+   "rowsWritten": 723,
+   "recognized": 20,
+   "ms": 1529
+  },
+  {
+   "label": "alias_change",
+   "statements": 982,
+   "rowsRead": 7981,
+   "rowsWritten": 3288,
+   "recognized": 104,
+   "ms": 6179
+  },
+  {
+   "label": "rule_change",
+   "statements": 4619,
+   "rowsRead": 21503,
+   "rowsWritten": 1867,
+   "recognized": 521,
+   "ms": 27099
+  },
+  {
+   "label": "human_confirmation",
+   "statements": 28,
+   "rowsRead": 2023,
+   "rowsWritten": 13,
+   "recognized": null,
+   "ms": 409
+  },
+  {
+   "label": "human_correction",
+   "statements": 28,
+   "rowsRead": 2026,
+   "rowsWritten": 14,
+   "recognized": null,
+   "ms": 251
+  },
+  {
+   "label": "replay",
+   "statements": 52,
+   "rowsRead": 2134,
+   "rowsWritten": 6,
+   "recognized": 0,
+   "ms": 558
+  },
+  {
+   "label": "merge",
+   "statements": 15,
+   "rowsRead": 19,
+   "rowsWritten": 7,
+   "recognized": null,
+   "ms": 116
+  },
+  {
+   "label": "restore",
+   "statements": 14,
+   "rowsRead": 17,
+   "rowsWritten": 7,
+   "recognized": null,
+   "ms": 109
+  }
+ ],
+ "recognition": [
+  {
+   "label": "initial",
+   "statements": 168,
+   "rowsRead": 5394,
+   "rowsWritten": 1052,
+   "recognized": 500,
+   "ms": 1606
+  },
+  {
+   "label": "rerun_unchanged",
+   "statements": 46,
+   "rowsRead": 2046,
+   "rowsWritten": 6,
+   "recognized": 0,
+   "ms": 501
+  },
+  {
+   "label": "page_query_cold",
+   "statements": 11,
+   "rowsRead": 3015,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 248
+  },
+  {
+   "label": "page_query_warm",
+   "statements": 9,
+   "rowsRead": 610,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 101
+  },
+  {
+   "label": "review_queue",
+   "statements": 3,
+   "rowsRead": 575,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 34
+  },
+  {
+   "label": "review_candidates",
+   "statements": 10,
+   "rowsRead": 18,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 112
+  },
+  {
+   "label": "search",
+   "statements": 8,
+   "rowsRead": 24,
+   "rowsWritten": 0,
+   "recognized": null,
+   "ms": 87
+  },
+  {
+   "label": "new_1",
+   "statements": 62,
+   "rowsRead": 2066,
+   "rowsWritten": 10,
+   "recognized": 1,
+   "ms": 608
+  },
+  {
+   "label": "new_20",
+   "statements": 64,
+   "rowsRead": 2184,
+   "rowsWritten": 49,
+   "recognized": 20,
+   "ms": 672
+  },
+  {
+   "label": "alias_change",
+   "statements": 130,
+   "rowsRead": 7100,
+   "rowsWritten": 440,
+   "recognized": 104,
+   "ms": 1230
+  },
+  {
+   "label": "rule_change",
+   "statements": 185,
+   "rowsRead": 4795,
+   "rowsWritten": 1617,
+   "recognized": 521,
+   "ms": 1700
+  },
+  {
+   "label": "human_confirmation",
+   "statements": 38,
+   "rowsRead": 51,
+   "rowsWritten": 22,
+   "recognized": null,
+   "ms": 322
+  },
+  {
+   "label": "human_correction",
+   "statements": 38,
+   "rowsRead": 61,
+   "rowsWritten": 23,
+   "recognized": null,
+   "ms": 321
+  },
+  {
+   "label": "replay",
+   "statements": 52,
+   "rowsRead": 2135,
+   "rowsWritten": 6,
+   "recognized": 0,
+   "ms": 564
+  },
+  {
+   "label": "merge",
+   "statements": 17,
+   "rowsRead": 23,
+   "rowsWritten": 7,
+   "recognized": null,
+   "ms": 140
+  },
+  {
+   "label": "restore",
+   "statements": 15,
+   "rowsRead": 19,
+   "rowsWritten": 7,
+   "recognized": null,
+   "ms": 118
+  }
+ ],
+ "perOccurrence": {
+  "persisted": 34.734,
+  "computed": 2.104
+ }
+}

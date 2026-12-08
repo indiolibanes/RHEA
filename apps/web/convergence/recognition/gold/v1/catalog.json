@@ -1,0 +1,731 @@
+{
+ "version": "gold-v1",
+ "visible": "publications:primary:900:1",
+ "backup": "publications:backup:901:1",
+ "hidden": "publications:primary:666:1",
+ "works": [
+  {
+   "workKey": "work:synthetic-skies",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2018,
+   "seasons": 3,
+   "titles": [
+    {
+     "text": "Synthetic Skies",
+     "kind": "english"
+    },
+    {
+     "text": "Gousei no Sora",
+     "kind": "romanized"
+    },
+    {
+     "text": "合成の空",
+     "kind": "original"
+    },
+    {
+     "text": "SynSky",
+     "kind": "abbreviation"
+    }
+   ]
+  },
+  {
+   "workKey": "work:crimson-lantern",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2015,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Crimson Lantern",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:crimson-lantern-movie",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "year": 2017,
+   "titles": [
+    {
+     "text": "Crimson Lantern",
+     "kind": "english"
+    },
+    {
+     "text": "Crimson Lantern The Movie",
+     "kind": "alternate"
+    }
+   ]
+  },
+  {
+   "workKey": "work:silent-harbor-2009",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2009,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Silent Harbor",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:silent-harbor-2021",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2021,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Silent Harbor",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:velvet-comet",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "ova",
+   "year": 2012,
+   "titles": [
+    {
+     "text": "Velvet Comet",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:paper-lighthouse",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2020,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Paper Lighthouse",
+     "kind": "english"
+    },
+    {
+     "text": "Kami no Toudai",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hoshizora-kitchen",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2019,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Hoshizora Kitchen",
+     "kind": "romanized"
+    },
+    {
+     "text": "Starlit Kitchen",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:iron-meadow",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2014,
+   "seasons": 4,
+   "titles": [
+    {
+     "text": "Iron Meadow",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:quiet-tide-academy",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2022,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Quiet Tide Academy",
+     "kind": "english"
+    },
+    {
+     "text": "QTA",
+     "kind": "abbreviation"
+    }
+   ]
+  },
+  {
+   "workKey": "work:ember-clockwork",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "special",
+   "year": 2016,
+   "titles": [
+    {
+     "text": "Ember Clockwork",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:moonlit-cartographer",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2011,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Moonlit Cartographer",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:saltwind-chronicle",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2013,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Saltwind Chronicle",
+     "kind": "english"
+    },
+    {
+     "text": "Shiokaze Senki",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:lumen-drift",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "year": 2020,
+   "titles": [
+    {
+     "text": "Lumen Drift",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hollow-orchard",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2018,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Hollow Orchard",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:glass-bell-garden",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2016,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Glass Bell Garden",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:tidal-atlas",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2021,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Tidal Atlas",
+     "kind": "english"
+    },
+    {
+     "text": "Shiohi no Chizu",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:copper-fox-detective",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2010,
+   "seasons": 3,
+   "titles": [
+    {
+     "text": "Copper Fox Detective",
+     "kind": "english"
+    },
+    {
+     "text": "CFD",
+     "kind": "abbreviation"
+    }
+   ]
+  },
+  {
+   "workKey": "work:starfall-patrol",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2019,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Starfall Patrol",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:starfall-patrol-movie",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "year": 2022,
+   "titles": [
+    {
+     "text": "Starfall Patrol",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:nimbus-archive",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2017,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Nimbus Archive",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:amber-signal",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "ova",
+   "year": 2008,
+   "titles": [
+    {
+     "text": "Amber Signal",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:willow-engine",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2023,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Willow Engine",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:kumo-no-shiro",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2012,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Kumo no Shiro",
+     "kind": "romanized"
+    },
+    {
+     "text": "Castle of Clouds",
+     "kind": "english"
+    },
+    {
+     "text": "雲の城",
+     "kind": "original"
+    }
+   ]
+  },
+  {
+   "workKey": "work:night-garden-2005",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2005,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Night Garden",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:night-garden-2019",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2019,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Night Garden",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:rust-cathedral",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "special",
+   "year": 2014,
+   "titles": [
+    {
+     "text": "Rust Cathedral",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:aurora-ledger",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2018,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Aurora Ledger",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:mirror-canal",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2016,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Mirror Canal",
+     "kind": "english"
+    },
+    {
+     "text": "Kagami Unga",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:thunder-atelier",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2020,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Thunder Atelier",
+     "kind": "english"
+    },
+    {
+     "text": "Raimei Atelier",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:pale-harbor-express",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2013,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Pale Harbor Express",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:sable-comet",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "ova",
+   "year": 2011,
+   "titles": [
+    {
+     "text": "Sable Comet",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:orbit-bakery",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2021,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "Orbit Bakery",
+     "kind": "english"
+    },
+    {
+     "text": "Kidou Panya",
+     "kind": "romanized"
+    }
+   ]
+  },
+  {
+   "workKey": "work:lantern-fox",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2015,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Lantern Fox",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:frost-signal",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "year": 2019,
+   "titles": [
+    {
+     "text": "Frost Signal",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:clockwork-meadow",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2017,
+   "seasons": 3,
+   "titles": [
+    {
+     "text": "Clockwork Meadow",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:dawn-cartography",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2022,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Dawn Cartography",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hidden-orchard",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2010,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Hidden Orchard",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:river-atlas",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2018,
+   "seasons": 2,
+   "titles": [
+    {
+     "text": "River Atlas",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:river-atlas-movie",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "year": 2020,
+   "titles": [
+    {
+     "text": "River Atlas",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:echo-bastion-2009",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2009,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Echo Bastion",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:echo-bastion-2024",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2024,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Echo Bastion",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:paper-moon-signal",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "special",
+   "year": 2016,
+   "titles": [
+    {
+     "text": "Paper Moon Signal",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:cobalt-tea-house",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2014,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Cobalt Tea House",
+     "kind": "english"
+    },
+    {
+     "text": "コバルト茶房",
+     "kind": "original"
+    }
+   ]
+  },
+  {
+   "workKey": "work:violet-harbor-line",
+   "sourceScope": "publications:primary:900:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "year": 2019,
+   "seasons": 1,
+   "titles": [
+    {
+     "text": "Violet Harbor Line",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hidden-skies-zero",
+   "sourceScope": "publications:primary:666:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "titles": [
+    {
+     "text": "Synthetic Skies Zero",
+     "kind": "english"
+    },
+    {
+     "text": "Synthetic Skies",
+     "kind": "alias"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hidden-mirror-canal",
+   "sourceScope": "publications:primary:666:1",
+   "provenance": "gold-v1",
+   "category": "series",
+   "titles": [
+    {
+     "text": "Mirror Canal",
+     "kind": "english"
+    }
+   ]
+  },
+  {
+   "workKey": "work:hidden-tidal-atlas",
+   "sourceScope": "publications:primary:666:1",
+   "provenance": "gold-v1",
+   "category": "movie",
+   "titles": [
+    {
+     "text": "Tidal Atlas",
+     "kind": "english"
+    }
+   ]
+  }
+ ]
+}

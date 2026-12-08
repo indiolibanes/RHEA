@@ -1,0 +1,721 @@
+{
+ "version": "challenge-v2",
+ "items": [
+  {
+   "id": "c2-001",
+   "input": "Velvet Orbit (2016) - S01E03 [1080p][Halcyon].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "group_suffix_bracket"
+   ]
+  },
+  {
+   "id": "c2-002",
+   "input": "Velvet Orbit (2016) - S01E04 [1080p][Mirth-Subs].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 4,
+    "category": "series"
+   },
+   "tags": [
+    "group_suffix_bracket"
+   ]
+  },
+  {
+   "id": "c2-003",
+   "input": "Velvet Orbit (2016) - S01E11 [1080p][Cobalt.Raws].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 11,
+    "category": "series"
+   },
+   "tags": [
+    "group_suffix_bracket"
+   ]
+  },
+  {
+   "id": "c2-004",
+   "input": "velvet_orbit_ep02_720p.mp4",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "underscore",
+    "ep_prefix"
+   ]
+  },
+  {
+   "id": "c2-005",
+   "input": "velvet_orbit_ep09_720p.mp4",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "underscore",
+    "ep_prefix"
+   ]
+  },
+  {
+   "id": "c2-006",
+   "input": "【Mirth-Subs】Biroodo no Kidou 第05話 [1080P].mp4",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "Mirth-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "c2-007",
+   "input": "【Mirth-Subs】Biroodo no Kidou 第06話 [1080P].mp4",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 6,
+    "releaseGroup": "Mirth-Subs",
+    "category": "series"
+   },
+   "tags": [
+    "jp_brackets"
+   ]
+  },
+  {
+   "id": "c2-008",
+   "input": "Órbita de Veludo - Episódio 1.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "localized",
+    "pt_episode_word"
+   ]
+  },
+  {
+   "id": "c2-009",
+   "input": "Órbita de Veludo - Episódio 8.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 8,
+    "category": "series"
+   },
+   "tags": [
+    "localized",
+    "pt_episode_word"
+   ]
+  },
+  {
+   "id": "c2-010",
+   "input": "Velvet Orbit 2nd Season - 04.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 4,
+    "category": "series"
+   },
+   "tags": [
+    "ordinal_season"
+   ]
+  },
+  {
+   "id": "c2-011",
+   "input": "Velvet Orbit Season Two Episode 3.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "season_word_spelled"
+   ]
+  },
+  {
+   "id": "c2-012",
+   "input": "Velvet Orbit S2 - 07 [Halcyon].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "s_dash_episode"
+   ]
+  },
+  {
+   "id": "c2-013",
+   "input": "[Halcyon] Velvet Orbit - 05v2 [1080p].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 5,
+    "releaseGroup": "Halcyon",
+    "category": "series"
+   },
+   "tags": [
+    "version_suffix"
+   ]
+  },
+  {
+   "id": "c2-014",
+   "input": "Velvet Orbit #10.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 10,
+    "category": "series"
+   },
+   "tags": [
+    "hash_episode"
+   ]
+  },
+  {
+   "id": "c2-015",
+   "input": "Gate 7 - 01 [720p].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-gate-7",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "number_in_title"
+   ]
+  },
+  {
+   "id": "c2-016",
+   "input": "Gate 7 - 02 [720p].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-gate-7",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "number_in_title"
+   ]
+  },
+  {
+   "id": "c2-017",
+   "input": "Gate 7 - 12 [720p].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-gate-7",
+    "outcome": "resolved",
+    "episode": 12,
+    "category": "series"
+   },
+   "tags": [
+    "number_in_title"
+   ]
+  },
+  {
+   "id": "c2-018",
+   "input": "Gate 7.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-gate-7",
+    "outcome": "resolved",
+    "category": "series"
+   },
+   "tags": [
+    "number_in_title",
+    "no_episode"
+   ]
+  },
+  {
+   "id": "c2-019",
+   "input": "Gate.7.S01E03.1080p.WEB.x264-Cobalt.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-gate-7",
+    "outcome": "resolved",
+    "season": 1,
+    "episode": 3,
+    "releaseGroup": "Cobalt",
+    "category": "series"
+   },
+   "tags": [
+    "number_in_title",
+    "scene"
+   ]
+  },
+  {
+   "id": "c2-020",
+   "input": "Paper Moth (2012) - 01.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-paper-moth-2012",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "homonym_year"
+   ]
+  },
+  {
+   "id": "c2-021",
+   "input": "Paper Moth (2012) - 06.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-paper-moth-2012",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "homonym_year"
+   ]
+  },
+  {
+   "id": "c2-022",
+   "input": "Paper Moth (2023) - 01.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-paper-moth-2023",
+    "outcome": "resolved",
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "homonym_year"
+   ]
+  },
+  {
+   "id": "c2-023",
+   "input": "Paper Moth (2023) - 06.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-paper-moth-2023",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "homonym_year"
+   ]
+  },
+  {
+   "id": "c2-024",
+   "input": "Paper Moth - 02.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "ambiguous",
+    "episode": 2
+   },
+   "tags": [
+    "homonym_no_year"
+   ]
+  },
+  {
+   "id": "c2-025",
+   "input": "Paper Moth - 03.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "ambiguous",
+    "episode": 3
+   },
+   "tags": [
+    "homonym_no_year"
+   ]
+  },
+  {
+   "id": "c2-026",
+   "input": "Paper Moth - 04.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "ambiguous",
+    "episode": 4
+   },
+   "tags": [
+    "homonym_no_year"
+   ]
+  },
+  {
+   "id": "c2-027",
+   "input": "Ember Atlas The Movie (2019) [BD 1080p].mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-ember-atlas",
+    "outcome": "resolved",
+    "category": "movie"
+   },
+   "tags": [
+    "movie_vs_series"
+   ]
+  },
+  {
+   "id": "c2-028",
+   "input": "Ember Atlas - 05.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-ember-atlas-series",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "movie_vs_series"
+   ]
+  },
+  {
+   "id": "c2-029",
+   "input": "Ember Atlas.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "ambiguous"
+   },
+   "tags": [
+    "movie_vs_series",
+    "no_detail"
+   ]
+  },
+  {
+   "id": "c2-030",
+   "input": "The Quiet Forge S03E01.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-quiet-forge",
+    "outcome": "resolved",
+    "season": 3,
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "article"
+   ]
+  },
+  {
+   "id": "c2-031",
+   "input": "The Quiet Forge S03E13.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-quiet-forge",
+    "outcome": "resolved",
+    "season": 3,
+    "episode": 13,
+    "category": "series"
+   },
+   "tags": [
+    "article"
+   ]
+  },
+  {
+   "id": "c2-032",
+   "input": "Quiet Forge - 02.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-quiet-forge",
+    "outcome": "resolved",
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "article_dropped"
+   ]
+  },
+  {
+   "id": "c2-033",
+   "input": "TQF - 07.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-quiet-forge",
+    "outcome": "resolved",
+    "episode": 7,
+    "category": "series"
+   },
+   "tags": [
+    "abbreviation"
+   ]
+  },
+  {
+   "id": "c2-034",
+   "input": "Shizuka na Kajiba - 14 (40).mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-quiet-forge",
+    "outcome": "resolved",
+    "episode": 14,
+    "absoluteEpisode": 40,
+    "category": "series"
+   },
+   "tags": [
+    "romanized",
+    "absolute_paren"
+   ]
+  },
+  {
+   "id": "c2-035",
+   "input": "Salt & Signal - 03.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-salt-and-signal",
+    "outcome": "resolved",
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "ampersand"
+   ]
+  },
+  {
+   "id": "c2-036",
+   "input": "Salt and Signal - 04.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-salt-and-signal",
+    "outcome": "resolved",
+    "episode": 4,
+    "category": "series"
+   },
+   "tags": [
+    "ampersand_spelled"
+   ]
+  },
+  {
+   "id": "c2-037",
+   "input": "Sal y Señal - Capítulo 6.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-salt-and-signal",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "localized",
+    "es_episode_word"
+   ]
+  },
+  {
+   "id": "c2-038",
+   "input": "Captain's North Lantern - 05.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-north-lantern",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "apostrophe"
+   ]
+  },
+  {
+   "id": "c2-039",
+   "input": "Captains North Lantern - 06.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-north-lantern",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "apostrophe_dropped"
+   ]
+  },
+  {
+   "id": "c2-040",
+   "input": "Amber Relay - Second Light - 03.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-amber-relay",
+    "outcome": "resolved",
+    "episode": 3,
+    "category": "series"
+   },
+   "tags": [
+    "subtitle_dash"
+   ]
+  },
+  {
+   "id": "c2-041",
+   "input": "Amber Relay S02E01.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-amber-relay",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 1,
+    "category": "series"
+   },
+   "tags": [
+    "alternate_title"
+   ]
+  },
+  {
+   "id": "c2-042",
+   "input": "Lumen Harbor OVA 2.mkv",
+   "scope": "publications:backup:950:2",
+   "expected": {
+    "work": "work:c2-lumen-harbor",
+    "outcome": "resolved",
+    "category": "ova"
+   },
+   "tags": [
+    "ova",
+    "backup_source"
+   ]
+  },
+  {
+   "id": "c2-043",
+   "input": "Glass Meridian - 01.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "none",
+    "episode": 1
+   },
+   "tags": [
+    "hidden_source"
+   ]
+  },
+  {
+   "id": "c2-044",
+   "input": "Glass Meridian - 02.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "none",
+    "episode": 2
+   },
+   "tags": [
+    "hidden_source"
+   ]
+  },
+  {
+   "id": "c2-045",
+   "input": "Unwritten Comet - 03.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "none",
+    "episode": 3
+   },
+   "tags": [
+    "unknown"
+   ]
+  },
+  {
+   "id": "c2-046",
+   "input": "Holiday Video 2019 1080p.mp4",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "none"
+   },
+   "tags": [
+    "decoy_numbers"
+   ]
+  },
+  {
+   "id": "c2-047",
+   "input": "x264-1080p-final.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "outcome": "none"
+   },
+   "tags": [
+    "decoy_numbers"
+   ]
+  },
+  {
+   "id": "c2-048",
+   "input": "05 - Velvet Orbit.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 5,
+    "category": "series"
+   },
+   "tags": [
+    "reversed"
+   ]
+  },
+  {
+   "id": "c2-049",
+   "input": "Velvet Orbit - 06 - The Long Fall.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 6,
+    "category": "series"
+   },
+   "tags": [
+    "episode_title"
+   ]
+  },
+  {
+   "id": "c2-050",
+   "input": "Velvett Orbit - 09.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-velvet-orbit",
+    "outcome": "resolved",
+    "episode": 9,
+    "category": "series"
+   },
+   "tags": [
+    "typo"
+   ]
+  },
+  {
+   "id": "c2-051",
+   "input": "Amber Rellay S02E02.mkv",
+   "scope": "publications:primary:950:1",
+   "expected": {
+    "work": "work:c2-amber-relay",
+    "outcome": "resolved",
+    "season": 2,
+    "episode": 2,
+    "category": "series"
+   },
+   "tags": [
+    "typo"
+   ]
+  }
+ ]
+}
