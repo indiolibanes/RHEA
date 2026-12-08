@@ -165,3 +165,12 @@
 .iris-grid p[data-state='found'] { color: var(--color-accent); font-weight: 600; }
 .iris-grid p[data-state='found']::before { content: '✓ '; }
 .iris-grid p[data-state='none'] { color: var(--color-text-muted); }
+
+.iris-shaft {
+  margin-block: .8rem;
+  padding: .6rem .8rem;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-container);
+}
+.iris-shaft h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.iris-shaft progress { inline-size: 100%; accent-color: var(--color-accent); }

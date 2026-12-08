@@ -37,6 +37,24 @@ function xmpTitle(bytes) {
   return value ? unescape(value) : '';
 }
 
+// XMP dc:subject keywords and a PNG "Keywords" text chunk.
+function keywordsIn(bytes) {
+  const words = [];
+  const text = new TextDecoder().decode(bytes);
+  const block = /<dc:subject[\s>][\s\S]{0,6000}?<\/dc:subject>/.exec(text)?.[0];
+  if (block) for (const [, value] of block.matchAll(/<rdf:li[^>]*>([^<]{1,120})<\/rdf:li>/g)) words.push(unescape(value));
+  const png = /Keywords\0([^\0]{1,1000})/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 65536)))?.[1];
+  if (png) words.push(...png.split(/[,;]/));
+  return [...new Set(words.map(word => word.trim()).filter(Boolean))].slice(0, 30);
+}
+
+export async function embeddedKeywords(blob) {
+  const head = new Uint8Array(await blob.slice(0, span).arrayBuffer());
+  const found = keywordsIn(head);
+  if (found.length || blob.size <= span) return found;
+  return keywordsIn(new Uint8Array(await blob.slice(-span).arrayBuffer()));
+}
+
 export async function embeddedTitle(blob) {
   const head = new Uint8Array(await blob.slice(0, span).arrayBuffer());
   const found = pngTitle(head) || xmpTitle(head);

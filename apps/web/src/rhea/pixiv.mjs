@@ -53,6 +53,21 @@ export function parseAuthors(payload, work, wanted = new Set()) {
   return found;
 }
 
+// The tags of a public illustration payload, with Pixiv's English translation when it has one.
+// Pixiv writes character tags as "Name(Work)", so those stay recognizable.
+export function parseWorkTags(payload) {
+  const list = payload?.body?.tags?.tags;
+  if (!Array.isArray(list)) return [];
+  const tags = [];
+  for (const item of list.slice(0, 40)) {
+    const tag = typeof item?.tag === 'string' ? item.tag.normalize('NFC').trim().slice(0, 80) : '';
+    if (!tag) continue;
+    const english = item.translation?.en;
+    tags.push({ tag, ...(typeof english === 'string' && english.trim() ? { en: english.normalize('NFC').trim().slice(0, 80) } : {}) });
+  }
+  return tags;
+}
+
 export class PixivPause extends Error {
   constructor(message, retryAfter = null) {
     super(message);

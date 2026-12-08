@@ -2,7 +2,7 @@ import { imageNameStem, needsImageName } from './naming.mjs';
 import { maxFileBytes } from './limits.mjs';
 import { fingerprintDistance, imageFingerprint } from '../image-fingerprint.mjs';
 
-export const maxReferences = 12;
+export const maxReferences = 60;
 export async function loadNamingReferences(files, signal) {
   const references = [];
   for (const file of [...files].slice(0, maxReferences)) {

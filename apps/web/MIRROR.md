@@ -47,7 +47,12 @@ a portfolio subdomain later — serve an exact copy.
 - Íris names unnamed images by sending the image URL to IQDB (no key) and, when the host passes `sauceKey`
   from the `RHEA_SAUCENAO_KEY` secret, to SauceNAO. A match leads to the Danbooru post, whose character and
   copyright tags give the name. The browser uploads a small JPEG thumbnail (IQDB refuses
-  originals above 8 MB) and each image shows why nothing was found when it stays unnamed. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
+  originals above 8 MB) and each image shows why nothing was found when it stays unnamed.
+- When the indexes find nothing, Íris compares the image with the owner's Drive folder named `Shaft`, read through the
+  full-Drive session (`mobile-drive`, `mobile-drive-image`, `mobile-drive-pixiv`). The index lives in the browser's
+  IndexedDB: labels from descriptive file names, embedded XMP/PNG title and keywords, and Pixiv tags (the `tags` field
+  of the `mobile-drive-pixiv` answer), plus a MobileNet embedding, a colour profile and a fingerprint per image. The page
+  needs `connect-src` for the pinned MediaPipe model. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
 
 
 ## Mirroring

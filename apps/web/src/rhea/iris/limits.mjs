@@ -1,4 +1,5 @@
-export const maxItems = 100;
+// Danbooru serves at most 200 posts per page, so a batch stays within one page there.
+export const maxItems = 200;
 export const maxFileBytes = 32 * 1024 ** 2;
 export const maxBundleBytes = 1024 ** 3;
 

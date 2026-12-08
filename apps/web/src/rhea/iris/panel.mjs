@@ -5,6 +5,7 @@ import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { loadNamingReferences, maxReferences } from './naming-reference.mjs';
 import { automaticName } from './auto-name.mjs';
 import { forgetModel, loadModel, saveModel } from './model-store.mjs';
+import { shaftMatcher, shaftStatus, updateShaft } from './shaft-index.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -28,6 +29,10 @@ const analyze = find('analyze');
 const analyzeStatus = find('analyze-status');
 const modelStatus = find('model-status');
 const modelForget = find('model-forget');
+const shaftState = find('shaft-status');
+const shaftUpdate = find('shaft-update');
+const shaftProgress = find('shaft-progress');
+let shaftJob = null;
 const nameFields = new Map();
 const previews = new Map();
 const candidates = new Map();
@@ -303,6 +308,52 @@ function onlineSession(signal) {
   return run;
 }
 
+// The Shaft matcher, loaded once per operation and only if an image gets that far.
+function shaftSession() {
+  let pending;
+  return () => pending ??= shaftMatcher().catch(() => null);
+}
+
+const when = time => new Date(time).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+async function showShaft(note = '') {
+  const state = await shaftStatus().catch(() => ({ total: 0, labelled: 0, pending: 0 }));
+  shaftState.textContent = note || (state.total
+    ? state.labelled + ' de ' + state.total + ' imagens da Shaft com nome de personagem' +
+      (state.pending ? ', ' + state.pending + ' aguardando o Pixiv' : '') + (state.updatedAt ? '. Atualizado em ' + when(state.updatedAt) + '.' : '.')
+    : 'A Íris ainda não leu a pasta Shaft.');
+  return state;
+}
+
+// Runs in the background; the ZIP uses whatever is already indexed.
+async function refreshShaft() {
+  if (shaftJob) { shaftJob.abort(); return; }
+  const job = new AbortController();
+  shaftJob = job;
+  shaftUpdate.textContent = 'Parar leitura';
+  shaftProgress.hidden = false;
+  shaftProgress.removeAttribute('value');
+  try {
+    const result = await updateShaft({ signal: job.signal, onProgress: step => {
+      if (step.phase === 'list') shaftState.textContent = 'Listando a Shaft: ' + step.folder + ' (' + step.done + ' imagens até agora)…';
+      if (step.phase === 'index') {
+        shaftProgress.max = step.total || 1;
+        shaftProgress.value = step.done;
+        shaftState.textContent = 'Lendo imagem ' + (step.done + 1) + ' de ' + step.total + '…';
+      }
+    } });
+    await showShaft();
+    if (result.pixivPaused) shaftState.textContent += ' O Pixiv pediu uma pausa; o restante será lido na próxima atualização.';
+  } catch (error) {
+    await showShaft(job.signal.aborted ? '' : error.message);
+    if (job.signal.aborted) shaftState.textContent += ' Leitura interrompida; o que já foi lido continua valendo.';
+  } finally {
+    shaftJob = null;
+    shaftUpdate.textContent = 'Atualizar leitura da Shaft';
+    shaftProgress.hidden = true;
+  }
+}
+
 // One session per operation, created only when an image actually needs recognition.
 function taggerSession(signal) {
   let pending;
@@ -348,6 +399,7 @@ async function analyzeNames() {
   if (!items.length) return;
   const tagger = taggerSession(signal);
   const identify = onlineSession(signal);
+  const shaft = shaftSession();
   let found = 0;
   let failed = 0;
   active = controller;
@@ -368,7 +420,7 @@ async function analyzeNames() {
       analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const { blob } = await fetchImage(item, maxFileBytes, signal);
-        const suggestion = await automaticName(item, blob, { references, identify, loadTagger: tagger.load, signal });
+        const suggestion = await automaticName(item, blob, { references, identify, shaft, loadTagger: tagger.load, signal });
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
         showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
@@ -408,7 +460,7 @@ function zipName(index, name, mime) {
 }
 
 // Typed names win, an emptied field keeps the original, and everything else is named automatically.
-async function chosenName(item, blob, references, tagger, identify, signal) {
+async function chosenName(item, blob, references, tagger, identify, shaft, signal) {
   const row = nameFields.get(item.token);
   if (!row) return { custom: '', suggestion: null };
   const typed = imageNameStem(row.input.value);
@@ -416,7 +468,7 @@ async function chosenName(item, blob, references, tagger, identify, signal) {
   let suggestion = candidates.get(item.token);
   if (!suggestion) {
     try {
-      suggestion = await automaticName(item, blob, { references, identify, loadTagger: tagger.load, signal });
+      suggestion = await automaticName(item, blob, { references, identify, shaft, loadTagger: tagger.load, signal });
     } catch {
       signal.throwIfAborted();
     }
@@ -478,6 +530,7 @@ async function prepareZip() {
   });
   const tagger = taggerSession(signal);
   const identify = onlineSession(signal);
+  const shaft = shaftSession();
   let unnamed = 0;
   let size = 0;
   active = controller;
@@ -495,7 +548,7 @@ async function prepareZip() {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
         const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
-        const { custom, suggestion } = await chosenName(item, blob, references, tagger, identify, signal);
+        const { custom, suggestion } = await chosenName(item, blob, references, tagger, identify, shaft, signal);
         if (!custom && nameFields.has(item.token)) unnamed++;
         const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -538,7 +591,7 @@ async function prepareZip() {
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia: ' + summarize(skipped) + ' Detalhes em origens.json.' : '')
       + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
-        : ' (sem correspondência online' + (modelFiles() ? ' nem no modelo).' : ' e nenhum modelo visual salvo).')) : '');
+        : ' (sem correspondência online nem na Shaft' + (modelFiles() ? ' e no modelo).' : ').')) : '');
   } catch (error) {
     packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
@@ -593,3 +646,8 @@ window.addEventListener('pagehide', () => {
 });
 updateControls();
 loadModel().then(files => { storedModel = files ?? null; }).catch(() => {}).finally(showModel);
+shaftUpdate.addEventListener('click', () => void refreshShaft());
+// Automatic: a stale or empty index is refreshed when the page opens, if the Drive is connected.
+showShaft().then(state => {
+  if (!state.updatedAt || Date.now() - state.updatedAt > 12 * 3600_000) void refreshShaft();
+});

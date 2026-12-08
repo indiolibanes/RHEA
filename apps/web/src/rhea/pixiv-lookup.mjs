@@ -1,4 +1,4 @@
-import { PixivPause, parseAuthors, pixivId } from './pixiv.mjs';
+import { PixivPause, parseAuthors, parseWorkTags, pixivId } from './pixiv.mjs';
 
 const limit = 2 * 1024 ** 2;
 
@@ -43,5 +43,6 @@ export async function lookupAuthors(work, wanted = [], fetcher = fetch, now = Da
   try { payload = JSON.parse(await boundedText(response)); }
   catch (error) { throw error instanceof PixivPause ? error : new PixivPause('O Pixiv retornou um formato inesperado.'); }
   const found = parseAuthors(payload, work, new Set(wanted.filter(id => pixivId.test(id))));
-  return { authors: [...found].map(([id, author]) => ({ work: id, artist: author.id, name: author.name })), gone: found.size === 0 };
+  return { authors: [...found].map(([id, author]) => ({ work: id, artist: author.id, name: author.name })), gone: found.size === 0,
+    tags: parseWorkTags(payload) };
 }
