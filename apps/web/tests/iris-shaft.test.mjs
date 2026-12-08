@@ -69,3 +69,13 @@ test('stays silent when two characters are equally close', () => {
   const b = Array.from({ length: 5 }, (_, i) => entry('b' + i, 0, 40, [tag('B(X)', 'B (X)')], 0.05));
   assert.equal(matchShaft({ vector: around(0, 0.05), color: palette(40) }, [...a, ...b]), null);
 });
+
+test('lists only items changed after a given time', async () => {
+  const { mobileDrive } = await import('../src/rhea/mobile-drive.mjs');
+  const asked = [];
+  const fetcher = async url => { asked.push(new URL(url).searchParams.get('q')); return Response.json({ files: [] }); };
+  const drive = mobileDrive('token', fetcher);
+  await drive.children({ since: '2026-12-08T20:00:00Z', kind: 'image' });
+  assert.equal(asked[0], "trashed = false and modifiedTime > '2026-12-08T20:00:00Z' and mimeType contains 'image/'");
+  await assert.rejects(drive.children({ since: "2026' or '1" }), { status: 400 });
+});

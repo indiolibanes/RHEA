@@ -52,7 +52,10 @@ a portfolio subdomain later — serve an exact copy.
   full-Drive session (`mobile-drive`, `mobile-drive-image`, `mobile-drive-pixiv`). The index lives in the browser's
   IndexedDB: labels from descriptive file names, embedded XMP/PNG title and keywords, and Pixiv tags (the `tags` field
   of the `mobile-drive-pixiv` answer), plus a MobileNet embedding, a colour profile and a fingerprint per image. The page
-  needs `connect-src` for the pinned MediaPipe model. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
+  needs `connect-src` for the pinned MediaPipe model.
+  Reading is incremental: a saved checkpoint resumes a reading cut short by closing the page, later checks ask
+  `mobile-drive` for items modified since the last check (`since`, RFC 3339), and the whole folder is listed again
+  weekly to catch moves and deletions. A Web Lock keeps one reading per browser. Hosts pass `since` to `children`. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
 
 
 ## Mirroring

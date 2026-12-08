@@ -458,7 +458,7 @@ export async function onRequest({ request, env, data, params }) {
         folder: url.searchParams.get('folder') ?? 'root', page: url.searchParams.get('page') ?? '',
         search: url.searchParams.get('search') ?? '', view: url.searchParams.get('view') ?? '',
         order: url.searchParams.get('order') ?? 'name', direction: url.searchParams.get('direction') ?? '',
-        kind: url.searchParams.get('kind') ?? '',
+        kind: url.searchParams.get('kind') ?? '', since: url.searchParams.get('since') ?? '',
       }) : {};
       return json({ configured: true, connected: true, account: session.account, name: session.name, ...listing });
     }

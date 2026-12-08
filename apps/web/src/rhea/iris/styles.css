@@ -174,3 +174,95 @@
 }
 .iris-shaft h3 { margin: 0 0 .3rem; font-size: 1rem; }
 .iris-shaft progress { inline-size: 100%; accent-color: var(--color-accent); }
+
+/* Liquid glass, Íris edition: an iridescent rim like the iris of an eye, a specular top edge, slow caustic light
+   inside, and a ring that turns while the Shaft is being read. Solid surfaces where blur or transparency is unwanted. */
+@property --iris-turn { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+.iris-main {
+  --iris-spectrum: conic-gradient(from var(--iris-turn), #ff7ab6, #ffc36b, #b8f27a, #5fe3e0, #7d8cff, #d67dff, #ff7ab6);
+  --iris-glass: color-mix(in srgb, var(--color-surface) 58%, transparent);
+  --iris-glass-strong: color-mix(in srgb, var(--color-surface) 76%, transparent);
+  --iris-edge: color-mix(in srgb, white 28%, transparent);
+  position: relative;
+  isolation: isolate;
+}
+/* A soft iris behind the page heading. */
+.iris-main::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -2rem;
+  inset-inline-end: -1rem;
+  inline-size: min(26rem, 70vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 0 26%, color-mix(in srgb, var(--color-bg) 70%, transparent) 27% 31%, transparent 32%),
+    var(--iris-spectrum);
+  filter: blur(42px) saturate(1.2);
+  opacity: .38;
+  animation: iris-turn 40s linear infinite;
+  pointer-events: none;
+}
+@keyframes iris-turn { to { --iris-turn: 360deg; } }
+
+.iris-panel, .iris-grid li, .iris-names, .iris-shaft, .iris-dock {
+  position: relative;
+  background:
+    radial-gradient(120% 80% at 10% -10%, color-mix(in srgb, white 14%, transparent), transparent 55%),
+    radial-gradient(90% 60% at 110% 120%, color-mix(in srgb, var(--color-accent) 10%, transparent), transparent 60%),
+    var(--iris-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 1px 0 var(--iris-edge),
+    inset 0 -1px 0 color-mix(in srgb, black 18%, transparent),
+    0 18px 40px -22px color-mix(in srgb, black 70%, transparent);
+}
+/* The iridescent rim: a 1px spectrum masked to the border. */
+.iris-panel::after, .iris-grid li::after, .iris-shaft::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--iris-spectrum);
+  opacity: .45;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.iris-panel { border-radius: calc(var(--radius-control) + 8px); }
+.iris-grid li {
+  border-radius: calc(var(--radius-control) + 2px);
+  transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s;
+}
+.iris-grid li:has(input:checked)::after { opacity: .8; }
+.iris-grid li:has(p[data-state='found'])::after { opacity: 1; }
+.iris-grid li:hover { transform: translateY(-2px); }
+.iris-grid img { box-shadow: inset 0 0 0 1px color-mix(in srgb, white 12%, transparent); }
+.iris-shaft { border: 1px solid transparent; }
+.iris-shaft[data-state='running']::after { opacity: 1; animation: iris-turn 3s linear infinite; }
+.iris-shaft[data-state='paused']::after { opacity: .9; }
+.iris-dock { background: var(--iris-glass-strong); border-radius: var(--radius-control) var(--radius-control) 0 0; }
+.iris-primary {
+  background: linear-gradient(180deg, color-mix(in srgb, white 22%, var(--color-accent)), var(--color-accent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 45%, transparent), 0 6px 18px -10px var(--color-accent);
+}
+.iris-steps li { background: var(--iris-glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .iris-main::before, .iris-grid li::after, .iris-shaft::after { animation: none !important; }
+  .iris-grid li { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .iris-panel, .iris-grid li, .iris-names, .iris-shaft, .iris-dock, .iris-steps li {
+    background: var(--color-surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .iris-main::before { display: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .iris-panel, .iris-grid li, .iris-names, .iris-shaft, .iris-dock { background: var(--color-surface); }
+}

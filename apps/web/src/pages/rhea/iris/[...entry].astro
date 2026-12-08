@@ -74,6 +74,13 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
             <p class="meta muted" id="iris-hint">A Íris procura imagens e GIFs em páginas públicas e nas publicações vinculadas.</p>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
+          <section class="iris-shaft" aria-labelledby="iris-shaft-title">
+            <h3 id="iris-shaft-title">Pasta Shaft</h3>
+            <p class="meta">Quando a busca online não acha a mesma arte, a Íris compara a imagem com as ilustrações da sua pasta Shaft no Drive: formas e cores (cabelo, olhos, roupa) de imagens parecidas, com os nomes dos arquivos, os metadados e as etiquetas do Pixiv. A leitura fica guardada neste aparelho: depois da primeira vez, só as ilustrações novas são lidas, e uma leitura interrompida continua de onde parou.</p>
+            <p id="iris-shaft-status" class="meta" role="status"></p>
+            <progress id="iris-shaft-progress" aria-label="Leitura da Shaft" hidden></progress>
+            <button type="button" class="editorial-action" id="iris-shaft-update">Verificar novidades agora</button>
+          </section>
           <section id="iris-results" aria-labelledby="iris-source" hidden>
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">
@@ -87,13 +94,6 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título do autor ou, na falta dele, o nome da personagem: primeiro pela mesma arte no IQDB e no SauceNAO (via Danbooru), depois pela comparação com a sua pasta Shaft. Para conferir antes, toque em “Analisar”. O nome que você digitar sempre vale mais.</p>
               <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
               <p id="iris-analyze-status" class="meta" role="status"></p>
-              <section class="iris-shaft" aria-labelledby="iris-shaft-title">
-                <h3 id="iris-shaft-title">Pasta Shaft</h3>
-                <p class="meta">Quando a busca online não acha a mesma arte, a Íris compara a imagem com as ilustrações da sua pasta Shaft no Drive: formas e cores (cabelo, olhos, roupa) de imagens parecidas, com os nomes dos arquivos, os metadados e as etiquetas do Pixiv. A leitura fica guardada neste aparelho e é atualizada sozinha.</p>
-                <p id="iris-shaft-status" class="meta" role="status"></p>
-                <progress id="iris-shaft-progress" aria-label="Leitura da Shaft" hidden></progress>
-                <button type="button" class="editorial-action" id="iris-shaft-update">Atualizar leitura da Shaft</button>
-              </section>
               <label for="iris-references">Referências com nome conhecido (opcional)</label>
               <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
               <p class="meta">Até 60 imagens. A Íris procura versões da mesma arte.</p>
