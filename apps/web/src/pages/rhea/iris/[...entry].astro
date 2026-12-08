@@ -13,6 +13,7 @@ import RheaFace from '../../../rhea/RheaFace.astro';
 import BrandIcon from '../../../rhea/BrandIcon.astro';
 import { host, pageTitle } from '../../../rhea/host.mjs';
 import { rheaPages } from '../../../rhea/host-site';
+import { modelUrl } from '../../../rhea/image-catalog.mjs';
 
 export function getStaticPaths() {
   return rheaPages ? [{ params: { entry: undefined } }] : [];
@@ -21,6 +22,8 @@ export function getStaticPaths() {
 const links = [['/rhea/arquivos', 'Drive'], ['/rhea#assistente', 'Assistente'], ['/rhea/mega', 'MEGA'], ['/rhea/iris', 'Íris'], ['/rhea/library', 'Telegram'], ['/rhea/gdrive', 'Meu Drive']];
 Astro.csp?.insertDirective("img-src 'self' data: blob: https://cdn.donmai.us https://images.squarespace-cdn.com");
 Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
+// The visual model for the Shaft comparison is the only cross-origin download; images stay on the device.
+Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
 ---
 <!doctype html>
 <html lang="pt-BR" data-mode="autoral" data-tone="floresta" data-theme="dark" data-glass="on" data-rhea-page="iris">
@@ -78,15 +81,22 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
-            <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
+            <p class="meta muted" id="iris-limits">Até 200 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
             <details class="iris-names" open>
               <summary>Nomes automáticos</summary>
-              <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título do autor ou, na falta dele, o nome da personagem e da obra, achados pela mesma arte no IQDB e no SauceNAO (via Danbooru). Para conferir antes, toque em “Analisar”. O nome que você digitar sempre vale mais.</p>
+              <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título do autor ou, na falta dele, o nome da personagem: primeiro pela mesma arte no IQDB e no SauceNAO (via Danbooru), depois pela comparação com a sua pasta Shaft. Para conferir antes, toque em “Analisar”. O nome que você digitar sempre vale mais.</p>
               <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
               <p id="iris-analyze-status" class="meta" role="status"></p>
+              <section class="iris-shaft" aria-labelledby="iris-shaft-title">
+                <h3 id="iris-shaft-title">Pasta Shaft</h3>
+                <p class="meta">Quando a busca online não acha a mesma arte, a Íris compara a imagem com as ilustrações da sua pasta Shaft no Drive: formas e cores (cabelo, olhos, roupa) de imagens parecidas, com os nomes dos arquivos, os metadados e as etiquetas do Pixiv. A leitura fica guardada neste aparelho e é atualizada sozinha.</p>
+                <p id="iris-shaft-status" class="meta" role="status"></p>
+                <progress id="iris-shaft-progress" aria-label="Leitura da Shaft" hidden></progress>
+                <button type="button" class="editorial-action" id="iris-shaft-update">Atualizar leitura da Shaft</button>
+              </section>
               <label for="iris-references">Referências com nome conhecido (opcional)</label>
               <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
-              <p class="meta">Até 12 imagens. A Íris procura versões da mesma arte.</p>
+              <p class="meta">Até 60 imagens. A Íris procura versões da mesma arte.</p>
               <details>
                 <summary>Modelo visual neste aparelho (opcional)</summary>
                 <p class="meta">O WD Tagger sugere apenas etiquetas presentes no modelo. Baixe o ONNX e o CSV da mesma versão.</p>

@@ -1,0 +1,113 @@
+// Character recognition against the owner's Shaft folder. Pure functions: the browser module computes the
+// features and keeps the index; these decide labels and matches, so they run the same in tests.
+import { artworkId } from '../pixiv.mjs';
+import { imageNameStem, needsImageName } from './naming.mjs';
+
+// Tags that describe the picture rather than who is in it.
+const generic = /^(?:オリジナル|創作|女の子|男の子|少女|イラスト|落書き|らくがき|ファンアート|fan ?art|fanart|original|illustration|girl|boy|cute|art|drawing|sketch|wip|pixiv|r-?18g?|.*users入り|.*user入り|.*0+users.*|\d+)$/i;
+const key = text => text.normalize('NFKC').toLowerCase().replace(/[\s_]+/g, ' ').trim();
+
+function label(text, source, weight) {
+  const clean = imageNameStem(String(text ?? ''));
+  if (clean.length < 2 || generic.test(clean) || !/\p{L}/u.test(clean)) return null;
+  return { key: key(clean), text: clean, source, weight };
+}
+
+// What an indexed file says about itself: its name (when descriptive), embedded title and keywords, and Pixiv tags.
+// Pixiv writes characters as "Name(Work)"; those weigh more than plain tags, which can also be a work or a theme.
+export function shaftLabels(name, { title = '', keywords = [], tags = [] } = {}) {
+  const found = [];
+  const stem = String(name ?? '').replace(/\.[a-z0-9]{2,5}$/i, '');
+  const work = artworkId(name);
+  const own = work ? stem.replace(new RegExp('[ _-]*' + work + '(?:[ _]p\\d+)?$', 'i'), '') : stem;
+  if (!needsImageName(name ?? '') && !/^\d*$/.test(own.trim())) found.push(label(own, 'nome', 3));
+  if (title) found.push(label(title, 'metadados', 3));
+  for (const word of keywords) found.push(label(word, 'metadados', 1.5));
+  for (const { tag, en } of tags) {
+    const character = /[(（].+[)）]$/.test(tag);
+    found.push(label(en || tag, 'Pixiv', character ? 3 : 1));
+  }
+  const unique = new Map();
+  for (const item of found) if (item && (!unique.has(item.key) || unique.get(item.key).weight < item.weight)) unique.set(item.key, item);
+  return [...unique.values()].slice(0, 24);
+}
+
+export function cosine(left, right) {
+  let dot = 0;
+  for (let index = 0; index < left.length; index++) dot += left[index] * right[index];
+  return dot;
+}
+
+// Histogram intersection of two normalized colour profiles.
+export function colorSimilarity(left, right) {
+  let sum = 0;
+  for (let index = 0; index < left.length; index++) sum += Math.min(left[index], right[index]);
+  return sum;
+}
+
+// 12 hues × 2 saturations × 2 brightness levels, plus 4 bins for greys. Background-like pixels (nearly white or black)
+// count less, so hair, eyes and clothes dominate: the physical traits that stay the same from one artist to another.
+export function colorProfile(pixels) {
+  const bins = new Float32Array(52);
+  let total = 0;
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const r = pixels[offset] / 255, g = pixels[offset + 1] / 255, b = pixels[offset + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+    const saturation = max ? delta / max : 0;
+    let bin;
+    if (saturation < 0.18 || max < 0.12) bin = 48 + Math.min(3, Math.floor(max * 4));
+    else {
+      let hue = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+      hue = (hue * 60 + 360) % 360;
+      bin = Math.floor(hue / 30) * 4 + (saturation > 0.55 ? 2 : 0) + (max > 0.6 ? 1 : 0);
+    }
+    const weight = (max > 0.94 && saturation < 0.08) || max < 0.06 ? 0.15 : 1;
+    bins[bin] += weight;
+    total += weight;
+  }
+  if (total) for (let index = 0; index < bins.length; index++) bins[index] /= total;
+  return bins;
+}
+
+const visualWeight = 0.75;
+const neighbours = 15;
+
+// entries: [{ id, labels, vector, color, exact }]. query: { vector, color }. exact(entry) tells whether the query is
+// the same artwork as the entry (fingerprint match). Votes use the similarity sharpened and the label's rarity, so a
+// tag on every image (the game's name, "girl") cannot outvote a character tag that several close neighbours share.
+export function matchShaft(query, entries, { exact = () => false } = {}) {
+  const labelled = entries.filter(entry => entry.labels?.length && entry.vector);
+  if (!labelled.length) return null;
+  for (const entry of labelled) {
+    if (!exact(entry)) continue;
+    const best = [...entry.labels].sort((left, right) => right.weight - left.weight)[0];
+    return { name: best.text, kind: 'Shaft · mesma arte', score: 1, source: entry.id };
+  }
+  const frequency = new Map();
+  for (const entry of labelled) for (const item of entry.labels) frequency.set(item.key, (frequency.get(item.key) ?? 0) + 1);
+  const scored = labelled.map(entry => ({ entry,
+    score: visualWeight * cosine(query.vector, entry.vector) + (1 - visualWeight) * colorSimilarity(query.color, entry.color) }))
+    .sort((left, right) => right.score - left.score).slice(0, neighbours);
+  const votes = new Map();
+  let strengthTotal = 0;
+  for (const { entry, score } of scored) {
+    const strength = Math.max(0, score) ** 6;
+    strengthTotal += strength;
+    for (const item of entry.labels) {
+      // A label on most of the folder (a theme, "beautiful girl") names nobody.
+      if (labelled.length >= 20 && frequency.get(item.key) / labelled.length > 0.6) continue;
+      const current = votes.get(item.key) ?? { text: item.text, vote: 0, support: 0, count: 0 };
+      current.vote += strength * item.weight * Math.log(1 + labelled.length / frequency.get(item.key));
+      current.support += strength;
+      current.count++;
+      votes.set(item.key, current);
+    }
+  }
+  const [first, second] = [...votes.values()].sort((left, right) => right.vote - left.vote);
+  if (!first || !strengthTotal || scored[0].score < 0.55) return null;
+  // support: how much of the neighbourhood, by closeness, carries this label.
+  // One neighbour is not a pattern: a name needs two agreeing images unless the closest one is very close.
+  if ((first.count < 2 && scored[0].score < 0.8) || first.support / strengthTotal < 0.35 ||
+      (second && first.vote < 1.4 * second.vote)) return null;
+  return { name: first.text, kind: 'Shaft · ' + first.count + ' imagens parecidas', score: Math.min(1, scored[0].score) };
+}

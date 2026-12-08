@@ -151,18 +151,18 @@ test('header policies suppress media and traversal; direct image is identified w
   assert.equal(direct.items[0].page, url.href);
 });
 
-test('a single page with 220 candidates resumes at offsets without losing or duplicating any stable result', async () => {
+test('a single page with 450 candidates resumes at offsets without losing or duplicating any stable result', async () => {
   const network = mockNetwork(async () => html());
-  const parse = async () => ({ pictures: Array.from({ length: 220 }, (_, i) => picture(root.origin + '/image-' + i + '.png', root.href)), links: [] });
+  const parse = async () => ({ pictures: Array.from({ length: 450 }, (_, i) => picture(root.origin + '/image-' + i + '.png', root.href)), links: [] });
   const first = await discoverPublic(root, null, network, signal(), parse);
   const second = await discoverPublic(root, first.cursor, network, signal(), parse);
   const third = await discoverPublic(root, second.cursor, network, signal(), parse);
-  assert.deepEqual([first.items.length, second.items.length, third.items.length], [100, 100, 20]);
-  assert.equal(new Set([...first.items, ...second.items, ...third.items].map(item => item.file)).size, 220);
+  assert.deepEqual([first.items.length, second.items.length, third.items.length], [200, 200, 50]);
+  assert.equal(new Set([...first.items, ...second.items, ...third.items].map(item => item.file)).size, 450);
   assert.equal(third.cursor, null);
   assert.equal(third.discovery.totalReads, 3);
-  assert.equal(first.cursor.queue[0][2], 100);
-  assert.equal(second.cursor.queue[0][2], 200);
+  assert.equal(first.cursor.queue[0][2], 200);
+  assert.equal(second.cursor.queue[0][2], 400);
 });
 
 test('depth and total page budgets are enforced and reported', async () => {
