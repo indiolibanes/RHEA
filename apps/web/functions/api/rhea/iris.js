@@ -5,4 +5,5 @@ export const onRequest = ({ request, data, env }) => irisRequest(request, {
   secret: env.RHEA_COOKIE_KEY,
   galleries: env.RHEA_IRIS_GALLERIES,
   protectedDomains: env.RHEA_IRIS_PROTECTED_DOMAINS,
+  sauceKey: env.RHEA_SAUCENAO_KEY,
 });

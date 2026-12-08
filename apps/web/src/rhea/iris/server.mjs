@@ -1,6 +1,7 @@
 import { maxFileBytes, maxItems, readBytes } from './limits.mjs';
 import { IrisError, publicNetwork, webUrl } from './public-network.mjs';
 import { discoverPublic } from './discovery.mjs';
+import { identifyOnline } from './identify.mjs';
 
 const boorus = new Set(['https://danbooru.donmai.us', 'https://safebooru.donmai.us']);
 const booruMedia = 'https://cdn.donmai.us';
@@ -74,7 +75,7 @@ async function providerJson(url, signal) {
   const response = await upstream(url, 'application/json', signal);
   const blob = await readBytes(response, 3 * 1024 ** 2, signal);
   try { return JSON.parse(await blob.text()); }
-  catch { throw new IrisError(502, 'O Danbooru retornou uma resposta inesperada.'); }
+  catch { throw new IrisError(502, 'A fonte retornou uma resposta inesperada.'); }
 }
 
 function booruTitle(post) {
@@ -196,8 +197,7 @@ async function verify(key, sub, value, purpose = 'rhea-iris') {
   }
 }
 
-async function matchesImageType(blob, type) {
-  const bytes = new Uint8Array(await blob.slice(0, 64).arrayBuffer());
+function matchesImageType(bytes, type) {
   const text = String.fromCharCode(...bytes);
   if (type === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (type === 'image/png') return text.startsWith(String.fromCharCode(137) + 'PNG\r\n' + String.fromCharCode(26, 10));
@@ -220,21 +220,81 @@ async function downloadFile(file, signal, network) {
     await upstreamResponse.body?.cancel();
     throw new IrisError(415, 'A fonte retornou um formato de imagem não suportado.');
   }
-  const image = await readBytes(upstreamResponse, maxFileBytes, signal);
-  if (!image.size) throw new IrisError(502, 'A fonte retornou um arquivo vazio.');
-  if (network && !await matchesImageType(image, type)) {
-    throw new IrisError(415, 'A fonte não retornou uma imagem válida.');
-  }
-  return new Response(image, {
+  const { body, length } = await streamImage(upstreamResponse, signal, network ? head => matchesImageType(head, type) : null);
+  return new Response(body, {
     headers: {
-      ...headers, 'Content-Type': type, 'Content-Length': String(image.size),
+      ...headers, 'Content-Type': type, ...(length ? { 'Content-Length': String(length) } : {}),
       'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox",
     },
   });
 }
 
+// Images pass through instead of being held in the Worker: buffering large files one after another
+// exhausted its CPU and memory, and the platform then answered every later request with an error page.
+// Only the first bytes are read here, to check the format before anything is sent.
+async function streamImage(response, signal, check) {
+  const declared = Number(response.headers.get('Content-Length'));
+  const known = Number.isSafeInteger(declared) && declared > 0;
+  if (!response.body || declared > maxFileBytes) {
+    await response.body?.cancel();
+    throw new RangeError('Response exceeds the allowed size or has no body.');
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  let done = false;
+  try {
+    while (size < 64 && !done) {
+      signal?.throwIfAborted();
+      const part = await reader.read();
+      done = part.done;
+      if (part.value?.byteLength) { chunks.push(part.value); size += part.value.byteLength; }
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+  const head = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { head.set(chunk, offset); offset += chunk.byteLength; }
+  if (!size || size > maxFileBytes || (check && !check(head))) {
+    await reader.cancel().catch(() => {});
+    if (!size) throw new IrisError(502, 'A fonte retornou um arquivo vazio.');
+    if (size > maxFileBytes) throw new RangeError('Response exceeds the allowed size.');
+    throw new IrisError(415, 'A fonte não retornou uma imagem válida.');
+  }
+  // With a declared length, the runtime's own pipe moves the rest without running script per chunk.
+  if (known && !done && typeof FixedLengthStream === 'function') {
+    reader.releaseLock();
+    const { readable, writable } = new FixedLengthStream(declared);
+    const writer = writable.getWriter();
+    writer.write(head).then(() => { writer.releaseLock(); return response.body.pipeTo(writable); }).catch(() => {});
+    return { body: readable, length: declared };
+  }
+  let total = size;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(head);
+      if (done) controller.close();
+    },
+    async pull(controller) {
+      const part = await reader.read();
+      if (part.done) { controller.close(); return; }
+      total += part.value.byteLength;
+      if (total > maxFileBytes) {
+        await reader.cancel().catch(() => {});
+        controller.error(new RangeError('Response exceeds the allowed size.'));
+        return;
+      }
+      controller.enqueue(part.value);
+    },
+    cancel: reason => reader.cancel(reason),
+  });
+  return { body, length: known ? declared : null };
+}
+
 // Hosts supply a verified Access subject and their existing private cookie key.
-export async function irisRequest(request, { sub, secret, galleries, protectedDomains = '' } = {}) {
+export async function irisRequest(request, { sub, secret, galleries, protectedDomains = '', sauceKey = '' } = {}) {
   if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
   if (request.headers.get('Origin') !== new URL(request.url).origin) {
@@ -265,6 +325,16 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       const file = page && (gallery || boorus.has(page.origin)) && mediaUrl(item.file, gallery);
       if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
       return await downloadFile(file, request.signal);
+    }
+    if (data?.mode === 'identify') {
+      const item = await verify(key, sub, data.token);
+      const file = webUrl(item?.file);
+      if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+      const readJson = url => providerJson(url, request.signal);
+      const readText = async url => (await readBytes(await upstream(url, 'text/html', request.signal), 512 * 1024, request.signal)).text();
+      const match = await identifyOnline(file.href, { readJson, readText,
+        sauceKey: typeof sauceKey === 'string' && /^[a-f0-9]{40}$/i.test(sauceKey) ? sauceKey : '' });
+      return json({ match });
     }
     if (data?.mode !== 'scan') throw new IrisError(400, 'Operação inválida.');
     const page = webUrl(data.url);

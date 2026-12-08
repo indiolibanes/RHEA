@@ -56,8 +56,7 @@ function updateSelection() {
   select.textContent = count && count === controls.size ? 'Limpar seleção' : 'Selecionar todas';
   select.disabled = Boolean(active) || !controls.size;
   pack.disabled = Boolean(active) || !count || !rights.checked;
-  const canAnalyze = referenceFiles.files.length || modelFiles();
-  analyze.disabled = Boolean(active) || !canAnalyze || !eligible().some(item =>
+  analyze.disabled = Boolean(active) || !eligible().some(item =>
     selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
 }
 
@@ -83,7 +82,8 @@ async function api(data, signal) {
   });
   if (response.ok && response.headers.get('Content-Type')?.includes(data.mode === 'file' ? 'image/' : 'application/json')) return response;
   const failure = await response.json().catch(() => null);
-  const error = new Error(failure?.error || 'A Íris está indisponível nesta sessão.');
+  const error = new Error(failure?.error || (response.ok ? 'A Íris recebeu uma resposta inesperada.'
+    : 'O servidor da Íris não respondeu como esperado (HTTP ' + response.status + ').'));
   error.status = response.status;
   throw error;
 }
@@ -227,6 +227,25 @@ function showSuggestion(token, suggestion, message) {
 const modelFiles = () => model.files.length && tags.files.length
   ? { model: model.files[0], tags: tags.files[0] } : storedModel;
 
+// Online lookups, spaced out; a pause request stops them for the rest of the operation.
+function onlineSession(signal) {
+  let last = 0;
+  let paused = false;
+  return async item => {
+    if (paused || !item.token) return null;
+    const wait = last + 2500 - Date.now();
+    if (wait > 0) await pause(wait, signal);
+    last = Date.now();
+    try {
+      return (await (await api({ mode: 'identify', token: item.token }, signal)).json()).match ?? null;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.status === 429) paused = true;
+      return null;
+    }
+  };
+}
+
 // One session per operation, created only when an image actually needs recognition.
 function taggerSession(signal) {
   let pending;
@@ -271,6 +290,7 @@ async function analyzeNames() {
   const items = eligible().filter(item => selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
   if (!items.length) return;
   const tagger = taggerSession(signal);
+  const identify = onlineSession(signal);
   let found = 0;
   let failed = 0;
   active = controller;
@@ -286,14 +306,12 @@ async function analyzeNames() {
     }
     analyzeStatus.textContent = 'Preparando a análise neste dispositivo…';
     const references = await loadNamingReferences(referenceFiles.files, signal);
-    if (!references.length && !modelFiles()) throw new Error('Selecione pelo menos uma referência com nome descritivo.');
     for (const [index, item] of items.entries()) {
       signal.throwIfAborted();
       analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
       try {
-        const response = await api({ mode: 'file', token: item.token }, signal);
-        const blob = await readBytes(response, maxFileBytes, signal);
-        const suggestion = await automaticName(item, blob, { references, loadTagger: tagger.load, signal });
+        const { blob } = await fetchImage(item, maxFileBytes, signal);
+        const suggestion = await automaticName(item, blob, { references, identify, loadTagger: tagger.load, signal });
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
         showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
@@ -333,7 +351,7 @@ function zipName(index, name, mime) {
 }
 
 // Typed names win, an emptied field keeps the original, and everything else is named automatically.
-async function chosenName(item, blob, references, tagger, signal) {
+async function chosenName(item, blob, references, tagger, identify, signal) {
   const row = nameFields.get(item.token);
   if (!row) return { custom: '', suggestion: null };
   const typed = imageNameStem(row.input.value);
@@ -341,7 +359,7 @@ async function chosenName(item, blob, references, tagger, signal) {
   let suggestion = candidates.get(item.token);
   if (!suggestion) {
     try {
-      suggestion = await automaticName(item, blob, { references, loadTagger: tagger.load, signal });
+      suggestion = await automaticName(item, blob, { references, identify, loadTagger: tagger.load, signal });
     } catch {
       signal.throwIfAborted();
     }
@@ -357,6 +375,27 @@ function addZipEntry(zip, name, bytes) {
   const entry = new ZipPassThrough(name);
   zip.add(entry);
   entry.push(bytes, true);
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+});
+
+// Server and network failures are often momentary: try again twice, a little later each time.
+async function fetchImage(item, limit, signal) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await api({ mode: 'file', token: item.token }, signal);
+      const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
+      return { mime, blob: await readBytes(response, limit, signal) };
+    } catch (error) {
+      signal.throwIfAborted();
+      const passing = error.status === undefined || error.status >= 500 || error.status === 408;
+      if (attempt >= 2 || !passing || error instanceof RangeError) throw error;
+      await pause(attempt ? 6000 : 2000, signal);
+    }
+  }
 }
 
 function summarize(skipped) {
@@ -380,6 +419,7 @@ async function prepareZip() {
     else parts.push(new Blob([chunk]));
   });
   const tagger = taggerSession(signal);
+  const identify = onlineSession(signal);
   let unnamed = 0;
   let size = 0;
   active = controller;
@@ -396,10 +436,8 @@ async function prepareZip() {
       try {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
-        const response = await api({ mode: 'file', token: item.token }, signal);
-        const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
-        const blob = await readBytes(response, Math.min(remaining, maxFileBytes), signal);
-        const { custom, suggestion } = await chosenName(item, blob, references, tagger, signal);
+        const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
+        const { custom, suggestion } = await chosenName(item, blob, references, tagger, identify, signal);
         if (!custom && nameFields.has(item.token)) unnamed++;
         const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -442,7 +480,7 @@ async function prepareZip() {
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia: ' + summarize(skipped) + ' Detalhes em origens.json.' : '')
       + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
-        : modelFiles() ? ' (sem identificação clara).' : ' (nenhum modelo visual salvo).') : '');
+        : ' (sem correspondência online' + (modelFiles() ? ' nem no modelo).' : ' e nenhum modelo visual salvo).')) : '');
   } catch (error) {
     packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
