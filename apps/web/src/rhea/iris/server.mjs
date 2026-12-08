@@ -48,8 +48,11 @@ function mediaUrl(value, gallery, base) {
   return url;
 }
 
-async function upstream(url, accept, signal) {
-  const timeout = AbortSignal.timeout(18_000);
+// The deadline also covers the body, so image downloads get more time than pages.
+const fileTimeout = 60_000;
+
+async function upstream(url, accept, signal, limit = 18_000) {
+  const timeout = AbortSignal.timeout(limit);
   let response;
   try {
     response = await fetch(url, {
@@ -205,7 +208,8 @@ async function matchesImageType(blob, type) {
 
 async function downloadFile(file, signal, network) {
   const accept = 'image/avif,image/gif,image/jpeg,image/png,image/webp';
-  const upstreamResponse = network ? (await network.read(file, accept, signal)).response : await upstream(file.href, accept, signal);
+  const upstreamResponse = network ? (await network.read(file, accept, signal, undefined, fileTimeout)).response
+    : await upstream(file.href, accept, signal, fileTimeout);
   if (!upstreamResponse.ok) {
     await upstreamResponse.body?.cancel();
     if (upstreamResponse.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');

@@ -1,6 +1,6 @@
 export const maxItems = 100;
 export const maxFileBytes = 32 * 1024 ** 2;
-export const maxBundleBytes = 128 * 1024 ** 2;
+export const maxBundleBytes = 1024 ** 3;
 
 export async function readBytes(response, limit, signal) {
   const declared = Number(response.headers.get('Content-Length'));

@@ -1,8 +1,10 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { apiPath } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
-import { galleryTitle, imageNameStem, namingViews, needsImageName, suggestedImageName } from './naming.mjs';
-import { loadNamingReferences, matchNamingReference, maxReferences } from './naming-reference.mjs';
+import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
+import { loadNamingReferences, maxReferences } from './naming-reference.mjs';
+import { automaticName } from './auto-name.mjs';
+import { forgetModel, loadModel, saveModel } from './model-store.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -24,9 +26,12 @@ const tags = find('tags');
 const referenceFiles = find('references');
 const analyze = find('analyze');
 const analyzeStatus = find('analyze-status');
+const modelStatus = find('model-status');
+const modelForget = find('model-forget');
 const nameFields = new Map();
 const candidates = new Map();
 let phase = '';
+let storedModel = null;
 
 let sourceUrl = '';
 let collection = null;
@@ -51,7 +56,7 @@ function updateSelection() {
   select.textContent = count && count === controls.size ? 'Limpar seleção' : 'Selecionar todas';
   select.disabled = Boolean(active) || !controls.size;
   pack.disabled = Boolean(active) || !count || !rights.checked;
-  const canAnalyze = referenceFiles.files.length || (model.files.length && tags.files.length);
+  const canAnalyze = referenceFiles.files.length || modelFiles();
   analyze.disabled = Boolean(active) || !canAnalyze || !eligible().some(item =>
     selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
 }
@@ -59,7 +64,7 @@ function updateSelection() {
 function updateControls() {
   const busy = Boolean(active);
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
-  model.disabled = tags.disabled = referenceFiles.disabled = busy;
+  model.disabled = tags.disabled = referenceFiles.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
   packCancel.hidden = !busy || phase === 'scan';
   packCancel.textContent = phase === 'analyze' ? 'Cancelar análise' : 'Cancelar ZIP';
@@ -195,13 +200,14 @@ function addNameReview(card, item) {
   field.append('Nome no ZIP', input);
   card.append(field, note, apply);
 
-  const row = { input, note, apply, accepted: null };
+  const row = { input, note, apply, accepted: null, edited: false };
   nameFields.set(item.token, row);
-  input.addEventListener('input', () => { row.accepted = null; clearDownload(); });
+  input.addEventListener('input', () => { row.accepted = null; row.edited = true; clearDownload(); });
   apply.addEventListener('click', () => {
     const suggestion = candidates.get(item.token);
     if (!suggestion) return;
     row.accepted = suggestion;
+    row.edited = false;
     input.value = suggestion.name;
     clearDownload();
   });
@@ -218,12 +224,53 @@ function showSuggestion(token, suggestion, message) {
   apply.hidden = !suggestion;
 }
 
+const modelFiles = () => model.files.length && tags.files.length
+  ? { model: model.files[0], tags: tags.files[0] } : storedModel;
+
+// One session per operation, created only when an image actually needs recognition.
+function taggerSession(signal) {
+  let pending;
+  let failure = '';
+  return {
+    get failure() { return failure; },
+    load() {
+      const files = modelFiles();
+      if (!files) return null;
+      pending ??= import('../image-catalog-tagger.mjs')
+        .then(module => { signal.throwIfAborted(); return module.createTagger(files.model, files.tags); })
+        .catch(error => { failure = error.message || 'Falha ao abrir o modelo.'; return null; });
+      return pending;
+    },
+    async release() { await (await pending)?.release().catch(() => {}); },
+  };
+}
+
+function showModel() {
+  modelStatus.textContent = storedModel
+    ? 'Modelo salvo neste dispositivo: ' + storedModel.model.name + '. A identificação é automática.'
+    : 'Escolha os dois arquivos uma vez; a Íris os guarda neste dispositivo.';
+  modelForget.hidden = !storedModel;
+  updateSelection();
+}
+
+async function rememberModel() {
+  if (!model.files.length || !tags.files.length) return;
+  const files = { model: model.files[0], tags: tags.files[0] };
+  try {
+    await saveModel(files);
+    storedModel = files;
+    showModel();
+  } catch {
+    modelStatus.textContent = 'O navegador não guardou o modelo. Ele vale só enquanto esta página estiver aberta.';
+  }
+}
+
 async function analyzeNames() {
   const controller = new AbortController();
   const { signal } = controller;
   const items = eligible().filter(item => selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
   if (!items.length) return;
-  let tagger;
+  const tagger = taggerSession(signal);
   let found = 0;
   let failed = 0;
   active = controller;
@@ -239,23 +286,15 @@ async function analyzeNames() {
     }
     analyzeStatus.textContent = 'Preparando a análise neste dispositivo…';
     const references = await loadNamingReferences(referenceFiles.files, signal);
-    if (model.files.length && tags.files.length) {
-      const { createTagger } = await import('../image-catalog-tagger.mjs');
-      signal.throwIfAborted();
-      tagger = await createTagger(model.files[0], tags.files[0]);
-    }
-    if (!references.length && !tagger) throw new Error('Selecione pelo menos uma referência com nome descritivo.');
+    if (!references.length && !modelFiles()) throw new Error('Selecione pelo menos uma referência com nome descritivo.');
     for (const [index, item] of items.entries()) {
       signal.throwIfAborted();
       analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const response = await api({ mode: 'file', token: item.token }, signal);
         const blob = await readBytes(response, maxFileBytes, signal);
-        let suggestion = await matchNamingReference(blob, references);
-        signal.throwIfAborted();
-        if (!suggestion && tagger) {
-          suggestion = suggestedImageName(await tagger.analyzeViews(blob, namingViews, signal));
-        }
+        const suggestion = await automaticName(item, blob, { references, loadTagger: tagger.load, signal });
+        if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
         showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
         if (suggestion) found++;
@@ -263,7 +302,7 @@ async function analyzeNames() {
         signal.throwIfAborted();
         failed++;
         showSuggestion(item.token, null, 'Não foi possível analisar esta imagem.');
-        if ([401, 403, 429].includes(error.status)) throw error;
+        if (tagger.failure || [401, 403, 429].includes(error.status)) throw error;
       } finally {
         progress.value = index + 1;
       }
@@ -273,7 +312,7 @@ async function analyzeNames() {
   } catch (error) {
     analyzeStatus.textContent = signal.aborted ? 'Análise cancelada.' : error.message;
   } finally {
-    if (tagger) await tagger.release().catch(() => {});
+    await tagger.release();
     active = null;
     phase = '';
     progress.hidden = true;
@@ -293,10 +332,37 @@ function zipName(index, name, mime) {
   return 'midias/' + String(index).padStart(3, '0') + '-' + stem + '.' + extensions[mime];
 }
 
+// Typed names win, an emptied field keeps the original, and everything else is named automatically.
+async function chosenName(item, blob, references, tagger, signal) {
+  const row = nameFields.get(item.token);
+  if (!row) return { custom: '', suggestion: null };
+  const typed = imageNameStem(row.input.value);
+  if (row.edited || typed) return { custom: typed, suggestion: typed ? row.accepted : null };
+  let suggestion = candidates.get(item.token);
+  if (!suggestion) {
+    try {
+      suggestion = await automaticName(item, blob, { references, loadTagger: tagger.load, signal });
+    } catch {
+      signal.throwIfAborted();
+    }
+    showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
+  }
+  if (!suggestion) return { custom: '', suggestion: null };
+  row.accepted = suggestion;
+  row.input.value = suggestion.name;
+  return { custom: imageNameStem(suggestion.name), suggestion };
+}
+
 function addZipEntry(zip, name, bytes) {
   const entry = new ZipPassThrough(name);
   zip.add(entry);
   entry.push(bytes, true);
+}
+
+function summarize(skipped) {
+  const counts = new Map();
+  for (const { motivo } of skipped) counts.set(motivo, (counts.get(motivo) ?? 0) + 1);
+  return [...counts].map(([motivo, count]) => count + ' × ' + motivo).join(' ');
 }
 
 async function prepareZip() {
@@ -308,10 +374,13 @@ async function prepareZip() {
   const skipped = [];
   const parts = [];
   let zipError;
+  // Blob parts let the browser move finished data out of the page's memory.
   const zip = new Zip((error, chunk) => {
     if (error) zipError = error;
-    else parts.push(chunk);
+    else parts.push(new Blob([chunk]));
   });
+  const tagger = taggerSession(signal);
+  let unnamed = 0;
   let size = 0;
   active = controller;
   phase = 'pack';
@@ -321,6 +390,7 @@ async function prepareZip() {
   progress.hidden = false;
   updateControls();
   try {
+    const references = await loadNamingReferences(referenceFiles.files, signal);
     for (const [index, item] of items.entries()) {
       packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
       try {
@@ -329,9 +399,8 @@ async function prepareZip() {
         const response = await api({ mode: 'file', token: item.token }, signal);
         const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
         const blob = await readBytes(response, Math.min(remaining, maxFileBytes), signal);
-        const row = nameFields.get(item.token);
-        const custom = imageNameStem(row?.input.value ?? '');
-        const suggestion = custom && row?.accepted;
+        const { custom, suggestion } = await chosenName(item, blob, references, tagger, signal);
+        if (!custom && nameFields.has(item.token)) unnamed++;
         const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
@@ -371,11 +440,14 @@ async function prepareZip() {
     download.hidden = false;
     download.focus();
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
-      + (skipped.length ? ' ' + skipped.length + ' sem cópia. Veja os motivos em origens.json.' : '');
+      + (skipped.length ? ' ' + skipped.length + ' sem cópia: ' + summarize(skipped) + ' Detalhes em origens.json.' : '')
+      + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
+        : modelFiles() ? ' (sem identificação clara).' : ' (nenhum modelo visual salvo).') : '');
   } catch (error) {
     packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
     zip.terminate();
+    await tagger.release();
     active = null;
     phase = '';
     progress.hidden = true;
@@ -407,6 +479,13 @@ rights.addEventListener('change', () => {
   updateSelection();
 });
 for (const input of [model, tags, referenceFiles]) input.addEventListener('change', updateSelection);
+for (const input of [model, tags]) input.addEventListener('change', () => void rememberModel());
+modelForget.addEventListener('click', async () => {
+  await forgetModel().catch(() => {});
+  storedModel = null;
+  model.value = tags.value = '';
+  showModel();
+});
 analyze.addEventListener('click', () => { if (!active) void analyzeNames(); });
 pack.addEventListener('click', () => {
   if (!active && selected.size && rights.checked) prepareZip();
@@ -417,3 +496,4 @@ window.addEventListener('pagehide', () => {
   clearDownload();
 });
 updateControls();
+loadModel().then(files => { storedModel = files ?? null; }).catch(() => {}).finally(showModel);

@@ -1,8 +1,11 @@
 const extension = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
 
+// CDN keys: a UUID, optionally with an Adobe Portfolio rendition suffix, and pixiv page names.
+const opaqueKey = /^(?:[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:_(?:rw|rwc|car|carw)_[\dx]+)?|\d+_p\d+(?:_(?:master|square)\d+)?)$/i;
+
 export function needsImageName(filename) {
   const stem = filename.replace(extension, '').trim();
-  return /^(?:\d+|[a-f\d]{12,}|(?:img|dsc|image|download|untitled|danbooru)[ _-]*\d*|lo[ _-]*res)$/i.test(stem) ||
+  return opaqueKey.test(stem) || /^(?:\d+|[a-f\d]{12,}|(?:img|dsc|image|download|untitled|danbooru)[ _-]*\d*|lo[ _-]*res)$/i.test(stem) ||
     (/^[A-Za-z0-9_-]{12,32}$/.test(stem) && /[A-Z]/.test(stem) && /[a-z]/.test(stem) && (/\d/.test(stem) || /[A-Z]{4,}/.test(stem)));
 }
 
