@@ -46,7 +46,8 @@ a portfolio subdomain later — serve an exact copy.
   It reads public HTML and linked media without executing site scripts.
 - Íris names unnamed images by sending the image URL to IQDB (no key) and, when the host passes `sauceKey`
   from the `RHEA_SAUCENAO_KEY` secret, to SauceNAO. A match leads to the Danbooru post, whose character and
-  copyright tags give the name. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
+  copyright tags give the name. The browser uploads a small JPEG thumbnail (IQDB refuses
+  originals above 8 MB) and each image shows why nothing was found when it stays unnamed. Pass `sauceKey: env.RHEA_SAUCENAO_KEY` in the host's `iris` route.
 
 
 ## Mirroring

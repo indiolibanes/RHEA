@@ -10,7 +10,7 @@ export async function automaticName(item, blob, { references = [], identify, loa
   if (embedded) return { name: embedded, kind: 'metadados do arquivo' };
   const matched = await matchNamingReference(blob, references);
   if (matched) return matched;
-  const online = await identify?.(item);
+  const online = await identify?.(item, blob);
   signal?.throwIfAborted();
   if (online?.name) return online;
   const tagger = await loadTagger?.();
