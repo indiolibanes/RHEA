@@ -77,10 +77,10 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
-            <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 128 MiB por ZIP.</p>
+            <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
             <details>
-              <summary>Identificar imagens sem nome</summary>
-              <p class="meta">Selecione as imagens e revise as sugestões antes de preparar o ZIP. A análise ocorre neste dispositivo.</p>
+              <summary>Identificação automática de imagens sem nome</summary>
+              <p class="meta">Ao preparar o ZIP, a Íris usa o título do autor e, na falta dele, reconhece a imagem neste dispositivo. Para revisar antes, analise as selecionadas.</p>
               <label for="iris-references">Referências com nome conhecido (opcional)</label>
               <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
               <p class="meta">Até 12 imagens. A Íris procura versões da mesma arte.</p>
@@ -92,6 +92,8 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
                 <input type="file" id="iris-model" accept=".onnx">
                 <label for="iris-tags">CSV de etiquetas</label>
                 <input type="file" id="iris-tags" accept=".csv,text/csv">
+                <p id="iris-model-status" class="meta" role="status"></p>
+                <button type="button" class="editorial-action" id="iris-model-forget" hidden>Esquecer modelo</button>
               </details>
               <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
               <p id="iris-analyze-status" class="meta" role="status"></p>

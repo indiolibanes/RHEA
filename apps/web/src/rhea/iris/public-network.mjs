@@ -91,8 +91,8 @@ export function publicNetwork(host, fetcher = fetch, protectedDomains = '') {
     await lookups.get(target.hostname);
   }
 
-  async function rawRead(start, accept, signal, allowRedirect = () => true, guard = null) {
-    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7500)]) : AbortSignal.timeout(7500);
+  async function rawRead(start, accept, signal, allowRedirect = () => true, guard = null, limit = 7500) {
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(limit)]) : AbortSignal.timeout(limit);
     let target = url(start.href);
     for (let hop = 0; hop < 4; hop++) {
       if (!target) throw originError();
@@ -118,6 +118,6 @@ export function publicNetwork(host, fetcher = fetch, protectedDomains = '') {
   }
 
   const assertAllowed = crawlPolicy(rawRead, (status, message) => new IrisError(status, message));
-  const read = (start, accept, signal, allowRedirect) => rawRead(start, accept, signal, allowRedirect, assertAllowed);
+  const read = (start, accept, signal, allowRedirect, limit) => rawRead(start, accept, signal, allowRedirect, assertAllowed, limit);
   return { url, read };
 }
