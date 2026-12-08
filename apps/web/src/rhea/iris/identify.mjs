@@ -1,7 +1,8 @@
 // Names an image from public reverse-image indexes: IQDB (no key) and SauceNAO (optional key).
-// Both return the Danbooru post of the same artwork, whose tags name the characters and the work.
+// Both lead to the Danbooru post of the same artwork, whose tags name the characters and the work.
+// The browser sends a small JPEG thumbnail: IQDB refuses files above 8 MB, and gallery originals are larger.
 const generic = /^(?:original|unknown|unidentified|commentary.*|.*_request)$/i;
-const minimum = 85;
+const minimum = 80;
 
 export function tagList(value) {
   if (typeof value !== 'string' || value.length > 4000) return [];
@@ -9,25 +10,24 @@ export function tagList(value) {
 }
 
 const words = text => text.replace(/\b\p{Ll}/gu, letter => letter.toUpperCase());
-const character = tag => words(tag.replace(/_\([^)]*\)$/, '').replaceAll('_', ' ').trim());
-const work = tag => words(tag.replace(/_\([^)]*\)$/, '').replaceAll('_', ' ').replaceAll(':', ' ').replace(/\s+/g, ' ').trim());
+const clean = tag => words(tag.replace(/_\([^)]*\)$/, '').replaceAll('_', ' ').replaceAll(':', ' ').replace(/\s+/g, ' ').trim());
 
 // "Kafka (Honkai Star Rail)"; up to three characters; the work only when it is unambiguous.
 export function danbooruTitle(post) {
-  const names = [...new Set(tagList(post?.tag_string_character).map(character))].filter(name => /^\p{L}/u.test(name));
+  const names = [...new Set(tagList(post?.tag_string_character).map(clean))].filter(name => /^\p{L}/u.test(name));
   if (!names.length || names.length > 3) return null;
   const works = tagList(post?.tag_string_copyright);
-  const label = names.join(', ') + (works.length === 1 ? ' (' + work(works[0]) + ')' : '');
-  return label.slice(0, 100);
+  return (names.join(', ') + (works.length === 1 ? ' (' + clean(works[0]) + ')' : '')).slice(0, 100);
 }
 
 // IQDB lists the query first, then one table per match: a post link and "NN% similarity".
+// Links appear as /post/show/ID or /posts/ID depending on the page version.
 export function parseIqdb(html) {
   const matches = [];
   for (const [, block] of String(html).slice(0, 512 * 1024).matchAll(/<table>([\s\S]*?)<\/table>/g)) {
     if (/Your image|No relevant matches/i.test(block)) continue;
-    const id = Number(/danbooru\.donmai\.us\/posts\/(\d{1,12})/.exec(block)?.[1]);
-    const similarity = Number(/(\d{1,3})% similarity/.exec(block)?.[1]);
+    const id = Number(/danbooru\.donmai\.us\/posts?(?:\/show)?\/(\d{1,12})/.exec(block)?.[1]);
+    const similarity = Number(/(\d{1,3}(?:\.\d+)?)%\s*similarity/i.exec(block)?.[1]);
     if (Number.isSafeInteger(id) && id > 0 && similarity >= minimum) matches.push({ id, similarity });
   }
   return matches.slice(0, 3);
@@ -43,27 +43,51 @@ export function parseSauceNao(data) {
   return matches.slice(0, 3);
 }
 
-// readJson(url) and readText(url) fetch fixed public hosts; errors with status 429 stop the lookup.
-export async function identifyOnline(file, { readJson, readText, sauceKey }) {
+const reason = error => error?.status === 429 ? 'pediu uma pausa'
+  : error?.status ? 'indisponível (HTTP ' + error.status + ')' : 'indisponível';
+
+// target is { blob } for a thumbnail or { url }. readJson/readText fetch fixed public hosts and
+// sendJson/sendText post a form to them. Errors with status 429 stop the lookup. The result carries
+// the match, or null, and a note per source saying why nothing was found.
+export async function identifyOnline(target, { readJson, readText, sendJson, sendText, sauceKey }) {
+  const notes = [];
   const sources = [];
-  if (sauceKey) sources.push(['SauceNAO', async () => parseSauceNao(await readJson('https://saucenao.com/search.php?' +
-    new URLSearchParams({ output_type: '2', api_key: sauceKey, numres: '8', db: '9', url: file })))]);
-  sources.push(['IQDB', async () => parseIqdb(await readText('https://iqdb.org/?' +
-    new URLSearchParams({ url: file, 'service[]': '1' })))]);
+  const fields = extra => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(extra)) form.append(key, value);
+    form.append('file', target.blob, 'image.jpg');
+    return form;
+  };
+  if (sauceKey) {
+    sources.push(['SauceNAO', async () => {
+      const base = { output_type: '2', api_key: sauceKey, numres: '8', db: '9' };
+      return parseSauceNao(target.blob ? await sendJson('https://saucenao.com/search.php', fields(base))
+        : await readJson('https://saucenao.com/search.php?' + new URLSearchParams({ ...base, url: target.url })));
+    }]);
+  } else notes.push('SauceNAO sem chave');
+  sources.push(['IQDB', async () => parseIqdb(target.blob
+    ? await sendText('https://iqdb.org/', fields({ 'service[]': '1' }))
+    : await readText('https://iqdb.org/?' + new URLSearchParams({ url: target.url, 'service[]': '1' })))]);
   let pause = null;
   for (const [source, search] of sources) {
     let matches;
     try { matches = await search(); }
     catch (error) {
       if (error?.status === 429) pause = error;
+      notes.push(source + ' ' + reason(error));
       continue;
     }
+    if (!matches.length) { notes.push(source + ' sem correspondência'); continue; }
     for (const { id, similarity } of matches) {
-      const name = danbooruTitle(await readJson('https://danbooru.donmai.us/posts/' + id + '.json'));
-      if (name) return { name, kind: source + ' · Danbooru', score: similarity / 100,
-        page: 'https://danbooru.donmai.us/posts/' + id };
+      let post;
+      try { post = await readJson('https://danbooru.donmai.us/posts/' + id + '.json'); }
+      catch (error) { notes.push('Danbooru ' + reason(error)); continue; }
+      const name = danbooruTitle(post);
+      if (name) return { match: { name, kind: source + ' · Danbooru', score: similarity / 100,
+        page: 'https://danbooru.donmai.us/posts/' + id }, notes };
+      notes.push(source + ' achou o post, sem personagem nas etiquetas');
     }
   }
-  if (pause) throw pause;
-  return null;
+  if (pause && !notes.some(note => note.includes('sem correspondência'))) throw pause;
+  return { match: null, notes };
 }

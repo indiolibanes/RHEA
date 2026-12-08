@@ -56,7 +56,8 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
       <main class="iris-main" id="conteudo" tabindex="-1">
         <header class="iris-hero">
           <h1 class="rhea-branded-heading"><BrandIcon provider="iris" />Íris</h1>
-          <p>Reúna imagens e GIFs de uma galeria em um ZIP no seu dispositivo.</p>
+          <p>Reúna as imagens de uma galeria em um ZIP, com nomes de personagens identificados sozinhos.</p>
+          <ol class="iris-steps" aria-label="Etapas"><li>Localizar</li><li>Escolher</li><li>ZIP</li></ol>
         </header>
         <section class="iris-panel prism-surface" aria-label="Gerenciador de mídias">
           <form id="iris-form" autocomplete="off">
@@ -78,14 +79,16 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
             <p class="meta muted" id="iris-limits">Até 100 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
-            <details>
-              <summary>Identificação automática de imagens sem nome</summary>
-              <p class="meta">Ao preparar o ZIP, a Íris usa o título do autor. Na falta dele, procura a mesma arte no IQDB e no SauceNAO, que levam ao Danbooru com o nome da personagem e da obra. O modelo visual opcional roda neste dispositivo. Para revisar antes, analise as selecionadas.</p>
+            <details class="iris-names" open>
+              <summary>Nomes automáticos</summary>
+              <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título do autor ou, na falta dele, o nome da personagem e da obra, achados pela mesma arte no IQDB e no SauceNAO (via Danbooru). Para conferir antes, toque em “Analisar”. O nome que você digitar sempre vale mais.</p>
+              <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
+              <p id="iris-analyze-status" class="meta" role="status"></p>
               <label for="iris-references">Referências com nome conhecido (opcional)</label>
               <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
               <p class="meta">Até 12 imagens. A Íris procura versões da mesma arte.</p>
               <details>
-                <summary>Usar um modelo visual</summary>
+                <summary>Modelo visual neste aparelho (opcional)</summary>
                 <p class="meta">O WD Tagger sugere apenas etiquetas presentes no modelo. Baixe o ONNX e o CSV da mesma versão.</p>
                 <a href="https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/tree/main" target="_blank" rel="noopener noreferrer">Arquivos do WD Tagger</a>
                 <label for="iris-model">Modelo ONNX</label>
@@ -95,21 +98,21 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
                 <p id="iris-model-status" class="meta" role="status"></p>
                 <button type="button" class="editorial-action" id="iris-model-forget" hidden>Esquecer modelo</button>
               </details>
-              <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
-              <p id="iris-analyze-status" class="meta" role="status"></p>
             </details>
-            <label id="iris-rights-label" class="iris-check">
-              <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
-            </label>
-            <div class="iris-actions iris-footer">
-              <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
-              <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
+            <div class="iris-dock">
+              <label id="iris-rights-label" class="iris-check">
+                <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
+              </label>
+              <div class="iris-actions iris-footer">
+                <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
+                <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
+                <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
+              </div>
+              <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
+              <p id="iris-pack-status" class="meta" role="status"></p>
+              <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
             </div>
           </section>
-          <p id="iris-pack-status" class="meta" role="status"></p>
-          <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
-          <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
-          <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
           <noscript><p>Ative o JavaScript para usar a Íris.</p></noscript>
         </section>
       </main>

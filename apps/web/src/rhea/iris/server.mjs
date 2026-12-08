@@ -52,13 +52,13 @@ function mediaUrl(value, gallery, base) {
 // The deadline also covers the body, so image downloads get more time than pages.
 const fileTimeout = 60_000;
 
-async function upstream(url, accept, signal, limit = 18_000) {
+async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   const timeout = AbortSignal.timeout(limit);
   let response;
   try {
     response = await fetch(url, {
       redirect: 'manual', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { Accept: accept }, cf: { cacheTtl: 0 },
+      headers: { Accept: accept }, cf: { cacheTtl: 0 }, ...init,
     });
   } catch {
     throw new IrisError(502, 'A fonte está indisponível no momento.');
@@ -71,8 +71,13 @@ async function upstream(url, accept, signal, limit = 18_000) {
   throw new IrisError(502, 'A fonte não disponibilizou o conteúdo solicitado.');
 }
 
-async function providerJson(url, signal) {
-  const response = await upstream(url, 'application/json', signal);
+async function providerText(url, signal, form) {
+  const response = await upstream(url, 'text/html', signal, form ? 30_000 : 18_000, form && { method: 'POST', body: form });
+  return (await readBytes(response, 512 * 1024, signal)).text();
+}
+
+async function providerJson(url, signal, form) {
+  const response = await upstream(url, 'application/json', signal, form ? 30_000 : 18_000, form && { method: 'POST', body: form });
   const blob = await readBytes(response, 3 * 1024 ** 2, signal);
   try { return JSON.parse(await blob.text()); }
   catch { throw new IrisError(502, 'A fonte retornou uma resposta inesperada.'); }
@@ -293,6 +298,14 @@ async function streamImage(response, signal, check) {
   return { body, length: known ? declared : null };
 }
 
+function lookup(target, signal, sauceKey) {
+  return identifyOnline(target, {
+    readJson: url => providerJson(url, signal), readText: url => providerText(url, signal),
+    sendJson: (url, form) => providerJson(url, signal, form), sendText: (url, form) => providerText(url, signal, form),
+    sauceKey: typeof sauceKey === 'string' && /^[a-f0-9]{40}$/i.test(sauceKey) ? sauceKey : '',
+  });
+}
+
 // Hosts supply a verified Access subject and their existing private cookie key.
 export async function irisRequest(request, { sub, secret, galleries, protectedDomains = '', sauceKey = '' } = {}) {
   if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
@@ -303,10 +316,19 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
   if (typeof secret !== 'string' || secret.length < 32) {
     return json({ error: 'A chave privada da RHEA precisa estar configurada para usar a Íris.' }, 503);
   }
-  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+  const thumbnail = request.headers.get('Content-Type')?.split(';')[0] === 'image/jpeg';
+  if (!thumbnail && request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
     return json({ error: 'Envie os dados em JSON.' }, 415);
   }
   try {
+    if (thumbnail) {
+      const item = await verify(await signingKey(secret), sub, request.headers.get('X-Iris-Token'));
+      if (!item?.file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+      const blob = await readBytes(new Response(request.body, { headers: request.headers }), 768 * 1024, request.signal);
+      const head = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+      if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) throw new IrisError(415, 'A miniatura não é uma imagem JPEG.');
+      return json(await lookup({ blob }, request.signal, sauceKey));
+    }
     const body = await readBytes(new Response(request.body, { headers: request.headers }), 10 * 1024, request.signal);
     let data;
     try { data = JSON.parse(await body.text()); }
@@ -330,11 +352,7 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       const item = await verify(key, sub, data.token);
       const file = webUrl(item?.file);
       if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
-      const readJson = url => providerJson(url, request.signal);
-      const readText = async url => (await readBytes(await upstream(url, 'text/html', request.signal), 512 * 1024, request.signal)).text();
-      const match = await identifyOnline(file.href, { readJson, readText,
-        sauceKey: typeof sauceKey === 'string' && /^[a-f0-9]{40}$/i.test(sauceKey) ? sauceKey : '' });
-      return json({ match });
+      return json(await lookup({ url: file.href }, request.signal, sauceKey));
     }
     if (data?.mode !== 'scan') throw new IrisError(400, 'Operação inválida.');
     const page = webUrl(data.url);

@@ -29,6 +29,7 @@ const analyzeStatus = find('analyze-status');
 const modelStatus = find('model-status');
 const modelForget = find('model-forget');
 const nameFields = new Map();
+const previews = new Map();
 const candidates = new Map();
 let phase = '';
 let storedModel = null;
@@ -88,27 +89,32 @@ async function api(data, signal) {
   throw error;
 }
 
+// Gallery keys are long UUIDs: keep the start and the ending (size and extension).
+const shortName = name => name.length > 30 ? name.slice(0, 10) + '…' + name.slice(-16) : name;
+
 function showCollection(value) {
   collection = value;
   selected.clear();
   controls.clear();
   nameFields.clear();
   candidates.clear();
+  for (const image of previews.values()) if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src);
+  previews.clear();
   analyzeStatus.textContent = '';
   rights.checked = false;
   grid.replaceChildren();
   for (const item of collection.items) {
     const card = document.createElement('li');
     const title = item.title || item.name;
-    if (item.preview) {
-      const image = document.createElement('img');
-      image.src = item.preview;
-      image.alt = '';
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.referrerPolicy = 'no-referrer';
-      card.append(image);
-    }
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.referrerPolicy = 'no-referrer';
+    if (item.preview) image.src = item.preview;
+    else image.hidden = true;
+    if (item.token) previews.set(item.token, image);
+    card.append(image);
     const label = document.createElement('label');
     label.className = 'iris-check';
     if (item.token) {
@@ -124,7 +130,11 @@ function showCollection(value) {
       controls.set(item.token, check);
       label.append(check);
     }
-    label.append(document.createTextNode(title));
+    const text = document.createElement('span');
+    text.className = 'iris-file';
+    text.textContent = shortName(title);
+    if (text.textContent !== title) text.title = title;
+    label.append(text);
     card.append(label);
     const origin = document.createElement('a');
     origin.className = 'meta';
@@ -188,7 +198,7 @@ function addNameReview(card, item) {
   const input = document.createElement('input');
   input.type = 'text';
   input.maxLength = 100;
-  input.placeholder = 'Manter nome original';
+  input.placeholder = 'Nome original';
   input.setAttribute('aria-label', 'Nome no ZIP para ' + item.name);
   const note = document.createElement('p');
   note.className = 'meta';
@@ -197,7 +207,9 @@ function addNameReview(card, item) {
   apply.className = 'editorial-action';
   apply.textContent = 'Usar sugestão';
   apply.hidden = true;
-  field.append('Nome no ZIP', input);
+  const caption = document.createElement('span');
+  caption.textContent = 'Nome no ZIP';
+  field.append(caption, input);
   card.append(field, note, apply);
 
   const row = { input, note, apply, accepted: null, edited: false };
@@ -221,6 +233,7 @@ function showSuggestion(token, suggestion, message) {
   if (suggestion) candidates.set(token, suggestion);
   else candidates.delete(token);
   note.textContent = suggestion ? suggestion.name + ' · ' + suggestion.kind : message;
+  note.dataset.state = suggestion ? 'found' : 'none';
   apply.hidden = !suggestion;
 }
 
@@ -228,22 +241,66 @@ const modelFiles = () => model.files.length && tags.files.length
   ? { model: model.files[0], tags: tags.files[0] } : storedModel;
 
 // Online lookups, spaced out; a pause request stops them for the rest of the operation.
+// The browser makes the thumbnail: the indexes refuse the 7–24 MB originals that galleries serve.
+async function thumbnail(blob) {
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+  } catch { return null; }
+}
+
+function showPreview(token, blob) {
+  const image = previews.get(token);
+  if (!image || !blob) return;
+  if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src);
+  image.src = URL.createObjectURL(blob);
+  image.hidden = false;
+}
+
+// Spaced out lookups; a pause request stops them for the rest of the operation.
+// run.reasons keeps, per image, why nothing was found.
 function onlineSession(signal) {
   let last = 0;
   let paused = false;
-  return async item => {
-    if (paused || !item.token) return null;
+  const reasons = new Map();
+  async function run(item, blob) {
+    if (!item.token) return null;
+    if (paused) { reasons.set(item.token, 'Busca online em pausa: a fonte pediu um intervalo.'); return null; }
+    const thumb = blob && await thumbnail(blob);
+    showPreview(item.token, thumb);
     const wait = last + 2500 - Date.now();
     if (wait > 0) await pause(wait, signal);
     last = Date.now();
     try {
-      return (await (await api({ mode: 'identify', token: item.token }, signal)).json()).match ?? null;
+      const response = thumb
+        ? await fetch(apiPath('iris'), { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Iris-Token': item.token },
+          body: thumb, cache: 'no-store', credentials: 'same-origin', signal })
+        : await api({ mode: 'identify', token: item.token }, signal);
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw Object.assign(new Error(failure?.error || 'HTTP ' + response.status), { status: response.status });
+      }
+      const result = await response.json();
+      if (!result.match) reasons.set(item.token, 'Sem correspondência online (' + (result.notes ?? []).join('; ') + ').');
+      return result.match ?? null;
     } catch (error) {
       signal.throwIfAborted();
       if (error.status === 429) paused = true;
+      reasons.set(item.token, 'A busca online falhou: ' + error.message);
       return null;
     }
-  };
+  }
+  run.reasons = reasons;
+  return run;
 }
 
 // One session per operation, created only when an image actually needs recognition.
@@ -314,7 +371,7 @@ async function analyzeNames() {
         const suggestion = await automaticName(item, blob, { references, identify, loadTagger: tagger.load, signal });
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
-        showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
+        showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
         if (suggestion) found++;
       } catch (error) {
         signal.throwIfAborted();
@@ -363,11 +420,12 @@ async function chosenName(item, blob, references, tagger, identify, signal) {
     } catch {
       signal.throwIfAborted();
     }
-    showSuggestion(item.token, suggestion, 'Nenhuma identificação clara.');
+    showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
   }
   if (!suggestion) return { custom: '', suggestion: null };
   row.accepted = suggestion;
   row.input.value = suggestion.name;
+  row.apply.hidden = true;
   return { custom: imageNameStem(suggestion.name), suggestion };
 }
 
