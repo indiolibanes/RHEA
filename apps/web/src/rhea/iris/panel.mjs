@@ -32,6 +32,7 @@ const modelForget = find('model-forget');
 const shaftState = find('shaft-status');
 const shaftUpdate = find('shaft-update');
 const shaftProgress = find('shaft-progress');
+const shaftCard = find('shaft-progress').closest('.iris-shaft');
 let shaftJob = null;
 const nameFields = new Map();
 const previews = new Map();
@@ -317,40 +318,54 @@ function shaftSession() {
 const when = time => new Date(time).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 async function showShaft(note = '') {
-  const state = await shaftStatus().catch(() => ({ total: 0, labelled: 0, pending: 0 }));
+  const state = await shaftStatus().catch(() => ({ total: 0, labelled: 0, pending: 0, resume: 0 }));
   shaftState.textContent = note || (state.total
     ? state.labelled + ' de ' + state.total + ' imagens da Shaft com nome de personagem' +
-      (state.pending ? ', ' + state.pending + ' aguardando o Pixiv' : '') + (state.updatedAt ? '. Atualizado em ' + when(state.updatedAt) + '.' : '.')
-    : 'A Íris ainda não leu a pasta Shaft.');
+      (state.pending ? ', ' + state.pending + ' aguardando o Pixiv' : '') +
+      (state.resume ? '. ' + state.resume + ' imagens novas a ler; a leitura continua de onde parou' : '') +
+      (state.checkedAt ? '. Última verificação em ' + when(state.checkedAt) + '.' : '.')
+    : state.resume ? state.resume + ' imagens a ler; a leitura continua de onde parou.' : 'A Íris ainda não leu a pasta Shaft.');
+  shaftCard.dataset.state = state.resume ? 'paused' : state.total ? 'ready' : 'empty';
   return state;
 }
 
-// Runs in the background; the ZIP uses whatever is already indexed.
-async function refreshShaft() {
+// Runs in the background; the ZIP uses whatever is already indexed. Every file read is saved at once, so closing or
+// reloading the page loses nothing: the next visit resumes with the files that were left.
+async function refreshShaft(full = false) {
   if (shaftJob) { shaftJob.abort(); return; }
   const job = new AbortController();
   shaftJob = job;
-  shaftUpdate.textContent = 'Parar leitura';
+  shaftUpdate.textContent = 'Pausar leitura';
+  shaftCard.dataset.state = 'running';
   shaftProgress.hidden = false;
   shaftProgress.removeAttribute('value');
   try {
-    const result = await updateShaft({ signal: job.signal, onProgress: step => {
-      if (step.phase === 'list') shaftState.textContent = 'Listando a Shaft: ' + step.folder + ' (' + step.done + ' imagens até agora)…';
+    const result = await updateShaft({ full, signal: job.signal, onProgress: step => {
+      if (step.phase === 'list') shaftState.textContent = 'Procurando novidades: ' + step.folder + '…';
       if (step.phase === 'index') {
         shaftProgress.max = step.total || 1;
         shaftProgress.value = step.done;
-        shaftState.textContent = 'Lendo imagem ' + (step.done + 1) + ' de ' + step.total + '…';
+        shaftState.textContent = (step.mode === 'resume' ? 'Retomando: imagem ' : 'Lendo imagem nova ') + (step.done + 1) + ' de ' + step.total + '…';
       }
     } });
     await showShaft();
-    if (result.pixivPaused) shaftState.textContent += ' O Pixiv pediu uma pausa; o restante será lido na próxima atualização.';
+    if (!result.read) shaftState.textContent += ' Nenhuma ilustração nova.';
+    else shaftState.textContent += ' ' + result.read + (result.read === 1 ? ' imagem lida agora.' : ' imagens lidas agora.');
+    if (result.pixivPaused) shaftState.textContent += ' O Pixiv pediu uma pausa; o restante fica para a próxima verificação.';
   } catch (error) {
-    await showShaft(job.signal.aborted ? '' : error.message);
-    if (job.signal.aborted) shaftState.textContent += ' Leitura interrompida; o que já foi lido continua valendo.';
+    if (job.signal.aborted) {
+      await showShaft();
+      shaftState.textContent += ' Leitura pausada; ela continua daqui na próxima vez.';
+    } else if (error.code === 'busy') shaftState.textContent = error.message;
+    else {
+      await showShaft(error.message);
+      if (error.code === 'connect') shaftState.append(' ', Object.assign(document.createElement('a'), { href: '/rhea/gdrive', textContent: 'Abrir Meu Drive' }));
+    }
   } finally {
     shaftJob = null;
-    shaftUpdate.textContent = 'Atualizar leitura da Shaft';
+    shaftUpdate.textContent = 'Verificar novidades agora';
     shaftProgress.hidden = true;
+    if (shaftCard.dataset.state === 'running') shaftCard.dataset.state = 'ready';
   }
 }
 
@@ -647,7 +662,8 @@ window.addEventListener('pagehide', () => {
 updateControls();
 loadModel().then(files => { storedModel = files ?? null; }).catch(() => {}).finally(showModel);
 shaftUpdate.addEventListener('click', () => void refreshShaft());
-// Automatic: a stale or empty index is refreshed when the page opens, if the Drive is connected.
+// Automatic: an unfinished reading resumes when the page opens; otherwise the Drive is asked for new files,
+// which costs one listing when nothing changed.
 showShaft().then(state => {
-  if (!state.updatedAt || Date.now() - state.updatedAt > 12 * 3600_000) void refreshShaft();
+  if (state.resume || !state.checkedAt || Date.now() - state.checkedAt > 15 * 60_000) void refreshShaft();
 });

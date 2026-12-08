@@ -64,10 +64,16 @@ let embedder;
 const loadEmbedder = () => embedder ??= import('../image-catalog-embedding.mjs').then(module => module.visualEmbedder())
   .catch(error => { embedder = undefined; throw error; });
 
+const fullInterval = 7 * 24 * 3600_000;
+const deltaMargin = 10 * 60_000;
+const folderType = 'application/vnd.google-apps.folder';
+
 export async function shaftStatus() {
   const [entries, meta] = await Promise.all([allEntries().catch(() => []), readMeta().catch(() => null)]);
   return { total: entries.length, labelled: entries.filter(entry => entry.labels?.length).length,
-    pending: entries.filter(entry => entry.pixiv === 'pending').length, updatedAt: meta?.updatedAt ?? null, folder: meta?.folder ?? null };
+    pending: entries.filter(entry => entry.pixiv === 'pending').length, updatedAt: meta?.updatedAt ?? null,
+    folder: meta?.folder?.name ?? null, resume: meta?.checkpoint ? meta.checkpoint.todo.length : 0,
+    checkedAt: meta?.checkedAt ?? null };
 }
 
 async function findFolder(client, signal) {
@@ -77,27 +83,47 @@ async function findFolder(client, signal) {
   return exact.find(file => !file.shared) ?? exact[0];
 }
 
-async function walk(client, folder, signal, onFolder) {
+const brief = (file, parentName) => ({ id: file.id, name: file.name, version: file.version ?? null, md5: file.md5 ?? null, parentName });
+
+// Lists folders below `start` and returns their images. `folders` collects every folder id met.
+async function walk(client, start, folders, signal, onFolder) {
   const images = [];
-  const queue = [{ id: folder.id, name: folder.name }];
-  const seen = new Set();
+  const queue = [...start];
   while (queue.length && images.length < maxEntries) {
     const current = queue.shift();
-    if (seen.has(current.id)) continue;
-    seen.add(current.id);
+    folders.set(current.id, current.name);
     onFolder?.(current.name, images.length);
     let page = '';
     do {
       signal?.throwIfAborted();
       const listing = await client.list({ folder: current.id, ...(page && { page }) }, signal);
       for (const file of listing.files ?? []) {
-        if (file.mimeType === 'application/vnd.google-apps.folder') queue.push({ id: file.id, name: file.name });
-        else if (file.image && file.preview) images.push({ ...file, parentName: current.name });
+        if (file.mimeType === folderType) { if (!folders.has(file.id)) queue.push({ id: file.id, name: file.name }); }
+        else if (file.image && file.preview) images.push(brief(file, current.name));
       }
       page = listing.next ?? '';
     } while (page && images.length < maxEntries);
   }
-  return images.slice(0, maxEntries);
+  return images;
+}
+
+// Everything modified in the Drive since `since`, kept when it sits in a Shaft folder. New subfolders are walked.
+async function changesSince(client, since, folders, signal, onFolder) {
+  const images = [];
+  const newFolders = [];
+  let page = '';
+  do {
+    signal?.throwIfAborted();
+    const listing = await client.list({ since, ...(page && { page }) }, signal);
+    for (const file of listing.files ?? []) {
+      if (!folders.has(file.parent)) continue;
+      if (file.mimeType === folderType) { if (!folders.has(file.id)) newFolders.push({ id: file.id, name: file.name }); }
+      else if (file.image && file.preview) images.push(brief(file, folders.get(file.parent)));
+    }
+    page = listing.next ?? '';
+  } while (page);
+  if (newFolders.length) images.push(...await walk(client, newFolders, folders, signal, onFolder));
+  return images;
 }
 
 const wait = (ms, signal) => new Promise((resolve, reject) => {
@@ -105,65 +131,112 @@ const wait = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
 });
 
-// Reads the Shaft folder and indexes what is new or changed. onProgress({ phase, done, total, folder }).
-export async function updateShaft({ signal, onProgress = () => {} } = {}) {
-  const client = driveClient();
-  const session = await client.session();
-  if (!session.configured) throw new Error('O acesso completo ao Drive não está configurado nesta RHEA.');
-  if (!session.connected) throw Object.assign(new Error('Autorize o Drive completo em Meu Drive para a Íris ler a pasta Shaft.'), { code: 'connect' });
-  const folder = await findFolder(client, signal);
-  const files = await walk(client, folder, signal, (name, found) => onProgress({ phase: 'list', folder: name, done: found }));
-  const known = new Map((await allEntries()).map(entry => [entry.id, entry]));
-  const present = new Set(files.map(file => file.id));
-  await removeEntries([...known.keys()].filter(id => !present.has(id)));
-  const embed = await loadEmbedder();
-  let pixivPaused = false;
-  let lastPixiv = 0;
-  const todo = files.filter(file => {
-    const entry = known.get(file.id);
-    return !entry || entry.version !== file.version || entry.pixiv === 'pending';
+// One scan at a time across tabs: a second tab waits instead of reading the same files.
+async function exclusive(task) {
+  if (!navigator.locks?.request) return task();
+  return navigator.locks.request('iris-shaft-scan', { ifAvailable: true }, lock => {
+    if (!lock) throw Object.assign(new Error('A leitura da Shaft já está em andamento em outra aba.'), { code: 'busy' });
+    return task();
   });
-  for (const [index, file] of todo.entries()) {
-    signal?.throwIfAborted();
-    onProgress({ phase: 'index', done: index, total: todo.length });
-    const previous = known.get(file.id);
-    let entry = previous?.version === file.version ? previous : null;
-    try {
-      if (!entry) {
-        const blob = await client.image(file.id, true, signal);
-        const features = await imageFeatures(blob, embed);
-        const [title, keywords] = await Promise.all([embeddedTitle(blob).catch(() => ''), embeddedKeywords(blob).catch(() => [])]);
-        entry = { id: file.id, version: file.version, name: file.name, folder: file.parentName, title, keywords, tags: [],
-          vector: features.vector, color: features.color, fingerprint: features.fingerprint };
+}
+
+// Reads only what is new: a checkpoint left by a closed page is resumed first; otherwise the Drive is asked for items
+// changed since the last check; once a week the whole folder is listed again to catch moves and deletions.
+// The list of files still to read is saved before reading, and each file is saved as soon as it is read.
+export function updateShaft({ signal, onProgress = () => {}, full = false } = {}) {
+  return exclusive(async () => {
+    const client = driveClient();
+    const session = await client.session();
+    if (!session.configured) throw new Error('O acesso completo ao Drive não está configurado nesta RHEA.');
+    if (!session.connected) throw Object.assign(new Error('Autorize o Drive completo em Meu Drive para a Íris ler a pasta Shaft.'), { code: 'connect' });
+    const meta = await readMeta().catch(() => null) ?? {};
+    const known = new Map((await allEntries()).map(entry => [entry.id, entry]));
+    const started = new Date(Date.now() - deltaMargin).toISOString().replace(/\.\d+Z$/, 'Z');
+    let todo;
+    let mode;
+    if (meta.checkpoint?.todo?.length) {
+      ({ todo } = meta.checkpoint);
+      mode = 'resume';
+    } else {
+      const folder = await findFolder(client, signal);
+      const sameFolder = meta.folder?.id === folder.id && Array.isArray(meta.folders);
+      const folders = new Map(sameFolder ? meta.folders : []);
+      const onFolder = (name, found) => onProgress({ phase: 'list', folder: name, done: found });
+      if (full || !sameFolder || !meta.fullScanAt || Date.now() - meta.fullScanAt > fullInterval || !meta.since) {
+        folders.clear();
+        const files = await walk(client, [{ id: folder.id, name: folder.name }], folders, signal, onFolder);
+        const present = new Set(files.map(file => file.id));
+        await removeEntries([...known.keys()].filter(id => !present.has(id)));
+        todo = files;
+        mode = 'full';
+        meta.fullScanAt = Date.now();
+      } else {
+        onProgress({ phase: 'list', folder: 'alterações desde a última leitura', done: 0 });
+        todo = await changesSince(client, meta.since, folders, signal, onFolder);
+        mode = 'delta';
       }
-      const work = artworkId(file.name);
-      const ownLabels = shaftLabels(file.name, entry);
-      // Pixiv is asked only when the file does not name itself, and never faster than once a second.
-      if (work && !ownLabels.length && !pixivPaused) {
-        const delay = lastPixiv + 1100 - Date.now();
-        if (delay > 0) await wait(delay, signal);
-        lastPixiv = Date.now();
-        try {
-          const result = await client.pixiv(work, [], signal);
-          entry.tags = Array.isArray(result.tags) ? result.tags : [];
-          entry.pixiv = 'done';
-        } catch (error) {
-          if (error?.name === 'AbortError') throw error;
-          if (error.status === 429) pixivPaused = true;
-          entry.pixiv = 'pending';
-        }
-      } else if (work && !ownLabels.length) entry.pixiv = 'pending';
-      else entry.pixiv = 'done';
-      entry.labels = shaftLabels(file.name, entry);
-      await putEntry(entry);
-    } catch (error) {
-      if (error?.name === 'AbortError' || signal?.aborted) throw error;
-      // One unreadable file does not stop the index.
+      // Only new content is read; a rename or a move keeps the features and refreshes the labels.
+      todo = todo.filter(file => {
+        const entry = known.get(file.id);
+        return !entry || entry.pixiv === 'pending' || entry.name !== file.name || entry.folder !== file.parentName ||
+          (file.md5 ? entry.md5 !== file.md5 : entry.version !== file.version);
+      });
+      Object.assign(meta, { folder: { id: folder.id, name: folder.name }, folders: [...folders], since: started,
+        checkpoint: { todo, startedAt: Date.now() } });
+      await writeMeta(meta);
     }
-  }
-  await writeMeta({ updatedAt: Date.now(), folder: folder.name });
-  onProgress({ phase: 'done', done: todo.length, total: todo.length, pixivPaused });
-  return { ...await shaftStatus(), pixivPaused };
+    const total = todo.length;
+    let embed = null;
+    let pixivPaused = false;
+    let lastPixiv = 0;
+    let fresh = 0;
+    for (const [index, file] of todo.entries()) {
+      signal?.throwIfAborted();
+      onProgress({ phase: 'index', done: index, total, mode });
+      const previous = known.get(file.id) ?? await transact('entries', 'readonly', store => store.get(file.id)).catch(() => null);
+      const sameContent = previous && (file.md5 ? previous.md5 === file.md5 : previous.version === file.version);
+      try {
+        let entry;
+        if (sameContent) entry = { ...previous, name: file.name, folder: file.parentName, version: file.version };
+        else {
+          embed ??= await loadEmbedder();
+          const blob = await client.image(file.id, true, signal);
+          fresh++;
+          const features = await imageFeatures(blob, embed);
+          const [title, keywords] = await Promise.all([embeddedTitle(blob).catch(() => ''), embeddedKeywords(blob).catch(() => [])]);
+          entry = { id: file.id, version: file.version, md5: file.md5, name: file.name, folder: file.parentName, title, keywords, tags: [],
+            vector: features.vector, color: features.color, fingerprint: features.fingerprint };
+        }
+        const work = artworkId(file.name);
+        const ownLabels = shaftLabels(file.name, entry);
+        // Pixiv is asked only when the file does not name itself and has no tags yet, never faster than once a second.
+        if (work && !ownLabels.length && !entry.tags?.length && !pixivPaused) {
+          const delay = lastPixiv + 1100 - Date.now();
+          if (delay > 0) await wait(delay, signal);
+          lastPixiv = Date.now();
+          try {
+            const result = await client.pixiv(work, [], signal);
+            entry.tags = Array.isArray(result.tags) ? result.tags : [];
+            entry.pixiv = 'done';
+          } catch (error) {
+            if (error?.name === 'AbortError') throw error;
+            if (error.status === 429) pixivPaused = true;
+            entry.pixiv = 'pending';
+          }
+        } else entry.pixiv = work && !ownLabels.length && !entry.tags?.length ? 'pending' : 'done';
+        entry.labels = shaftLabels(file.name, entry);
+        await putEntry(entry);
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) throw error;
+        // One unreadable file does not stop the index.
+      }
+    }
+    delete meta.checkpoint;
+    meta.updatedAt = meta.checkedAt = Date.now();
+    await writeMeta(meta);
+    onProgress({ phase: 'done', done: total, total, mode, pixivPaused });
+    return { ...await shaftStatus(), pixivPaused, mode, read: fresh, updated: total };
+  });
 }
 
 // The matcher for one operation: the index is read once and the model is loaded only if the index has entries.
