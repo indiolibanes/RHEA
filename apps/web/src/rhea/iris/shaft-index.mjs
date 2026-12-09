@@ -258,11 +258,11 @@ export async function shaftSuggestions(term, exclude = []) {
   return suggestNames(cachedNames.index, term, { exclude });
 }
 
-// How many Shaft images each typed name points at, for the feedback under the field.
-export async function shaftHints(text) {
+// How many Shaft images each typed name points at (with its other names, when known), for the field's feedback.
+export async function shaftHints(hints) {
   const entries = await allEntries().catch(() => []);
-  return { indexed: entries.length, groups: hintGroups(parseHints(text), entries).map(({ hint, name, entries: found }) =>
-    ({ hint, name, count: found.length })) };
+  return { indexed: entries.length, groups: hintGroups(hints, entries).map(({ hint, name, kind, entries: found }) =>
+    ({ hint, name, kind, count: found.length })) };
 }
 
 // The matcher for one operation: the index is read once and the model is loaded only if the index has entries.

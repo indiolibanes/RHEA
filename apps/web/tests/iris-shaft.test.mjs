@@ -133,3 +133,24 @@ test('suggests Shaft names from the first letters, most used first', () => {
   assert.deepEqual(suggestNames(index, 'ph', { exclude: ['phrolova (wuthering waves)'] }).map(s => s.name), ['Phantom']);
   assert.deepEqual(suggestNames(index, 'p'), []);
 });
+
+test('other names find images tagged only in Japanese, and a work hint names the character inside it', () => {
+  const marcille = [tag('マルシル(ダンジョン飯)'), tag('ダンジョン飯')];
+  const laios = [tag('ライオス(ダンジョン飯)'), tag('ダンジョン飯')];
+  const others = Array.from({ length: 40 }, (_, i) => entry('o' + i, 4 + (i % 20), 8, [tag('Other' + i + '(Y)', 'Other' + i + ' (Y)')]));
+  const entries = [
+    ...Array.from({ length: 8 }, (_, i) => entry('m' + i, 0, 40, marcille, 0.9)),
+    ...Array.from({ length: 8 }, (_, i) => entry('l' + i, 1, 36, laios, 0.9)),
+    ...others,
+  ];
+  assert.equal(hintGroups(['Marcille'], entries)[0].entries.length, 0);
+  const [found] = hintGroups([{ hint: 'Marcille', aliases: ['Marcille Donato', 'マルシル'] }], entries);
+  assert.deepEqual([found.name, found.entries.length], ['マルシル(ダンジョン飯)', 8]);
+  const work = hintGroups([{ hint: 'Dungeon Meshi', aliases: ['Dungeon Meshi', 'ダンジョン飯'], kind: 'work' }], entries);
+  assert.equal(work[0].entries.length, 16);
+  const named = matchHinted({ vector: around(0, 1), color: palette(40) }, work, entries);
+  assert.equal(named.name, 'マルシル(ダンジョン飯)');
+  assert.match(named.kind, /obra digitada/);
+  // A one-letter Latin alias would match almost everything; it is ignored.
+  assert.equal(hintGroups([{ hint: 'zz', aliases: ['a'] }], entries)[0].entries.length, 0);
+});

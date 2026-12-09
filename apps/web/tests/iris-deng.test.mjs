@@ -49,6 +49,7 @@ for (const url of [
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.equal(body.label, 'Daniel Deng');
+      assert.ok(body.hints.includes('Dungeon Meshi') && body.hints.includes('Galbrena'));
       assert.equal(body.items.length, 2);
       assert.ok(body.items.every(item => item.token && item.credit === 'Daniel Deng'));
       // One page read, on the canonical host: no general crawl, robots.txt or DNS lookups.

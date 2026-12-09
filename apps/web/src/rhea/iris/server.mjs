@@ -1,13 +1,17 @@
 import { maxFileBytes, maxItems, readBytes } from './limits.mjs';
 import { IrisError, publicNetwork, webUrl } from './public-network.mjs';
 import { discoverPublic } from './discovery.mjs';
-import { identifyOnline } from './identify.mjs';
+import { identifyOnline, otherNames } from './identify.mjs';
 
 const boorus = new Set(['https://danbooru.donmai.us', 'https://safebooru.donmai.us']);
 const booruMedia = 'https://cdn.donmai.us';
 const squarespace = 'https://images.squarespace-cdn.com';
 const deng = 'https://www.ddengart.com/illustration';
 const dengHosts = new Set(['ddengart.com', 'www.ddengart.com']);
+// Names the owner recognised in this portfolio, offered as starting points in the characters field.
+const dengHints = ['Galbrena', 'Arknights', 'Ganyu', 'Raiden Shogun', 'Dungeon Meshi', 'Marcille', 'Dreamland', 'zzzero', 'Vivian'];
+const galleryHints = value => (Array.isArray(value) ? value : []).filter(hint => typeof hint === 'string')
+  .map(hint => hint.trim().slice(0, 60)).filter(Boolean).slice(0, 24);
 const dengPath = '/content/v1/62e72fae5e757b324a5d1805/';
 const imageExt = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
 const imageType = /^image\/(?:avif|gif|jpeg|png|webp)$/i;
@@ -25,7 +29,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers });
 function galleryFor(url, rawConfig) {
   // The artist's site answers on both names; the bare domain used to fall into the heavier general crawler.
   if (dengHosts.has(url.hostname) && /^\/illustration\/?$/.test(url.pathname)) {
-    return { url: new URL(deng), credit: 'Daniel Deng', origins: [squarespace], selector: 'img[data-image]' };
+    return { url: new URL(deng), credit: 'Daniel Deng', origins: [squarespace], selector: 'img[data-image]', hints: dengHints };
   }
   let configured;
   try { configured = JSON.parse(rawConfig ?? '[]'); } catch { return null; }
@@ -36,7 +40,7 @@ function galleryFor(url, rawConfig) {
   return {
     url, credit: typeof entry.credit === 'string' ? entry.credit.trim().slice(0, 180) : '',
     origins: [url.origin, ...extra.map(value => webUrl(value)?.origin).filter(Boolean)],
-    selector: 'main img, article img, img[data-image], img[data-src]',
+    selector: 'main img, article img, img[data-image], img[data-src]', hints: galleryHints(entry.hints),
   };
 }
 
@@ -175,7 +179,8 @@ async function scanGallery(gallery, before, signal) {
   });
   await rewriter.transform(new Response(html.stream(), { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })).arrayBuffer();
   const more = items.length > maxItems;
-  return { label: gallery.credit || gallery.url.hostname, items: items.slice(0, maxItems), next: more ? offset + maxItems : null };
+  return { label: gallery.credit || gallery.url.hostname, items: items.slice(0, maxItems), next: more ? offset + maxItems : null,
+    hints: galleryHints(gallery.hints) };
 }
 
 const encoder = new TextEncoder();
@@ -355,6 +360,10 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       const file = webUrl(item?.file);
       if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
       return json(await lookup({ url: file.href }, request.signal, sauceKey));
+    }
+    if (data?.mode === 'names') {
+      if (typeof data.term !== 'string') throw new IrisError(400, 'Digite um nome.');
+      return json({ term: data.term, matches: await otherNames(data.term, { readJson: url => providerJson(url, request.signal) }) });
     }
     if (data?.mode !== 'scan') throw new IrisError(400, 'Operação inválida.');
     const page = webUrl(data.url);

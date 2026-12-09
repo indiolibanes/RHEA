@@ -132,19 +132,25 @@ function haystack(entry) {
     ...(entry.tags ?? []).flatMap(tag => [tag.tag, tag.en])].filter(Boolean).map(hintKey);
 }
 
-// The Shaft images each hint points at. Its display name is the label carrying the hint that most of them share,
-// so "kafka" becomes "Kafka (Honkai Star Rail)" when the folder writes it that way.
+// The Shaft images each hint points at. A hint is the typed text, or { hint, aliases, kind, name } once its other
+// names are known ("Marcille" → "Marcille Donato", "マルシル"): Pixiv tags often exist only in Japanese. Its display
+// name is the label carrying one of those names that most images share, so "kafka" becomes "Kafka (Honkai Star Rail)".
+const usableAlias = alias => /[^\x00-\x7f]/.test(alias) ? alias.length >= 2 : alias.length >= 3;
+
 export function hintGroups(hints, entries) {
   const searchable = entries.map(entry => ({ entry, keys: haystack(entry) }));
-  return hints.map(hint => {
-    const needle = hintKey(hint);
-    const found = searchable.filter(({ keys }) => keys.some(value => value.includes(needle))).map(({ entry }) => entry);
+  return hints.map(value => {
+    const { hint, aliases = [], kind = 'name', name: known = '' } = typeof value === 'string' ? { hint: value } : value;
+    const needles = [...new Set([hint, ...aliases].map(hintKey).filter(usableAlias))];
+    const found = searchable.filter(({ keys }) => keys.some(text => needles.some(needle => text.includes(needle)))).map(({ entry }) => entry);
     const names = new Map();
     for (const entry of found) {
-      for (const item of entry.labels ?? []) if (hintKey(item.text).includes(needle)) names.set(item.text, (names.get(item.text) ?? 0) + 1);
+      for (const item of entry.labels ?? []) {
+        if (needles.some(needle => hintKey(item.text).includes(needle))) names.set(item.text, (names.get(item.text) ?? 0) + 1);
+      }
     }
-    const name = [...names].sort((left, right) => right[1] - left[1])[0]?.[0] ?? hint;
-    return { hint, name, entries: found };
+    const name = [...names].sort((left, right) => right[1] - left[1])[0]?.[0] ?? (known || hint);
+    return { hint, name, kind, entries: found };
   });
 }
 
@@ -178,11 +184,19 @@ export function matchHinted(query, groups, entries, { exact = () => false } = {}
   const [first, second] = byWeight;
   // lift: how many more of the nearest images the group owns than its size alone would give it by chance.
   const lift = first.count / nearest.length / (first.group.entries.length / scores.size);
-  if (first.count >= 2 && first.mean >= hintFloor && lift >= 2 && (!second || first.weight >= 1.4 * second.weight)) {
+  // A work spans many characters, so its images are spread wider; it needs less concentration than one character.
+  const minimumLift = first.group.kind === 'work' ? 1.5 : 2;
+  if (first.count >= 2 && first.mean >= hintFloor && lift >= minimumLift && (!second || first.weight >= 1.4 * second.weight)) {
+    // A work ("Dungeon Meshi") narrows the search; the character comes from the work's own images.
+    if (first.group.kind === 'work') {
+      const inside = matchShaft(query, first.group.entries.filter(entry => entry.labels?.length && entry.vector));
+      return inside ? { ...inside, kind: 'Shaft · obra digitada, ' + inside.kind.replace(/^Shaft · /, '') }
+        : { name: first.group.name, kind: 'Shaft · obra digitada, personagem não identificada', score: Math.min(1, first.mean) };
+    }
     return { name: first.group.name, kind: 'Shaft · nome digitado, ' + first.count + ' imagens parecidas', score: Math.min(1, first.mean) };
   }
   const [closest, runnerUp] = [...ranked].sort((left, right) => right.mean - left.mean);
-  if (closest.mean >= 0.6 && (!runnerUp || closest.mean - runnerUp.mean >= 0.03)) {
+  if (closest.group.kind !== 'work' && closest.mean >= 0.6 && (!runnerUp || closest.mean - runnerUp.mean >= 0.03)) {
     return { name: closest.group.name, kind: 'Shaft · nome digitado', score: Math.min(1, closest.mean) };
   }
   return null;
