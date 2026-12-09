@@ -184,6 +184,8 @@
 .iris-grid p[data-state='found'] { color: var(--color-accent); font-weight: 600; }
 .iris-grid p[data-state='found']::before { content: '✓ '; }
 .iris-grid p[data-state='none'] { color: var(--color-text-muted); }
+.iris-grid p[data-state='tentative'] { color: var(--color-warning, #f4c27a); }
+.iris-grid p[data-state='tentative']::before { content: '? '; font-weight: 700; }
 
 .iris-shaft {
   margin-block: .8rem;

@@ -65,3 +65,24 @@ test('other paths on the same domain are not treated as the gallery', async () =
     assert.notEqual((await response.json()).label, 'Daniel Deng');
   });
 });
+
+test('name lookups reach Danbooru with a User-Agent, which it requires', async () => {
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), agent: new Headers(init?.headers).get('User-Agent') });
+    return Response.json(String(url).includes('tags.json') ? [{ name: 'marcille_donato', category: 4, post_count: 10 }]
+      : [{ title: 'marcille_donato', other_names: ['マルシル'] }]);
+  };
+  try {
+    const response = await irisRequest(new Request('https://rhea.example/api/rhea/iris', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://rhea.example' },
+      body: JSON.stringify({ mode: 'names', term: 'Marcille' }),
+    }), { sub: 'owner', secret });
+    const body = await response.json();
+    assert.deepEqual(body.matches[0].aliases, ['Marcille Donato', 'マルシル']);
+    assert.ok(seen.length >= 2 && seen.every(call => /^RHEA-Iris\//.test(call.agent ?? '')));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

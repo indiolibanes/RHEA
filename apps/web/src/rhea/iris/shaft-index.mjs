@@ -266,7 +266,8 @@ export async function shaftHints(hints) {
 }
 
 // The matcher for one operation: the index is read once and the model is loaded only if the index has entries.
-// Typed names are tried first; the whole folder is the fallback.
+// Typed names are tried first; the whole folder is the fallback. When neither is sure, the closest name comes back
+// marked tentative: the panels show it for confirmation and never apply it on their own.
 export async function shaftMatcher(hints = []) {
   const indexed = (await allEntries().catch(() => [])).filter(entry => entry.vector);
   const entries = indexed.filter(entry => entry.labels?.length);
@@ -278,6 +279,7 @@ export async function shaftMatcher(hints = []) {
     const exact = entry => fingerprintDistance(query.fingerprint, entry.fingerprint, 0.12) <= 0.03;
     const same = entries.filter(exact);
     if (same.length) return matchShaft(query, same, { exact: () => true });
-    return matchHinted(query, groups, indexed, { exact }) ?? (entries.length ? matchShaft(query, entries, { exact }) : null);
+    return matchHinted(query, groups, indexed, { exact }) ?? (entries.length ? matchShaft(query, entries, { exact }) : null) ??
+      matchHinted(query, groups, indexed, { exact, loose: true }) ?? (entries.length ? matchShaft(query, entries, { exact, loose: true }) : null);
   };
 }

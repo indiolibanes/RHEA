@@ -154,3 +154,17 @@ test('other names find images tagged only in Japanese, and a work hint names the
   // A one-letter Latin alias would match almost everything; it is ignored.
   assert.equal(hintGroups([{ hint: 'zz', aliases: ['a'] }], entries)[0].entries.length, 0);
 });
+
+test('loose matching returns the closest name marked tentative, never below the floor', () => {
+  const a = Array.from({ length: 5 }, (_, i) => entry('a' + i, 0, 40, [tag('A(X)', 'A (X)')], 0.05));
+  const b = Array.from({ length: 5 }, (_, i) => entry('b' + i, 0, 40, [tag('B(X)', 'B (X)')], 0.05));
+  const query = { vector: around(0, 0.05), color: palette(40) };
+  assert.equal(matchShaft(query, [...a, ...b]), null);
+  const loose = matchShaft(query, [...a, ...b], { loose: true });
+  assert.equal(loose.tentative, true);
+  assert.match(loose.kind, /provável/);
+  assert.equal(matchShaft({ vector: around(20, 0.01), color: palette(12) }, [...a, ...b], { loose: true }), null);
+  const groups = hintGroups(['A (X)', 'B (X)'], [...a, ...b]);
+  const hinted = matchHinted({ vector: around(0, 0.05), color: palette(40) }, groups, [...a, ...b], { loose: true });
+  assert.ok(hinted === null || hinted.tentative === true);
+});

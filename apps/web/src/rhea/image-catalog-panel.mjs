@@ -3,7 +3,8 @@ import { json, openOnDrive, request } from './tools.mjs';
 import { comparisonLimit, rankImages } from './image-catalog.mjs';
 import { imageFingerprint } from './image-fingerprint.mjs';
 import { describeFingerprint, qualityFlags, reviewDuplicates, reviewRating } from './image-review.mjs';
-import { namingViews, suggestedImageName } from './iris/naming.mjs';
+import { imageNameStem, namingViews, suggestedImageName } from './iris/naming.mjs';
+import { hintKey } from './iris/shaft-match.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
 import { mountCharacterReferences, publicReferenceImage } from './character-reference-panel.mjs';
 
@@ -57,6 +58,11 @@ let groups = new Map();
 let revealed = new Set();
 let reviewFailures = new Set();
 let analyzed = new Map();
+// Character names from the owner's Shaft folder, the same index and matcher the Íris uses. Kept per file: a
+// confident name, a tentative one (shown for confirmation), or null when nothing came close.
+let shaftNames = new Map();
+let shaftReady = false;
+let shaftLoad;
 let sequenceId;
 let collection = '';
 let collectionMode = 'read';
@@ -69,7 +75,25 @@ const images = () => [...files.values()].filter(isImage);
 const candidates = () => images().filter(file => file.preview && !attempted.has(file.id));
 const modelSelected = () => modelInput.files.length && tagsInput.files.length;
 const toAnalyze = () => images().filter(file => file.preview &&
-  (!samples.has(file.id) || (modelSelected() && !analyzed.has(file.id))));
+  (!samples.has(file.id) || (modelSelected() && !analyzed.has(file.id)) || (shaftReady && !shaftNames.has(file.id))));
+
+// The Shaft index lives in this browser (filled by the Íris page). Only its presence is checked here; the visual
+// model loads with the first analysed batch.
+import('./iris/shaft-index.mjs').then(module => module.shaftStatus()).then(state => {
+  shaftReady = state.labelled > 0;
+  controls();
+}).catch(() => {});
+
+// Opaque or Pixiv names keep their original stem after the character, so the source stays traceable:
+// "12345678_p0.png" → "Marcille Donato 12345678_p0.png".
+function namedFile(original, name) {
+  const extension = /\.[a-z0-9]{2,5}$/i.exec(original)?.[0] ?? '';
+  const stem = original.slice(0, original.length - extension.length);
+  const clean = imageNameStem(name) || name.trim();
+  if (hintKey(stem).includes(hintKey(clean))) return original;
+  return (clean + ' ' + stem).slice(0, 180).trim() + extension;
+}
+
 const explicitRating = rating => rating === 'explicit' || rating === 'questionable';
 
 function updateGroups() {
@@ -183,9 +207,21 @@ function createCard(file) {
     const traits = analyzed.get(file.id)?.traits;
     if (traits?.length >= 2) online.findByTraits(traits, previewPath(file.id, true));
   });
+  const useName = button('Usar nome sugerido', () => {
+    const match = shaftNames.get(file.id);
+    if (match?.name) void renameFile(file, match.name);
+  });
   node.append(figure, link, meta, sequence, lookup, byTraits, review);
-  if (collectionMode === 'rw') node.append(button('Renomear', () => void renameFile(file)));
-  return { node, meta, sequence, lookup, byTraits, updatePreview };
+  if (collectionMode === 'rw') node.append(useName, button('Renomear', () => void renameFile(file)));
+  return { node, meta, sequence, lookup, byTraits, useName, updatePreview };
+}
+
+// A Shaft name answers the character filter like a model tag; "|" separates alternatives.
+function shaftScore(match, query) {
+  if (!match?.name) return 0;
+  const name = hintKey(match.name);
+  const wanted = query.split('|').map(hintKey).filter(Boolean);
+  return wanted.some(term => name.includes(term)) ? (match.tentative ? 0.5 : 1) : 0;
 }
 
 function renderImages() {
@@ -208,7 +244,8 @@ function renderImages() {
     return rating && rating !== 'general';
   });
   if (filter.value === 'character') visible = all.map(file => ({
-    file, score: characterScore(analyzed.get(file.id)?.characters ?? [], characterInput.value),
+    file, score: Math.max(characterScore(analyzed.get(file.id)?.characters ?? [], characterInput.value),
+      shaftScore(shaftNames.get(file.id), characterInput.value)),
   })).filter(result => result.score > 0).sort((left, right) => right.score - left.score).map(result => result.file);
   if (filter.value === 'sequence') visible = (sequences.get(sequenceId)?.sequence ?? []).map(frame => files.get(frame.id));
   const visualGroups = new Map();
@@ -217,7 +254,7 @@ function renderImages() {
   }
   byId('grid').replaceChildren(...visible.map(file => {
     if (!cards.has(file.id)) cards.set(file.id, createCard(file));
-    const { node, meta, sequence, lookup, byTraits, updatePreview } = cards.get(file.id);
+    const { node, meta, sequence, lookup, byTraits, useName, updatePreview } = cards.get(file.id);
     updatePreview();
     const labels = [];
     if (file.width && file.height) labels.push(file.width + ' × ' + file.height + ' px');
@@ -233,6 +270,10 @@ function renderImages() {
     byTraits.hidden = !traitsSearch || !(result?.traits.length >= 2);
     labels.push(result?.rating ? ratingLabels[result.rating] : 'Conteúdo sem classificação');
     if (result?.traits.length) labels.push('Traços: ' + result.traits.join(', '));
+    const shaftMatch = shaftNames.get(file.id);
+    if (shaftMatch) labels.push((shaftMatch.tentative ? 'Provável (Shaft, confira) · ' : 'Personagem (Shaft) · ') + shaftMatch.name +
+      (shaftMatch.score ? ' · ' + Math.round(shaftMatch.score * 100) + '% de semelhança' : ''));
+    useName.hidden = !shaftMatch?.name || hintKey(file.name).includes(hintKey(imageNameStem(shaftMatch.name) || shaftMatch.name));
     if (result?.suggestion) labels.push('Sugestão · ' + result.suggestion.name);
     else if (result?.characters.length) labels.push('Candidatos · ' +
       result.characters.slice(0, 3).map(tag => tag.name.replaceAll('_', ' ')).join(', '));
@@ -242,7 +283,8 @@ function renderImages() {
   }));
   byId('empty').hidden = Boolean(visible.length);
   byId('count').textContent = visible.length + ' de ' + all.length + ' ilustrações carregadas · ' +
-    samples.size + ' comparadas para cópias · ' + analyzed.size + ' classificadas';
+    samples.size + ' comparadas para cópias · ' + analyzed.size + ' classificadas' +
+    (shaftNames.size ? ' · ' + [...shaftNames.values()].filter(match => match && !match.tentative).length + ' com personagem pela Shaft' : '');
 }
 
 function renderDocuments() {
@@ -281,8 +323,9 @@ async function openDocument(file) {
   }
 }
 
-async function renameFile(file) {
-  const name = window.prompt('Novo nome no Google Drive', file.name);
+async function renameFile(file, suggested = '') {
+  const name = window.prompt(suggested ? 'Nome sugerido pela Shaft. Confira e confirme:' : 'Novo nome no Google Drive',
+    suggested ? namedFile(file.name, suggested) : file.name);
   if (!name || name === file.name) return;
   const current = files;
   try {
@@ -295,6 +338,7 @@ async function renameFile(file) {
     cards.delete(file.id);
     renderImages();
     renderDocuments();
+    shaftNames.delete(file.id);
     status.textContent = 'Nome atualizado no Drive.';
   } catch (error) {
     if (current === files) status.textContent = error.message;
@@ -306,6 +350,7 @@ function renderCharacterNames() {
   for (const result of analyzed.values()) {
     for (const { name } of result?.characters ?? []) names.add(name.replaceAll('_', ' '));
   }
+  for (const match of shaftNames.values()) if (match?.name) names.add(match.name);
   byId('character-names').replaceChildren(...[...names].sort().slice(0, 500).map(name => {
     const option = document.createElement('option');
     option.value = name;
@@ -321,11 +366,12 @@ function controls() {
   visualOption.disabled = !vectors.size;
   compare.disabled = Boolean(listing || search) || (!input.files.length && !publicReference) || !candidates().length;
   const available = [...analyzed.values()].some(result => result !== null);
+  const named = [...shaftNames.values()].some(Boolean);
   explicitOption.disabled = !available;
   contentOption.disabled = !available;
-  characterOption.disabled = !available || !characterInput.value.trim();
+  characterOption.disabled = !(available || named) || !characterInput.value.trim();
   sequenceOption.disabled = !sequenceId;
-  characterInput.disabled = Boolean(search) || !available;
+  characterInput.disabled = Boolean(search) || !(available || named);
   modelInput.disabled = tagsInput.disabled = Boolean(search || tagger);
   const incompleteModel = Boolean(modelInput.files.length) !== Boolean(tagsInput.files.length);
   analyze.disabled = Boolean(listing || search) || incompleteModel || !toAnalyze().length;
@@ -386,6 +432,7 @@ function openFolder(id) {
   cards = new Map();
   selected = new Set();
   analyzed = new Map();
+  shaftNames = new Map();
   samples = new Map();
   groups = new Map();
   revealed = new Set();
@@ -420,6 +467,10 @@ async function analyzeImages() {
       tagger.catch(() => { tagger = undefined; });
     }
     const classifier = withModel ? await tagger : null;
+    const shaft = shaftReady && batch.some(file => !shaftNames.has(file.id))
+      ? await (shaftLoad ??= import('./iris/shaft-index.mjs').then(module => module.shaftMatcher())
+        .catch(error => { shaftLoad = undefined; throw error; }))
+      : null;
     for (const [index, file] of batch.entries()) {
       if (search !== task || task.signal.aborted) break;
       analysisStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + batch.length + '…';
@@ -433,6 +484,11 @@ async function analyzeImages() {
           const sample = describeFingerprint(await imageFingerprint(blob));
           if (search !== task || task.signal.aborted) break;
           samples.set(file.id, sample);
+        }
+        if (shaft && !shaftNames.has(file.id)) {
+          const match = await shaft(blob);
+          if (search !== task || task.signal.aborted) break;
+          shaftNames.set(file.id, match?.name ? match : null);
         }
         if (classify) {
           const views = await classifier.analyzeViews(blob, namingViews, task.signal);
@@ -450,7 +506,12 @@ async function analyzeImages() {
       }
     }
     if (search !== task) return;
+    const named = [...shaftNames.values()].filter(match => match && !match.tentative).length;
+    const likely = [...shaftNames.values()].filter(match => match?.tentative).length;
     analysisStatus.textContent = (task.signal.aborted ? 'Análise cancelada. ' : 'Lote concluído. ') +
+      (shaftNames.size ? 'Pela Shaft: ' + named + (named === 1 ? ' imagem reconhecida' : ' imagens reconhecidas') +
+        (likely ? ', ' + likely + (likely === 1 ? ' provável' : ' prováveis') + ' para conferir' : '') +
+        ' de ' + shaftNames.size + ' analisadas. ' : '') +
       (failed ? failed + ' imagens com falha. ' : '') +
       (toAnalyze().length ? 'Há imagens para analisar ou tentar novamente.' : '');
   } catch (error) {
