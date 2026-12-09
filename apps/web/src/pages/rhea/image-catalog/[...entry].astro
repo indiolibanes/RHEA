@@ -94,6 +94,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
           <summary>Reconhecimento e triagem</summary>
           <form id="image-catalog-analysis">
             <p class="meta">A análise local sinaliza possíveis cópias, baixa resolução e pouco detalhe. Revise os sinais de qualidade, pois podem fazer parte da arte.</p>
+            <p class="meta">Se a pasta Shaft já foi lida na Íris neste aparelho, cada imagem também é comparada com ela para sugerir o nome da personagem. Em coleções editáveis, “Usar nome sugerido” renomeia o arquivo no Drive depois da sua confirmação. Nomes marcados como prováveis pedem conferência.</p>
             <details>
               <summary>Modelo para personagens e conteúdo</summary>
               <p class="meta">Use um modelo WD Tagger ONNX e o CSV correspondente para classificar o conteúdo de cada imagem e sugerir personagens. Sem o modelo, o conteúdo fica sem classificação.</p>
@@ -111,7 +112,7 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
           <input type="search" id="image-catalog-character" maxlength="120" list="image-catalog-character-names" disabled
             aria-describedby="image-catalog-character-help">
           <datalist id="image-catalog-character-names"></datalist>
-          <p class="meta" id="image-catalog-character-help">Use o nome das etiquetas do modelo. Separe nomes alternativos com |.</p>
+          <p class="meta" id="image-catalog-character-help">Use o nome das etiquetas do modelo ou o nome sugerido pela Shaft. Separe nomes alternativos com |.</p>
           <p class="meta" id="image-catalog-analysis-status" role="status"></p>
         </details>
       </div>

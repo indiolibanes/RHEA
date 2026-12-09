@@ -43,3 +43,14 @@ test('recognizes only when neither the page nor the file names the work', async 
   assert.equal((await automaticName({ name: opaque, title: null }, png(), { identify, loadTagger })).name, 'Online match');
   assert.equal(loads, 1);
 });
+
+test('a tentative Shaft name does not stop the local model, and is only the last resort', async () => {
+  const { automaticName } = await import('../src/rhea/iris/auto-name.mjs');
+  const item = { name: '3f1c6a2e-1b2c-4d5e-8f90-1234567890ab_rw_1920.png' };
+  const blob = new Blob([new Uint8Array(8)]);
+  const shaft = async () => async () => ({ name: 'Galbrena', kind: 'Shaft · provável, confira', tentative: true, score: 0.4 });
+  const last = await automaticName(item, blob, { shaft });
+  assert.equal(last.tentative, true);
+  const tagged = await automaticName(item, blob, { shaft, loadTagger: async () => ({ analyzeViews: async () => [] }) });
+  assert.ok(tagged === null || tagged.tentative === true);
+});

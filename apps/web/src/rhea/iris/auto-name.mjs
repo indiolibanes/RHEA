@@ -13,8 +13,10 @@ export async function automaticName(item, blob, { identify, shaft, loadTagger, s
   if (online?.name) return online;
   const similar = await (await shaft?.())?.(blob);
   signal?.throwIfAborted();
-  if (similar?.name) return similar;
+  if (similar?.name && !similar.tentative) return similar;
   const tagger = await loadTagger?.();
   signal?.throwIfAborted();
-  return tagger ? suggestedImageName(await tagger.analyzeViews(blob, namingViews, signal)) : null;
+  const tagged = tagger ? suggestedImageName(await tagger.analyzeViews(blob, namingViews, signal)) : null;
+  // A tentative Shaft name is the last resort, and only as a suggestion to confirm.
+  return tagged ?? (similar?.name ? similar : null);
 }

@@ -252,8 +252,11 @@ function showSuggestion(token, suggestion, message) {
   const { note, apply } = nameFields.get(token);
   if (suggestion) candidates.set(token, suggestion);
   else candidates.delete(token);
-  note.textContent = suggestion ? suggestion.name + ' · ' + suggestion.kind : message;
-  note.dataset.state = suggestion ? 'found' : 'none';
+  const likeness = suggestion?.score ? ' · ' + Math.round(suggestion.score * 100) + '% de semelhança' : '';
+  note.textContent = !suggestion ? message : suggestion.tentative
+    ? 'Provável: ' + suggestion.name + likeness + '. Confira a imagem e toque em Usar se estiver certo.'
+    : suggestion.name + ' · ' + suggestion.kind + likeness;
+  note.dataset.state = !suggestion ? 'none' : suggestion.tentative ? 'tentative' : 'found';
   apply.hidden = !suggestion;
 }
 
@@ -370,7 +373,7 @@ function expandedHint(hint, matches) {
 
 const resolveHints = hints => Promise.all(hints.map(hint => otherNamesFor(hint)
   .then(matches => expandedHint(hint, matches))
-  .catch(() => ({ ...expandedHint(hint, []), lookup: 'failed' }))));
+  .catch(error => ({ ...expandedHint(hint, []), lookup: 'failed', error: error.message }))));
 
 const count = (value, one, many) => value.toLocaleString('pt-BR') + ' ' + (value === 1 ? one : many);
 
@@ -397,7 +400,8 @@ function hintLine({ hint, name, kind, count: found }, expanded) {
     line.dataset.state = 'oc';
     line.textContent = hint + ': não está na Shaft nem no Danbooru. Pode ser um OC (personagem original) do artista ou um nome escrito de outra forma.';
   } else {
-    line.textContent = hint + ': nada na Shaft com esse nome, e a busca por outros nomes falhou agora. Confira a grafia ou tente de novo.';
+    line.textContent = hint + ': nada na Shaft com esse nome, e a busca por outros nomes falhou agora' +
+      (expanded?.error ? ' (' + expanded.error.replace(/\.$/, '') + ')' : '') + '. Confira a grafia ou tente de novo.';
   }
   return line;
 }
@@ -663,6 +667,7 @@ async function analyzeNames() {
   const identify = onlineSession(signal);
   const shaft = shaftSession();
   let found = 0;
+  let likely = 0;
   let failed = 0;
   active = controller;
   phase = 'analyze';
@@ -682,7 +687,8 @@ async function analyzeNames() {
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
         showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
-        if (suggestion) found++;
+        if (suggestion?.tentative) likely++;
+        else if (suggestion) found++;
       } catch (error) {
         signal.throwIfAborted();
         failed++;
@@ -692,7 +698,7 @@ async function analyzeNames() {
         progress.value = index + 1;
       }
     }
-    analyzeStatus.textContent = analysisSummary(items.length, found, failed);
+    analyzeStatus.textContent = analysisSummary(items.length, found, failed, likely);
   } catch (error) {
     analyzeStatus.textContent = signal.aborted ? 'Análise cancelada.' : error.message;
   } finally {
@@ -706,18 +712,20 @@ async function analyzeNames() {
 }
 
 // One sentence with the outcome, then what to do about it.
-function analysisSummary(total, found, failed) {
-  const missing = total - found - failed;
+function analysisSummary(total, found, failed, likely = 0) {
+  const missing = total - found - failed - likely;
+  const toCheck = likely ? ' ' + count(likely, 'tem um nome provável', 'têm um nome provável') +
+    ' para você conferir na lista (toque em Usar); sem confirmação, o arquivo mantém o nome original.' : '';
   const hinted = parseHints(hintsField.value).length;
   const advice = hinted
     ? ' Para as que ficaram sem nome, confira a grafia dos nomes digitados ou acrescente outros.'
     : ' Digite acima os nomes das personagens desta galeria para a Íris procurar na Shaft.';
   const unread = failed ? ' ' + count(failed, 'imagem não pôde ser lida', 'imagens não puderam ser lidas') + '.' : '';
-  if (!found) return (total === 1 ? 'A imagem analisada não foi reconhecida.' : 'Nenhuma das ' + total + ' imagens analisadas foi reconhecida.') +
-    unread + (missing ? advice : '');
+  if (!found) return (total === 1 ? 'A imagem analisada não foi reconhecida com segurança.' : 'Nenhuma das ' + total + ' imagens analisadas foi reconhecida com segurança.') +
+    unread + toCheck + (missing ? advice : '');
   if (found === total) return total === 1 ? 'A imagem foi reconhecida.' : 'Todas as ' + total + ' imagens foram reconhecidas.';
   return count(found, 'imagem reconhecida', 'imagens reconhecidas') + ' de ' + total + '.' +
-    (missing ? ' ' + count(missing, 'ficou', 'ficaram') + ' sem nome.' : '') + unread + (missing ? advice : '');
+    (missing ? ' ' + count(missing, 'ficou', 'ficaram') + ' sem nome.' : '') + unread + toCheck + (missing ? advice : '');
 }
 
 function safeName(input) {
@@ -746,7 +754,8 @@ async function chosenName(item, blob, tagger, identify, shaft, signal) {
     }
     showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
   }
-  if (!suggestion) return { custom: '', suggestion: null };
+  // A tentative name waits for the owner: it is shown in the list, but the file keeps its original name.
+  if (!suggestion || suggestion.tentative) return { custom: '', suggestion: null };
   row.accepted = suggestion;
   row.input.value = suggestion.name;
   row.apply.hidden = true;

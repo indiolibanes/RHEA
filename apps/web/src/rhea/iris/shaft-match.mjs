@@ -70,12 +70,14 @@ export function colorProfile(pixels) {
 }
 
 const visualWeight = 0.75;
+// Below this, not even a tentative name is shown.
+const looseFloor = 0.3;
 const neighbours = 15;
 
 // entries: [{ id, labels, vector, color, exact }]. query: { vector, color }. exact(entry) tells whether the query is
 // the same artwork as the entry (fingerprint match). Votes use the similarity sharpened and the label's rarity, so a
 // tag on every image (the game's name, "girl") cannot outvote a character tag that several close neighbours share.
-export function matchShaft(query, entries, { exact = () => false } = {}) {
+export function matchShaft(query, entries, { exact = () => false, loose = false } = {}) {
   const labelled = entries.filter(entry => entry.labels?.length && entry.vector);
   if (!labelled.length) return null;
   for (const entry of labelled) {
@@ -104,11 +106,15 @@ export function matchShaft(query, entries, { exact = () => false } = {}) {
     }
   }
   const [first, second] = [...votes.values()].sort((left, right) => right.vote - left.vote);
-  if (!first || !strengthTotal || scored[0].score < 0.55) return null;
+  if (!first || !strengthTotal) return null;
+  // loose: the closest name is still worth showing for the owner to confirm, never used on its own.
+  const tentative = () => loose && scored[0].score >= looseFloor
+    ? { name: first.text, kind: 'Shaft · provável, confira', score: Math.min(1, scored[0].score), tentative: true } : null;
+  if (scored[0].score < 0.55) return tentative();
   // support: how much of the neighbourhood, by closeness, carries this label.
   // One neighbour is not a pattern: a name needs two agreeing images unless the closest one is very close.
   if ((first.count < 2 && scored[0].score < 0.8) || first.support / strengthTotal < 0.35 ||
-      (second && first.vote < 1.4 * second.vote)) return null;
+      (second && first.vote < 1.4 * second.vote)) return tentative();
   return { name: first.text, kind: 'Shaft · ' + first.count + ' imagens parecidas', score: Math.min(1, scored[0].score) };
 }
 
@@ -163,7 +169,7 @@ const similarity = (query, entry) => visualWeight * cosine(query.vector, entry.v
 // With hints, the question is narrower: which of these characters is this? The image is compared with the whole
 // index, and each hint counts the close neighbours it owns. A small group (a few dozen images among thousands) that
 // owns several of the 25 nearest images is a pattern, not chance. Without that, a clearly closer group still wins.
-export function matchHinted(query, groups, entries, { exact = () => false } = {}) {
+export function matchHinted(query, groups, entries, { exact = () => false, loose = false } = {}) {
   const usable = groups.filter(group => group.entries.length);
   if (!usable.length) return null;
   for (const group of usable) {
@@ -198,6 +204,10 @@ export function matchHinted(query, groups, entries, { exact = () => false } = {}
   const [closest, runnerUp] = [...ranked].sort((left, right) => right.mean - left.mean);
   if (closest.group.kind !== 'work' && closest.mean >= 0.6 && (!runnerUp || closest.mean - runnerUp.mean >= 0.03)) {
     return { name: closest.group.name, kind: 'Shaft · nome digitado', score: Math.min(1, closest.mean) };
+  }
+  // The typed name the image is closest to, for the owner to confirm: shown, never applied on its own.
+  if (loose && closest.mean >= looseFloor && (!runnerUp || closest.mean > runnerUp.mean)) {
+    return { name: closest.group.name, kind: 'Shaft · provável entre os nomes digitados, confira', score: Math.min(1, closest.mean), tentative: true };
   }
   return null;
 }

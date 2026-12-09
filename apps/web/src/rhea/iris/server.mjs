@@ -58,13 +58,16 @@ function mediaUrl(value, gallery, base) {
 // The deadline also covers the body, so image downloads get more time than pages.
 const fileTimeout = 60_000;
 
+const providerAgent = 'RHEA-Iris/1.0 (+https://github.com/indiolibanes/RHEA)';
+
 async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   const timeout = AbortSignal.timeout(limit);
   let response;
   try {
     response = await fetch(url, {
       redirect: 'manual', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { Accept: accept }, cf: { cacheTtl: 0 }, ...init,
+      // Danbooru and other indexes behind Cloudflare refuse requests without a User-Agent.
+      headers: { Accept: accept, 'User-Agent': providerAgent }, cf: { cacheTtl: 0 }, ...init,
     });
   } catch {
     throw new IrisError(502, 'A fonte está indisponível no momento.');
