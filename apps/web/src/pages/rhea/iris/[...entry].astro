@@ -81,6 +81,12 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
             <progress id="iris-shaft-progress" aria-label="Leitura da Shaft" hidden></progress>
             <button type="button" class="editorial-action" id="iris-shaft-update">Verificar novidades agora</button>
           </section>
+          <section class="iris-shaft" aria-labelledby="iris-learning-title">
+            <h3 id="iris-learning-title">O que a Íris aprendeu com você</h3>
+            <p class="meta">Em cada imagem você pode corrigir o nome (o artista chamou de “baal” e é a Raiden Shogun; a Íris sugeriu “Ethyria” e é a Galbrena). Ao tocar em Ensinar à Íris, a imagem fica guardada com o seu nome e passa a valer mais que a Shaft e as fontes online. Cada correção melhora a próxima análise, aqui e no catálogo do Drive. Fica neste aparelho.</p>
+            <p id="iris-learning-status" class="meta" role="status"></p>
+            <button type="button" class="editorial-action" id="iris-learning-clear" hidden>Esquecer o que a Íris aprendeu</button>
+          </section>
           <section id="iris-results" aria-labelledby="iris-source" hidden>
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">

@@ -5,6 +5,7 @@ import { imageFingerprint } from './image-fingerprint.mjs';
 import { describeFingerprint, qualityFlags, reviewDuplicates, reviewRating } from './image-review.mjs';
 import { imageNameStem, namingViews, suggestedImageName } from './iris/naming.mjs';
 import { hintKey, parseHints } from './iris/shaft-match.mjs';
+import { sourceStem } from './iris/learning-core.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
 import { mountCharacterReferences, publicReferenceImage } from './character-reference-panel.mjs';
 
@@ -61,6 +62,8 @@ let analyzed = new Map();
 // Character names from the recognition engine the Íris uses (same artwork online, the Shaft folder, other names from
 // Danbooru and MyAnimeList). Kept per file: a confident name, a tentative one (shown for confirmation), or null.
 let shaftNames = new Map();
+// Lessons the owner taught from this page, by file, so each can be undone.
+const lessonIds = new Map();
 let shaftReady = false;
 const recognize = byId('recognize');
 const expected = byId('expected');
@@ -213,9 +216,30 @@ function createCard(file) {
     const match = shaftNames.get(file.id);
     if (match?.name) void renameFile(file, match.name);
   });
-  node.append(figure, link, meta, sequence, lookup, byTraits, review);
+  // The owner's own name for the image: the catalog learns from it, as the Íris does.
+  const naming = { edited: false };
+  const nameLabel = document.createElement('label');
+  nameLabel.className = 'image-catalog-name';
+  naming.input = document.createElement('input');
+  naming.input.type = 'text';
+  naming.input.maxLength = 100;
+  naming.input.autocomplete = 'off';
+  naming.input.placeholder = 'Nome da personagem';
+  naming.input.setAttribute('aria-label', 'Nome da personagem em ' + file.name);
+  const caption = document.createElement('span');
+  caption.textContent = 'Nome da personagem (corrija se estiver errado)';
+  nameLabel.append(caption, naming.input);
+  naming.teach = button('Ensinar à Íris', () => void teachFile(file, naming.input.value));
+  naming.undo = button('Desfazer', () => void unteachFile(file));
+  naming.teach.hidden = naming.undo.hidden = true;
+  naming.input.addEventListener('input', () => {
+    naming.edited = true;
+    naming.teach.hidden = imageNameStem(naming.input.value).length < 2;
+    naming.undo.hidden = true;
+  });
+  node.append(figure, link, meta, nameLabel, naming.teach, naming.undo, sequence, lookup, byTraits, review);
   if (collectionMode === 'rw') node.append(useName, button('Renomear', () => void renameFile(file)));
-  return { node, meta, sequence, lookup, byTraits, useName, updatePreview };
+  return { node, meta, sequence, lookup, byTraits, useName, updatePreview, naming };
 }
 
 // A Shaft name answers the character filter like a model tag; "|" separates alternatives.
@@ -256,7 +280,7 @@ function renderImages() {
   }
   byId('grid').replaceChildren(...visible.map(file => {
     if (!cards.has(file.id)) cards.set(file.id, createCard(file));
-    const { node, meta, sequence, lookup, byTraits, useName, updatePreview } = cards.get(file.id);
+    const { node, meta, sequence, lookup, byTraits, useName, updatePreview, naming } = cards.get(file.id);
     updatePreview();
     const labels = [];
     if (file.width && file.height) labels.push(file.width + ' × ' + file.height + ' px');
@@ -276,6 +300,8 @@ function renderImages() {
     if (shaftMatch) labels.push((shaftMatch.tentative ? 'Provável, confira · ' : 'Personagem · ') + shaftMatch.name +
       ' (' + shaftMatch.kind.replace(/, confira$/, '') + ')' +
       (shaftMatch.score ? ' · ' + Math.round(shaftMatch.score * 100) + '%' : ''));
+    if (!naming.edited) naming.input.value = shaftMatch?.name ?? '';
+    naming.undo.hidden = !lessonIds.has(file.id) || naming.edited;
     useName.hidden = !shaftMatch?.name || hintKey(file.name).includes(hintKey(imageNameStem(shaftMatch.name) || shaftMatch.name));
     if (result?.suggestion) labels.push('Sugestão · ' + result.suggestion.name);
     else if (result?.characters.length) labels.push('Candidatos · ' +
@@ -326,6 +352,42 @@ async function openDocument(file) {
   }
 }
 
+// The owner names an image: it is saved with its features, and the next recognitions, here and in the Íris, use it.
+// A name accepted from a suggestion (Usar nome sugerido) is a confirmation; a typed one is a correction.
+async function teachFile(file, text, confirmed = false) {
+  const name = imageNameStem(text);
+  if (name.length < 2) return;
+  analysisStatus.textContent = 'Aprendendo ' + name + '…';
+  try {
+    const blob = await (await request(previewPath(file.id), { headers: { Accept: 'image/*' } })).blob();
+    const engine = await import('./iris/engine.mjs');
+    const guess = shaftNames.get(file.id);
+    const source = sourceStem(file.name);
+    const { lesson } = await engine.teach(blob, name, guess?.name ? { previous: guess.name, previousKind: 'guess', confirmed }
+      : { previous: source, previousKind: source ? 'source' : '', confirmed });
+    lessonIds.set(file.id, lesson.id);
+    shaftNames.set(file.id, { name: lesson.name, kind: 'Aprendido · você ' + (confirmed ? 'confirmou' : 'corrigiu') + ' esta imagem' });
+    cards.get(file.id) && (cards.get(file.id).naming.edited = false);
+    analysisStatus.textContent = 'Aprendido: ' + lesson.name + '. As próximas imagens parecidas, aqui e na Íris, usam este nome.';
+  } catch (error) {
+    analysisStatus.textContent = 'Não foi possível aprender: ' + error.message;
+  }
+  renderCharacterNames();
+  renderImages();
+}
+
+async function unteachFile(file) {
+  const id = lessonIds.get(file.id);
+  if (!id) return;
+  await (await import('./iris/learning.mjs')).forgetLesson(id).catch(() => {});
+  lessonIds.delete(file.id);
+  shaftNames.delete(file.id);
+  cards.get(file.id) && (cards.get(file.id).naming.edited = false);
+  analysisStatus.textContent = 'Correção desfeita: a Íris esqueceu o que você ensinou nesta imagem.';
+  renderCharacterNames();
+  renderImages();
+}
+
 async function renameFile(file, suggested = '') {
   const name = window.prompt(suggested ? 'Nome sugerido pela Shaft. Confira e confirme:' : 'Novo nome no Google Drive',
     suggested ? namedFile(file.name, suggested) : file.name);
@@ -343,6 +405,8 @@ async function renameFile(file, suggested = '') {
     renderDocuments();
     shaftNames.delete(file.id);
     status.textContent = 'Nome atualizado no Drive.';
+    // Keeping the suggested name in the file name is a confirmation of it.
+    if (suggested && hintKey(updated.file.name).includes(hintKey(imageNameStem(suggested) || suggested))) void teachFile(file, suggested, true);
   } catch (error) {
     if (current === files) status.textContent = error.message;
   }

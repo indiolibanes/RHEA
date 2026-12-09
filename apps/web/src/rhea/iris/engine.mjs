@@ -1,10 +1,12 @@
 // The recognition engine shared by the Íris and the RHEA Drive catalog. One chain for both:
-// the file's own metadata → the same artwork online (IQDB/SauceNAO → Danbooru) → the owner's Shaft folder, searched
+// what the owner taught (corrections and confirmations, kept in this browser) → the file's own metadata → the same artwork online (IQDB/SauceNAO → Danbooru) → the owner's Shaft folder, searched
 // with every name the typed characters go by (Danbooru tags and wiki, MyAnimeList) → an optional local model.
 // Names that do not pass the confidence bar come back tentative: shown for confirmation, never applied alone.
 import { apiPath, host } from '../host.mjs';
 import { automaticName } from './auto-name.mjs';
-import { shaftMatcher } from './shaft-index.mjs';
+import { imageFeatures, loadEmbedder, shaftMatcher } from './shaft-index.mjs';
+import { lessons, saveLesson } from './learning.mjs';
+import { aliasMap, canonicalName, exactLesson, learnedAliases, makeLesson } from './learning-core.mjs';
 
 const transient = new Set([502, 503, 504]);
 
@@ -131,9 +133,38 @@ export function expandedHint(hint, matches) {
     name: same[0]?.name ?? '', online: same, lookup: 'done' };
 }
 
-export const resolveHints = hints => Promise.all(hints.map(hint => otherNamesFor(hint)
-  .then(matches => expandedHint(hint, matches))
-  .catch(error => ({ ...expandedHint(hint, []), lookup: 'failed', error: error.message }))));
+// The owner's corrections also say what a name goes by ("baal" is Raiden Shogun), whatever the online lookup answers.
+export const resolveHints = async hints => {
+  const taught = await lessons();
+  const learned = hint => learnedAliases(hint, taught);
+  return Promise.all(hints.map(hint => otherNamesFor(hint)
+    .then(matches => expandedHint(hint, matches))
+    .catch(error => ({ ...expandedHint(hint, []), lookup: 'failed', error: error.message }))
+    .then(expanded => ({ ...expanded, aliases: [...(expanded.aliases ?? []), ...learned(hint)] }))));
+};
+
+// The owner says what an image is. Saved with the image's features, it becomes a reference for the next recognitions;
+// without the visual model (it failed to load) only the fingerprint is kept, which still recognises the same image.
+// previousKind: 'source' for a name from the artist or file, 'guess' for one the Íris suggested.
+export async function teach(blob, name, { previous = '', previousKind = '', confirmed = false } = {}) {
+  let features;
+  try { features = await imageFeatures(blob, await loadEmbedder()); } catch { features = await imageFeatures(blob, null); }
+  const lesson = makeLesson({ name, previous, previousKind, features, confirmed });
+  if (!lesson) throw new Error('Digite o nome da personagem com pelo menos duas letras.');
+  const saved = await saveLesson(lesson);
+  return { lesson: saved, visual: Boolean(features.vector) };
+}
+
+// The owner's name for exactly this image, if they taught one; cheap (no visual model).
+export async function taught(blob) {
+  const all = await lessons();
+  if (!all.length) return null;
+  return exactLesson(await imageFeatures(blob, null), all);
+}
+
+export async function canonical(title) {
+  return canonicalName(aliasMap(await lessons()), title);
+}
 
 // The Shaft matcher for one operation, with the typed names resolved; loaded once and only if an image gets that far.
 export function shaftSession(hints = []) {
@@ -150,6 +181,8 @@ export function recognition({ signal, hints = [], online = true, loadTagger, onT
     identify,
     shaft,
     reasons: identify?.reasons ?? new Map(),
-    name: (item, blob) => automaticName(item, blob, { identify, shaft, loadTagger, signal }),
+    taught: blob => taught(blob),
+    canonical,
+    name: (item, blob) => automaticName(item, blob, { identify, shaft, loadTagger, signal, taught, canonical }),
   };
 }
