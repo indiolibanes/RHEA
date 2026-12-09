@@ -332,8 +332,12 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
   }
   try {
     if (thumbnail) {
-      const item = await verify(await signingKey(secret), sub, request.headers.get('X-Iris-Token'));
-      if (!item?.file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+      // Gallery thumbnails carry their signed item; Drive catalog thumbnails come from the owner's own files and need
+      // none. Either way only the owner reaches this route, and the image itself is what is searched.
+      const token = request.headers.get('X-Iris-Token');
+      if (token && !(await verify(await signingKey(secret), sub, token))?.file) {
+        throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
+      }
       const blob = await readBytes(new Response(request.body, { headers: request.headers }), 768 * 1024, request.signal);
       const head = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
       if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) throw new IrisError(415, 'A miniatura não é uma imagem JPEG.');

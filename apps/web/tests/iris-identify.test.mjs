@@ -63,12 +63,37 @@ test('other names come from Danbooru tags and wiki pages, characters and works o
     return [];
   };
   assert.deepEqual(await otherNames('Marcille', { readJson }), [
-    { name: 'Marcille Donato', tag: 'marcille_donato', kind: 'character', posts: 4000, aliases: ['Marcille Donato', 'マルシル', 'マルシル・ドナトー'] },
+    { name: 'Marcille Donato', tag: 'marcille_donato', kind: 'character', posts: 4000, source: 'danbooru',
+      aliases: ['Marcille Donato', 'マルシル', 'マルシル・ドナトー'] },
   ]);
-  assert.ok(asked[0].includes('search[name_or_alias_matches]=marcille*'));
+  assert.ok(asked.some(url => url.includes('search[name_or_alias_matches]=marcille*')));
   // Nothing on the first word: a later word is tried; an unknown name gives an empty list (possibly an OC).
   asked.length = 0;
   assert.deepEqual(await otherNames('Dreamland', { readJson }), []);
-  assert.deepEqual(asked.map(url => /matches\]=([^&]+)/.exec(url)[1]), ['dreamland*', '*_dreamland*']);
+  assert.deepEqual(asked.filter(url => url.includes('tags.json')).map(url => /matches\]=([^&]+)/.exec(url)[1]), ['dreamland*', '*_dreamland*']);
+  assert.ok(asked.some(url => url.startsWith('https://api.jikan.moe/v4/characters?q=Dreamland')));
   assert.deepEqual(await otherNames('x', { readJson }), []);
+});
+
+test('MyAnimeList adds kanji names and nicknames, merges with Danbooru, and stands in when Danbooru is down', async () => {
+  const { otherNames } = await import('../src/rhea/iris/identify.mjs');
+  const jikan = { data: [
+    { mal_id: 1, name: 'Marcille Donato', name_kanji: 'マルシル・ドナトー', nicknames: ['Marci'], favorites: 900 },
+    { mal_id: 2, name: 'Unrelated Person', name_kanji: '', nicknames: [], favorites: 5 },
+  ] };
+  const anime = { data: [{ anime: { title: 'Dungeon Meshi' } }] };
+  const both = async url => url.includes('jikan') ? (url.includes('/anime') ? anime : jikan)
+    : url.includes('tags.json') ? (url.includes('marcille*') ? [{ name: 'marcille_donato', category: 4, post_count: 4000 }] : [])
+    : [{ other_names: ['マルシル'] }];
+  const merged = await otherNames('marcille', { readJson: both });
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].aliases, ['Marcille Donato', 'マルシル', 'マルシル・ドナトー', 'Marci']);
+  const down = async url => { if (url.includes('danbooru')) throw new Error('A fonte recusou o acesso'); return both(url); };
+  const [mal] = await otherNames('marcille', { readJson: down });
+  assert.deepEqual([mal.source, mal.kind, mal.work, mal.name], ['myanimelist', 'character', 'Dungeon Meshi', 'Marcille Donato']);
+  // Family-name-first entries are searched in both orders.
+  const family = async url => url.includes('jikan') ? (url.includes('/anime') ? { data: [] }
+    : { data: [{ mal_id: 3, name: 'Donato, Marcille', name_kanji: '', nicknames: [] }] }) : [];
+  assert.deepEqual((await otherNames('marcille', { readJson: family }))[0].aliases, ['Marcille Donato', 'Donato, Marcille']);
+  await assert.rejects(otherNames('marcille', { readJson: async () => { throw new Error('offline'); } }));
 });

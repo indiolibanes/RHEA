@@ -4,7 +4,7 @@ import { comparisonLimit, rankImages } from './image-catalog.mjs';
 import { imageFingerprint } from './image-fingerprint.mjs';
 import { describeFingerprint, qualityFlags, reviewDuplicates, reviewRating } from './image-review.mjs';
 import { imageNameStem, namingViews, suggestedImageName } from './iris/naming.mjs';
-import { hintKey } from './iris/shaft-match.mjs';
+import { hintKey, parseHints } from './iris/shaft-match.mjs';
 import { characterScore, imageSequences } from './image-catalog-analysis.mjs';
 import { mountCharacterReferences, publicReferenceImage } from './character-reference-panel.mjs';
 
@@ -58,11 +58,13 @@ let groups = new Map();
 let revealed = new Set();
 let reviewFailures = new Set();
 let analyzed = new Map();
-// Character names from the owner's Shaft folder, the same index and matcher the Íris uses. Kept per file: a
-// confident name, a tentative one (shown for confirmation), or null when nothing came close.
+// Character names from the recognition engine the Íris uses (same artwork online, the Shaft folder, other names from
+// Danbooru and MyAnimeList). Kept per file: a confident name, a tentative one (shown for confirmation), or null.
 let shaftNames = new Map();
 let shaftReady = false;
-let shaftLoad;
+const recognize = byId('recognize');
+const expected = byId('expected');
+const recognizing = () => recognize.checked;
 let sequenceId;
 let collection = '';
 let collectionMode = 'read';
@@ -75,10 +77,10 @@ const images = () => [...files.values()].filter(isImage);
 const candidates = () => images().filter(file => file.preview && !attempted.has(file.id));
 const modelSelected = () => modelInput.files.length && tagsInput.files.length;
 const toAnalyze = () => images().filter(file => file.preview &&
-  (!samples.has(file.id) || (modelSelected() && !analyzed.has(file.id)) || (shaftReady && !shaftNames.has(file.id))));
+  (!samples.has(file.id) || (modelSelected() && !analyzed.has(file.id)) || (recognizing() && !shaftNames.has(file.id))));
 
-// The Shaft index lives in this browser (filled by the Íris page). Only its presence is checked here; the visual
-// model loads with the first analysed batch.
+// The Shaft index lives in this browser (filled by the Íris page). Only its presence is checked here; the engine and
+// its visual model load with the first analysed batch. Without the index, the online search still runs.
 import('./iris/shaft-index.mjs').then(module => module.shaftStatus()).then(state => {
   shaftReady = state.labelled > 0;
   controls();
@@ -271,8 +273,9 @@ function renderImages() {
     labels.push(result?.rating ? ratingLabels[result.rating] : 'Conteúdo sem classificação');
     if (result?.traits.length) labels.push('Traços: ' + result.traits.join(', '));
     const shaftMatch = shaftNames.get(file.id);
-    if (shaftMatch) labels.push((shaftMatch.tentative ? 'Provável (Shaft, confira) · ' : 'Personagem (Shaft) · ') + shaftMatch.name +
-      (shaftMatch.score ? ' · ' + Math.round(shaftMatch.score * 100) + '% de semelhança' : ''));
+    if (shaftMatch) labels.push((shaftMatch.tentative ? 'Provável, confira · ' : 'Personagem · ') + shaftMatch.name +
+      ' (' + shaftMatch.kind.replace(/, confira$/, '') + ')' +
+      (shaftMatch.score ? ' · ' + Math.round(shaftMatch.score * 100) + '%' : ''));
     useName.hidden = !shaftMatch?.name || hintKey(file.name).includes(hintKey(imageNameStem(shaftMatch.name) || shaftMatch.name));
     if (result?.suggestion) labels.push('Sugestão · ' + result.suggestion.name);
     else if (result?.characters.length) labels.push('Candidatos · ' +
@@ -284,7 +287,7 @@ function renderImages() {
   byId('empty').hidden = Boolean(visible.length);
   byId('count').textContent = visible.length + ' de ' + all.length + ' ilustrações carregadas · ' +
     samples.size + ' comparadas para cópias · ' + analyzed.size + ' classificadas' +
-    (shaftNames.size ? ' · ' + [...shaftNames.values()].filter(match => match && !match.tentative).length + ' com personagem pela Shaft' : '');
+    (shaftNames.size ? ' · ' + [...shaftNames.values()].filter(match => match && !match.tentative).length + ' com personagem reconhecido' : '');
 }
 
 function renderDocuments() {
@@ -467,9 +470,8 @@ async function analyzeImages() {
       tagger.catch(() => { tagger = undefined; });
     }
     const classifier = withModel ? await tagger : null;
-    const shaft = shaftReady && batch.some(file => !shaftNames.has(file.id))
-      ? await (shaftLoad ??= import('./iris/shaft-index.mjs').then(module => module.shaftMatcher())
-        .catch(error => { shaftLoad = undefined; throw error; }))
+    const engine = recognizing() && batch.some(file => !shaftNames.has(file.id))
+      ? (await import('./iris/engine.mjs')).recognition({ signal: task.signal, hints: parseHints(expected.value) })
       : null;
     for (const [index, file] of batch.entries()) {
       if (search !== task || task.signal.aborted) break;
@@ -485,8 +487,9 @@ async function analyzeImages() {
           if (search !== task || task.signal.aborted) break;
           samples.set(file.id, sample);
         }
-        if (shaft && !shaftNames.has(file.id)) {
-          const match = await shaft(blob);
+        if (engine && !shaftNames.has(file.id)) {
+          analysisStatus.textContent = 'Reconhecendo ' + (index + 1) + ' de ' + batch.length + ' (Shaft e fontes online)…';
+          const match = await engine.name({ key: file.id, name: file.name }, blob);
           if (search !== task || task.signal.aborted) break;
           shaftNames.set(file.id, match?.name ? match : null);
         }
@@ -509,9 +512,10 @@ async function analyzeImages() {
     const named = [...shaftNames.values()].filter(match => match && !match.tentative).length;
     const likely = [...shaftNames.values()].filter(match => match?.tentative).length;
     analysisStatus.textContent = (task.signal.aborted ? 'Análise cancelada. ' : 'Lote concluído. ') +
-      (shaftNames.size ? 'Pela Shaft: ' + named + (named === 1 ? ' imagem reconhecida' : ' imagens reconhecidas') +
+      (shaftNames.size ? 'Personagens: ' + named + (named === 1 ? ' imagem reconhecida' : ' imagens reconhecidas') +
         (likely ? ', ' + likely + (likely === 1 ? ' provável' : ' prováveis') + ' para conferir' : '') +
         ' de ' + shaftNames.size + ' analisadas. ' : '') +
+      (recognizing() && !shaftReady ? 'A pasta Shaft ainda não foi lida neste aparelho (abra a Íris para ler): só a busca online foi usada. ' : '') +
       (failed ? failed + ' imagens com falha. ' : '') +
       (toAnalyze().length ? 'Há imagens para analisar ou tentar novamente.' : '');
   } catch (error) {
@@ -619,7 +623,7 @@ characterInput.addEventListener('input', () => {
   if (!characterOption.disabled) filter.value = 'character';
   renderImages();
 });
-for (const field of [modelInput, tagsInput]) field.addEventListener('change', controls);
+for (const field of [modelInput, tagsInput, recognize]) field.addEventListener('change', controls);
 analysisForm.addEventListener('submit', event => {
   event.preventDefault();
   void analyzeImages();

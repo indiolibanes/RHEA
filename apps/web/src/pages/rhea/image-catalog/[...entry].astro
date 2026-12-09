@@ -94,7 +94,12 @@ Astro.csp?.insertScriptResource("'wasm-unsafe-eval'");
           <summary>Reconhecimento e triagem</summary>
           <form id="image-catalog-analysis">
             <p class="meta">A análise local sinaliza possíveis cópias, baixa resolução e pouco detalhe. Revise os sinais de qualidade, pois podem fazer parte da arte.</p>
-            <p class="meta">Se a pasta Shaft já foi lida na Íris neste aparelho, cada imagem também é comparada com ela para sugerir o nome da personagem. Em coleções editáveis, “Usar nome sugerido” renomeia o arquivo no Drive depois da sua confirmação. Nomes marcados como prováveis pedem conferência.</p>
+            <label><input type="checkbox" id="image-catalog-recognize" checked> Reconhecer personagens</label>
+            <p class="meta">Usa o mesmo reconhecimento da Íris: a mesma arte no IQDB e no SauceNAO (via Danbooru) e a comparação com a sua pasta Shaft, lida pela Íris neste aparelho. Em coleções editáveis, “Usar nome sugerido” renomeia o arquivo no Drive depois da sua confirmação. Nomes marcados como prováveis pedem conferência.</p>
+            <label for="image-catalog-expected">Personagens esperadas nesta pasta (opcional)</label>
+            <input type="text" id="image-catalog-expected" maxlength="600" autocomplete="off" spellcheck="false" placeholder="Marcille, Dungeon Meshi, Kafka"
+              aria-describedby="image-catalog-expected-help">
+            <p class="meta" id="image-catalog-expected-help">Separe por vírgula. A comparação com a Shaft começa por essas personagens e obras, procuradas também pelos outros nomes delas no Danbooru e no MyAnimeList.</p>
             <details>
               <summary>Modelo para personagens e conteúdo</summary>
               <p class="meta">Use um modelo WD Tagger ONNX e o CSV correspondente para classificar o conteúdo de cada imagem e sugerir personagens. Sem o modelo, o conteúdo fica sem classificação.</p>
