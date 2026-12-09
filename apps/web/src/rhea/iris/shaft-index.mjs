@@ -4,7 +4,7 @@ import { host } from '../host.mjs';
 import { artworkId } from '../pixiv.mjs';
 import { driveClient } from '../gdrive/api.mjs';
 import { fingerprintBitmap, fingerprintDistance } from '../image-fingerprint.mjs';
-import { colorProfile, matchShaft, shaftLabels } from './shaft-match.mjs';
+import { colorProfile, hintGroups, matchHinted, matchShaft, parseHints, shaftLabels } from './shaft-match.mjs';
 import { embeddedKeywords, embeddedTitle } from './metadata.mjs';
 
 export const shaftFolderName = 'Shaft';
@@ -33,13 +33,17 @@ async function transact(store, mode, action) {
   });
 }
 
-const allEntries = () => transact('entries', 'readonly', store => store.getAll());
-const putEntry = entry => transact('entries', 'readwrite', store => store.put(entry));
-const removeEntries = ids => transact('entries', 'readwrite', store => { for (const id of ids) store.delete(id); return null; });
+// Read once and kept while nothing is written: typing names searches thousands of entries on every pause.
+let cachedEntries = null;
+const allEntries = () => cachedEntries ??= transact('entries', 'readonly', store => store.getAll())
+  .catch(error => { cachedEntries = null; throw error; });
+const putEntry = entry => { cachedEntries = null; return transact('entries', 'readwrite', store => store.put(entry)); };
+const removeEntries = ids => { cachedEntries = null;
+  return transact('entries', 'readwrite', store => { for (const id of ids) store.delete(id); return null; }); };
 const readMeta = () => transact('meta', 'readonly', store => store.get('state'));
 const writeMeta = value => transact('meta', 'readwrite', store => store.put(value, 'state'));
-export const clearShaft = () => Promise.all([transact('entries', 'readwrite', store => store.clear()),
-  transact('meta', 'readwrite', store => store.clear())]);
+export const clearShaft = () => (cachedEntries = null, Promise.all([transact('entries', 'readwrite', store => store.clear()),
+  transact('meta', 'readwrite', store => store.clear())]));
 
 // Visual features of one image: the MobileNet embedding, a colour profile of the central area and a fingerprint.
 export async function imageFeatures(blob, embed) {
@@ -173,6 +177,13 @@ export function updateShaft({ signal, onProgress = () => {}, full = false } = {}
       } else {
         onProgress({ phase: 'list', folder: 'alterações desde a última leitura', done: 0 });
         todo = await changesSince(client, meta.since, folders, signal, onFolder);
+        // Files still waiting for their Pixiv tags are asked again on every check, not only on the weekly full listing.
+        const listed = new Set(todo.map(file => file.id));
+        for (const entry of known.values()) {
+          if (entry.pixiv === 'pending' && !listed.has(entry.id)) {
+            todo.push({ id: entry.id, name: entry.name, version: entry.version, md5: entry.md5, parentName: entry.folder });
+          }
+        }
         mode = 'delta';
       }
       // Only new content is read; a rename or a move keeps the features and refreshes the labels.
@@ -239,13 +250,26 @@ export function updateShaft({ signal, onProgress = () => {}, full = false } = {}
   });
 }
 
+// How many Shaft images each typed name points at, for the feedback under the field.
+export async function shaftHints(text) {
+  const entries = await allEntries().catch(() => []);
+  return { indexed: entries.length, groups: hintGroups(parseHints(text), entries).map(({ hint, name, entries: found }) =>
+    ({ hint, name, count: found.length })) };
+}
+
 // The matcher for one operation: the index is read once and the model is loaded only if the index has entries.
-export async function shaftMatcher() {
-  const entries = (await allEntries().catch(() => [])).filter(entry => entry.labels?.length && entry.vector);
-  if (!entries.length) return null;
+// Typed names are tried first; the whole folder is the fallback.
+export async function shaftMatcher(hints = []) {
+  const indexed = (await allEntries().catch(() => [])).filter(entry => entry.vector);
+  const entries = indexed.filter(entry => entry.labels?.length);
+  const groups = hintGroups(hints, indexed);
+  if (!entries.length && !groups.some(group => group.entries.length)) return null;
   const embed = await loadEmbedder();
   return async blob => {
     const query = await imageFeatures(blob, embed);
-    return matchShaft(query, entries, { exact: entry => fingerprintDistance(query.fingerprint, entry.fingerprint, 0.12) <= 0.03 });
+    const exact = entry => fingerprintDistance(query.fingerprint, entry.fingerprint, 0.12) <= 0.03;
+    const same = entries.filter(exact);
+    if (same.length) return matchShaft(query, same, { exact: () => true });
+    return matchHinted(query, groups, indexed, { exact }) ?? (entries.length ? matchShaft(query, entries, { exact }) : null);
   };
 }
