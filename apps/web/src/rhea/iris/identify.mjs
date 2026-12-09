@@ -91,3 +91,31 @@ export async function identifyOnline(target, { readJson, readText, sendJson, sen
   if (pause && !notes.some(note => note.includes('sem correspondência'))) throw pause;
   return { match: null, notes };
 }
+
+// Other names of a character or work, from Danbooru: the tag ("marcille_donato") and the wiki's other names
+// ("マルシル"), which are how Pixiv tags write it. The Shaft is searched with all of them.
+const categories = { 3: 'work', 4: 'character' };
+const tagQuery = term => term.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g, '_').replace(/[*,\\]/g, '');
+
+export async function otherNames(term, { readJson }) {
+  const query = tagQuery(String(term ?? ''));
+  if (query.length < 2 || query.length > 60) return [];
+  const search = pattern => readJson('https://danbooru.donmai.us/tags.json?search[name_or_alias_matches]=' +
+    encodeURIComponent(pattern) + '&search[hide_empty]=true&search[order]=count&limit=20&only=name,category,post_count');
+  let tags = (await search(query + '*')).filter?.(tag => categories[tag?.category]) ?? [];
+  // "vivian" also finds "vivian_banshee" above; a later word ("shogun" in "raiden_shogun") needs a second look.
+  if (!tags.length) tags = (await search('*_' + query + '*')).filter?.(tag => categories[tag?.category]) ?? [];
+  const found = [];
+  for (const tag of tags.filter(tag => typeof tag.name === 'string').slice(0, 3)) {
+    let wiki = [];
+    try {
+      wiki = await readJson('https://danbooru.donmai.us/wiki_pages.json?search[title]=' + encodeURIComponent(tag.name) +
+        '&only=title,other_names&limit=1');
+    } catch { /* The tag alone still names it. */ }
+    const others = (Array.isArray(wiki?.[0]?.other_names) ? wiki[0].other_names : [])
+      .filter(name => typeof name === 'string' && name.length <= 60 && !/^https?:/i.test(name)).slice(0, 12);
+    found.push({ name: clean(tag.name), tag: tag.name, kind: categories[tag.category], posts: Number(tag.post_count) || 0,
+      aliases: [...new Set([clean(tag.name), ...others])] });
+  }
+  return found;
+}

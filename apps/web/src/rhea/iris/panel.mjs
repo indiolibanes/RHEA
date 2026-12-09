@@ -192,7 +192,9 @@ async function scan(url, before) {
     const response = await api({ mode: 'scan', url, before }, controller.signal);
     const value = await response.json();
     showCollection(value);
+    const changed = galleryKey(sourceUrl) !== galleryKey(url);
     sourceUrl = url;
+    if (changed && !before) loadHints();
     const count = value.items.length;
     status.textContent = count ? count + (count === 1 ? ' mídia encontrada.' : ' mídias encontradas.')
       : 'Nenhuma imagem ou GIF identificável neste lote.';
@@ -325,39 +327,135 @@ function onlineSession(signal) {
 function shaftSession() {
   let pending;
   const hints = parseHints(hintsField.value);
-  return () => pending ??= shaftMatcher(hints).catch(() => null);
+  return () => pending ??= resolveHints(hints).then(shaftMatcher).catch(() => null);
 }
+
+// Other names of each typed name (Danbooru tag and wiki names, often the Japanese ones Pixiv uses), asked once per
+// name and kept in this browser for 30 days. Without them, "Marcille" misses images tagged only "マルシル".
+const namesKey = host.storage + '-iris-other-names';
+const namesTtl = 30 * 24 * 3600_000;
+const lookups = new Map();
+let namesCache = {};
+try { namesCache = JSON.parse(localStorage.getItem(namesKey) || '{}') ?? {}; } catch { /* Start empty. */ }
+
+function knownNames(hint) {
+  const saved = namesCache[hint.toLowerCase()];
+  return saved && Date.now() - saved.at < namesTtl ? saved.matches : null;
+}
+
+function otherNamesFor(hint) {
+  const id = hint.toLowerCase();
+  const saved = knownNames(hint);
+  if (saved) return Promise.resolve(saved);
+  if (!lookups.has(id)) {
+    lookups.set(id, api({ mode: 'names', term: hint }).then(response => response.json()).then(({ matches }) => {
+      const list = Array.isArray(matches) ? matches : [];
+      namesCache[id] = { at: Date.now(), matches: list };
+      try { localStorage.setItem(namesKey, JSON.stringify(namesCache)); } catch { /* Kept for this visit only. */ }
+      return list;
+    }).catch(error => { lookups.delete(id); throw error; }));
+  }
+  return lookups.get(id);
+}
+
+// A hint becomes { hint, aliases, kind, name }: the top Danbooru match decides whether it is a character or a work,
+// and only matches of that kind lend their names.
+function expandedHint(hint, matches) {
+  if (!matches) return { hint, lookup: 'pending', online: [] };
+  const kind = matches[0]?.kind ?? 'name';
+  const same = matches.filter(match => match.kind === kind);
+  return { hint, aliases: same.flatMap(match => match.aliases ?? []), kind: kind === 'work' ? 'work' : 'name',
+    name: same[0]?.name ?? '', online: same, lookup: 'done' };
+}
+
+const resolveHints = hints => Promise.all(hints.map(hint => otherNamesFor(hint)
+  .then(matches => expandedHint(hint, matches))
+  .catch(() => ({ ...expandedHint(hint, []), lookup: 'failed' }))));
 
 const count = (value, one, many) => value.toLocaleString('pt-BR') + ' ' + (value === 1 ? one : many);
 
 // What each typed name finds in the Shaft, shown while typing so a misspelt name is caught before the analysis.
-const hintsKey = host.storage + '-iris-hints';
+// The local count comes first; the other names, asked online, refine it a moment later.
+// Typed names are kept per gallery, so returning to a portfolio brings its characters back.
+const hintsKey = () => host.storage + '-iris-hints' + (sourceUrl ? ':' + galleryKey(sourceUrl) : '');
+const galleryKey = url => { try { const page = new URL(url); return page.hostname.replace(/^www\./, '') + page.pathname.replace(/\/$/, ''); } catch { return url; } };
 let hintsTimer = 0;
-async function showHints() {
-  try { localStorage.setItem(hintsKey, hintsField.value); } catch { /* The field still works without storage. */ }
-  const hints = parseHints(hintsField.value);
-  hintsState.replaceChildren();
-  if (!hints.length) return;
-  const { indexed, groups } = await shaftHints(hintsField.value).catch(() => ({ indexed: 0, groups: [] }));
-  if (!indexed) {
-    hintsState.textContent = 'A Shaft ainda não foi lida: os nomes passam a valer quando a leitura terminar.';
-    return;
+
+function hintLine({ hint, name, kind, count: found }, expanded) {
+  const line = document.createElement('li');
+  line.dataset.state = found ? 'found' : 'none';
+  const known = expanded?.online?.[0];
+  const what = kind === 'work' ? 'obra' : 'personagem';
+  if (found) {
+    line.textContent = hint + ': ' + count(found, 'ilustração', 'ilustrações') + ' na Shaft' +
+      (name.toLowerCase() !== hint.toLowerCase() ? ' (' + name + ')' : '') + (kind === 'work' ? ' · obra: a Íris procura a personagem dentro dela' : '') + '.';
+  } else if (expanded?.lookup === 'pending') {
+    line.textContent = hint + ': nada na Shaft com esse nome; procurando outros nomes (japonês, Danbooru)…';
+  } else if (known) {
+    line.textContent = hint + ': ' + what + ' conhecida no Danbooru (' + known.name + '), mas nenhuma ilustração dela está na Shaft. Sem referência, a Íris não tem com o que comparar.';
+  } else if (expanded?.lookup === 'done') {
+    line.dataset.state = 'oc';
+    line.textContent = hint + ': não está na Shaft nem no Danbooru. Pode ser um OC (personagem original) do artista ou um nome escrito de outra forma.';
+  } else {
+    line.textContent = hint + ': nada na Shaft com esse nome, e a busca por outros nomes falhou agora. Confira a grafia ou tente de novo.';
   }
-  const list = document.createElement('ul');
-  for (const { hint, name, count: found } of groups) {
-    const line = document.createElement('li');
-    line.dataset.state = found ? 'found' : 'none';
-    line.textContent = found
-      ? hint + ': ' + count(found, 'ilustração', 'ilustrações') + ' na Shaft' + (name.toLowerCase() !== hint.toLowerCase() ? ' (' + name + ')' : '') + '.'
-      : hint + ': nenhuma ilustração na Shaft com esse nome. Confira a grafia ou use o nome como está no Pixiv.';
-    list.append(line);
-  }
-  hintsState.append(list);
-  if (hintsField.value.split(/[,;\n]+/).filter(part => part.trim()).length > maxHints) {
-    hintsState.append(document.createTextNode('A Íris usa os ' + maxHints + ' primeiros nomes.'));
-  }
+  return line;
 }
-try { hintsField.value = localStorage.getItem(hintsKey) ?? ''; } catch { /* Nothing saved. */ }
+
+async function showHints() {
+  const text = hintsField.value;
+  try { localStorage.setItem(hintsKey(), text); } catch { /* The field still works without storage. */ }
+  showGalleryHints();
+  const hints = parseHints(text);
+  const render = async expanded => {
+    const { indexed, groups } = await shaftHints(expanded).catch(() => ({ indexed: 0, groups: [] }));
+    if (hintsField.value !== text) return;
+    hintsState.replaceChildren();
+    if (!indexed) {
+      hintsState.textContent = 'A Shaft ainda não foi lida: os nomes passam a valer quando a leitura terminar.';
+      return;
+    }
+    const list = document.createElement('ul');
+    groups.forEach((group, index) => list.append(hintLine(group, expanded[index])));
+    hintsState.append(list);
+    if (text.split(/[,;\n]+/).filter(part => part.trim()).length > maxHints) {
+      hintsState.append(document.createTextNode('A Íris usa os ' + maxHints + ' primeiros nomes.'));
+    }
+  };
+  if (!hints.length) { hintsState.replaceChildren(); return; }
+  await render(hints.map(hint => expandedHint(hint, knownNames(hint))));
+  if (hints.some(hint => !knownNames(hint))) await render(await resolveHints(hints));
+}
+
+// Names the gallery itself suggests (configured for a known portfolio), as chips that add the name when tapped.
+const hintsGallery = find('hints-gallery');
+function showGalleryHints() {
+  const typed = new Set(parseHints(hintsField.value).map(hint => hint.toLowerCase()));
+  const offered = (collection?.hints ?? []).filter(hint => !typed.has(hint.toLowerCase()));
+  hintsGallery.replaceChildren(...offered.map(hint => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'iris-chip';
+    button.dataset.name = hint;
+    button.textContent = hint;
+    return button;
+  }));
+  hintsGallery.hidden = !offered.length;
+  hintsGallery.previousElementSibling.hidden = !offered.length;
+}
+hintsGallery.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const text = hintsField.value.replace(/[,;\s]*$/, '');
+  hintsField.value = (text ? text + ', ' : '') + button.dataset.name + ', ';
+  showHints();
+});
+
+function loadHints() {
+  try { hintsField.value = localStorage.getItem(hintsKey()) ?? ''; } catch { /* Nothing saved. */ }
+  showHints();
+}
+try { hintsField.value = localStorage.getItem(hintsKey()) ?? ''; } catch { /* Nothing saved. */ }
 hintsField.addEventListener('input', () => {
   clearTimeout(hintsTimer);
   hintsTimer = setTimeout(showHints, 350);
@@ -376,24 +474,42 @@ function currentTerm() {
   return { start, end, term: text.slice(start, end).trim() };
 }
 
+function chip({ name, count: images }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'iris-chip';
+  button.dataset.name = name;
+  button.textContent = name;
+  const total = document.createElement('span');
+  total.textContent = images.toLocaleString('pt-BR');
+  total.setAttribute('aria-label', count(images, 'ilustração', 'ilustrações'));
+  button.append(total);
+  return button;
+}
+
+// Shaft names first, at once. From three letters, the names known online ("mar" → "Marcille Donato") are added a
+// moment later when the Shaft has images under any of their other names, such as the Japanese Pixiv tag.
 async function showSuggestions() {
   const { term } = currentTerm();
   const others = parseHints(hintsField.value).filter(hint => hint.toLowerCase() !== term.toLowerCase());
   const found = term.length >= 2 ? await shaftSuggestions(term, others).catch(() => []) : [];
   if (currentTerm().term !== term) return;
-  hintsSuggest.replaceChildren(...found.map(({ name, count: images }) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'iris-chip';
-    button.dataset.name = name;
-    button.textContent = name;
-    const total = document.createElement('span');
-    total.textContent = images.toLocaleString('pt-BR');
-    total.setAttribute('aria-label', count(images, 'ilustração', 'ilustrações'));
-    button.append(total);
-    return button;
-  }));
+  hintsSuggest.replaceChildren(...found.map(chip));
   hintsSuggest.hidden = !found.length;
+  if (term.length < 3 || found.length >= 6) return;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  if (currentTerm().term !== term) return;
+  const matches = await otherNamesFor(term).catch(() => []);
+  const shown = new Set([...found.map(item => item.name.toLowerCase()), ...others.map(hint => hint.toLowerCase())]);
+  const fresh = matches.filter(match => !shown.has(match.name.toLowerCase()));
+  if (!fresh.length) return;
+  const { groups } = await shaftHints(fresh.map(match => ({ hint: match.name, aliases: match.aliases, kind: match.kind })))
+    .catch(() => ({ groups: [] }));
+  if (currentTerm().term !== term) return;
+  const online = groups.filter(group => group.count).map(group => ({ name: group.hint, count: group.count }));
+  if (!online.length) return;
+  hintsSuggest.append(...online.slice(0, 6 - found.length).map(chip));
+  hintsSuggest.hidden = false;
 }
 
 function chooseSuggestion(name) {

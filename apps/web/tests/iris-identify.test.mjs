@@ -49,3 +49,26 @@ test('uploads the thumbnail, falls back to IQDB and explains an empty result', a
   const blocked = Object.assign(new Error('pause'), { status: 429 });
   await assert.rejects(identifyOnline({ url: 'https://x.test/a.png' }, { readJson, readText: async () => { throw blocked; } }), { status: 429 });
 });
+
+test('other names come from Danbooru tags and wiki pages, characters and works only', async () => {
+  const { otherNames } = await import('../src/rhea/iris/identify.mjs');
+  const asked = [];
+  const readJson = async url => {
+    asked.push(decodeURIComponent(url));
+    if (url.includes('/tags.json') && url.includes('marcille*')) {
+      return [{ name: 'marcille_donato', category: 4, post_count: 4000 }, { name: 'marcille_(cosplay)', category: 0, post_count: 3 }];
+    }
+    if (url.includes('/tags.json')) return [];
+    if (url.includes('marcille_donato')) return [{ title: 'marcille_donato', other_names: ['マルシル', 'マルシル・ドナトー', 'https://example.com'] }];
+    return [];
+  };
+  assert.deepEqual(await otherNames('Marcille', { readJson }), [
+    { name: 'Marcille Donato', tag: 'marcille_donato', kind: 'character', posts: 4000, aliases: ['Marcille Donato', 'マルシル', 'マルシル・ドナトー'] },
+  ]);
+  assert.ok(asked[0].includes('search[name_or_alias_matches]=marcille*'));
+  // Nothing on the first word: a later word is tried; an unknown name gives an empty list (possibly an OC).
+  asked.length = 0;
+  assert.deepEqual(await otherNames('Dreamland', { readJson }), []);
+  assert.deepEqual(asked.map(url => /matches\]=([^&]+)/.exec(url)[1]), ['dreamland*', '*_dreamland*']);
+  assert.deepEqual(await otherNames('x', { readJson }), []);
+});
