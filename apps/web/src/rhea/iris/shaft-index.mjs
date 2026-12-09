@@ -4,7 +4,7 @@ import { host } from '../host.mjs';
 import { artworkId } from '../pixiv.mjs';
 import { driveClient } from '../gdrive/api.mjs';
 import { fingerprintBitmap, fingerprintDistance } from '../image-fingerprint.mjs';
-import { colorProfile, hintGroups, matchHinted, matchShaft, parseHints, shaftLabels } from './shaft-match.mjs';
+import { colorProfile, hintGroups, matchHinted, matchShaft, nameIndex, parseHints, shaftLabels, suggestNames } from './shaft-match.mjs';
 import { embeddedKeywords, embeddedTitle } from './metadata.mjs';
 
 export const shaftFolderName = 'Shaft';
@@ -248,6 +248,14 @@ export function updateShaft({ signal, onProgress = () => {}, full = false } = {}
     onProgress({ phase: 'done', done: total, total, mode, pixivPaused });
     return { ...await shaftStatus(), pixivPaused, mode, read: fresh, updated: total };
   });
+}
+
+// Suggestions for the name being typed, from the labels already in the index. Built once per index state.
+let cachedNames = null;
+export async function shaftSuggestions(term, exclude = []) {
+  const entries = await allEntries().catch(() => []);
+  if (cachedNames?.entries !== entries) cachedNames = { entries, index: nameIndex(entries) };
+  return suggestNames(cachedNames.index, term, { exclude });
 }
 
 // How many Shaft images each typed name points at, for the feedback under the field.

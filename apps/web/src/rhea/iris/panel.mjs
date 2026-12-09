@@ -5,7 +5,7 @@ import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { maxHints, parseHints } from './shaft-match.mjs';
 import { automaticName } from './auto-name.mjs';
 import { forgetModel, loadModel, saveModel } from './model-store.mjs';
-import { shaftHints, shaftMatcher, shaftStatus, updateShaft } from './shaft-index.mjs';
+import { shaftHints, shaftMatcher, shaftStatus, shaftSuggestions, updateShaft } from './shaft-index.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -26,6 +26,7 @@ const model = find('model');
 const tags = find('tags');
 const hintsField = find('hints');
 const hintsState = find('hints-status');
+const hintsSuggest = find('hints-suggest');
 const analyze = find('analyze');
 const analyzeStatus = find('analyze-status');
 const modelStatus = find('model-status');
@@ -357,7 +358,77 @@ async function showHints() {
   }
 }
 try { hintsField.value = localStorage.getItem(hintsKey) ?? ''; } catch { /* Nothing saved. */ }
-hintsField.addEventListener('input', () => { clearTimeout(hintsTimer); hintsTimer = setTimeout(showHints, 350); });
+hintsField.addEventListener('input', () => {
+  clearTimeout(hintsTimer);
+  hintsTimer = setTimeout(showHints, 350);
+  clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(showSuggestions, 120);
+});
+
+// Suggestions for the name under the cursor: tapping one completes it and starts the next name.
+let suggestTimer = 0;
+function currentTerm() {
+  const text = hintsField.value;
+  const caret = hintsField.selectionStart ?? text.length;
+  const start = Math.max(...[',', ';', '\n'].map(separator => text.lastIndexOf(separator, caret - 1))) + 1;
+  const after = text.slice(caret).search(/[,;\n]/);
+  const end = after < 0 ? text.length : caret + after;
+  return { start, end, term: text.slice(start, end).trim() };
+}
+
+async function showSuggestions() {
+  const { term } = currentTerm();
+  const others = parseHints(hintsField.value).filter(hint => hint.toLowerCase() !== term.toLowerCase());
+  const found = term.length >= 2 ? await shaftSuggestions(term, others).catch(() => []) : [];
+  if (currentTerm().term !== term) return;
+  hintsSuggest.replaceChildren(...found.map(({ name, count: images }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'iris-chip';
+    button.dataset.name = name;
+    button.textContent = name;
+    const total = document.createElement('span');
+    total.textContent = images.toLocaleString('pt-BR');
+    total.setAttribute('aria-label', count(images, 'ilustração', 'ilustrações'));
+    button.append(total);
+    return button;
+  }));
+  hintsSuggest.hidden = !found.length;
+}
+
+function chooseSuggestion(name) {
+  const { start, end } = currentTerm();
+  const text = hintsField.value;
+  const before = text.slice(0, start).replace(/\s*$/, start ? ' ' : '');
+  const rest = text.slice(end).replace(/^[,;\s]*/, '');
+  hintsField.value = before + name + ', ' + rest;
+  const caret = (before + name + ', ').length;
+  hintsField.focus();
+  hintsField.setSelectionRange(caret, caret);
+  hintsSuggest.hidden = true;
+  hintsSuggest.replaceChildren();
+  showHints();
+}
+
+// pointerdown keeps the focus in the field, so the keyboard stays open on the phone.
+hintsSuggest.addEventListener('pointerdown', event => { if (event.target.closest('button')) event.preventDefault(); });
+hintsSuggest.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (button) chooseSuggestion(button.dataset.name);
+});
+hintsField.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !hintsSuggest.hidden) { hintsSuggest.hidden = true; event.preventDefault(); }
+  if (event.key === 'ArrowDown' && !hintsSuggest.hidden) { hintsSuggest.querySelector('button')?.focus(); event.preventDefault(); }
+});
+hintsSuggest.addEventListener('keydown', event => {
+  const buttons = [...hintsSuggest.querySelectorAll('button')];
+  const at = buttons.indexOf(document.activeElement);
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') buttons[(at + 1) % buttons.length]?.focus();
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') (at > 0 ? buttons[at - 1] : hintsField).focus();
+  else if (event.key === 'Escape') { hintsSuggest.hidden = true; hintsField.focus(); }
+  else return;
+  event.preventDefault();
+});
 showHints();
 
 const when = time => new Date(time).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
