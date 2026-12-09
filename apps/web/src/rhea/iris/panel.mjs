@@ -1,11 +1,11 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
-import { apiPath } from '../host.mjs';
+import { apiPath, host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
 import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
-import { loadNamingReferences, maxReferences } from './naming-reference.mjs';
+import { maxHints, parseHints } from './shaft-match.mjs';
 import { automaticName } from './auto-name.mjs';
 import { forgetModel, loadModel, saveModel } from './model-store.mjs';
-import { shaftMatcher, shaftStatus, updateShaft } from './shaft-index.mjs';
+import { shaftHints, shaftMatcher, shaftStatus, updateShaft } from './shaft-index.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -24,7 +24,8 @@ const packCancel = find('pack-cancel');
 const download = find('download');
 const model = find('model');
 const tags = find('tags');
-const referenceFiles = find('references');
+const hintsField = find('hints');
+const hintsState = find('hints-status');
 const analyze = find('analyze');
 const analyzeStatus = find('analyze-status');
 const modelStatus = find('model-status');
@@ -70,7 +71,7 @@ function updateSelection() {
 function updateControls() {
   const busy = Boolean(active);
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
-  model.disabled = tags.disabled = referenceFiles.disabled = modelForget.disabled = busy;
+  model.disabled = tags.disabled = hintsField.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
   packCancel.hidden = !busy || phase === 'scan';
   packCancel.textContent = phase === 'analyze' ? 'Cancelar análise' : 'Cancelar ZIP';
@@ -322,19 +323,68 @@ function onlineSession(signal) {
 // The Shaft matcher, loaded once per operation and only if an image gets that far.
 function shaftSession() {
   let pending;
-  return () => pending ??= shaftMatcher().catch(() => null);
+  const hints = parseHints(hintsField.value);
+  return () => pending ??= shaftMatcher(hints).catch(() => null);
 }
+
+const count = (value, one, many) => value.toLocaleString('pt-BR') + ' ' + (value === 1 ? one : many);
+
+// What each typed name finds in the Shaft, shown while typing so a misspelt name is caught before the analysis.
+const hintsKey = host.storage + '-iris-hints';
+let hintsTimer = 0;
+async function showHints() {
+  try { localStorage.setItem(hintsKey, hintsField.value); } catch { /* The field still works without storage. */ }
+  const hints = parseHints(hintsField.value);
+  hintsState.replaceChildren();
+  if (!hints.length) return;
+  const { indexed, groups } = await shaftHints(hintsField.value).catch(() => ({ indexed: 0, groups: [] }));
+  if (!indexed) {
+    hintsState.textContent = 'A Shaft ainda não foi lida: os nomes passam a valer quando a leitura terminar.';
+    return;
+  }
+  const list = document.createElement('ul');
+  for (const { hint, name, count: found } of groups) {
+    const line = document.createElement('li');
+    line.dataset.state = found ? 'found' : 'none';
+    line.textContent = found
+      ? hint + ': ' + count(found, 'ilustração', 'ilustrações') + ' na Shaft' + (name.toLowerCase() !== hint.toLowerCase() ? ' (' + name + ')' : '') + '.'
+      : hint + ': nenhuma ilustração na Shaft com esse nome. Confira a grafia ou use o nome como está no Pixiv.';
+    list.append(line);
+  }
+  hintsState.append(list);
+  if (hintsField.value.split(/[,;\n]+/).filter(part => part.trim()).length > maxHints) {
+    hintsState.append(document.createTextNode('A Íris usa os ' + maxHints + ' primeiros nomes.'));
+  }
+}
+try { hintsField.value = localStorage.getItem(hintsKey) ?? ''; } catch { /* Nothing saved. */ }
+hintsField.addEventListener('input', () => { clearTimeout(hintsTimer); hintsTimer = setTimeout(showHints, 350); });
+showHints();
 
 const when = time => new Date(time).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
+// Each sentence answers one question: how much was read, how much can be used, what happens to the rest.
+function shaftSummary({ total, labelled, pending, resume, checkedAt }) {
+  if (!total) return resume ? 'Leitura pausada: faltam ' + count(resume, 'ilustração', 'ilustrações') + '. Ela continua de onde parou.'
+    : 'A Íris ainda não leu a pasta Shaft.';
+  const unnamed = total - labelled;
+  const parts = [count(total, 'ilustração lida', 'ilustrações lidas') + '.',
+    labelled === total ? 'Todas têm nome de personagem e entram na comparação.'
+      : labelled ? count(labelled, 'tem', 'têm') + ' nome de personagem e ' + (labelled === 1 ? 'entra' : 'entram') + ' na comparação.'
+      : 'Nenhuma tem nome de personagem ainda, então a comparação por nome não funciona.'];
+  if (unnamed) {
+    parts.push(pending >= unnamed
+      ? (unnamed === 1 ? 'A outra ainda está sem nome: a Íris busca as etiquetas dela' : 'As outras ' + unnamed.toLocaleString('pt-BR') +
+        ' ainda estão sem nome: a Íris busca as etiquetas delas') + ' no Pixiv na próxima verificação.'
+      : count(unnamed, 'fica', 'ficam') + ' de fora por não ter nome' + (pending ? '; ' + pending.toLocaleString('pt-BR') + ' ainda serão buscadas no Pixiv' : '') + '.');
+  }
+  if (resume) parts.push('Leitura pausada: faltam ' + count(resume, 'ilustração nova', 'ilustrações novas') + '. Ela continua de onde parou.');
+  if (checkedAt) parts.push('Última verificação: ' + when(checkedAt) + '.');
+  return parts.join(' ');
+}
+
 async function showShaft(note = '') {
   const state = await shaftStatus().catch(() => ({ total: 0, labelled: 0, pending: 0, resume: 0 }));
-  shaftState.textContent = note || (state.total
-    ? state.labelled + ' de ' + state.total + ' imagens da Shaft com nome de personagem' +
-      (state.pending ? ', ' + state.pending + ' aguardando o Pixiv' : '') +
-      (state.resume ? '. ' + state.resume + ' imagens novas a ler; a leitura continua de onde parou' : '') +
-      (state.checkedAt ? '. Última verificação em ' + when(state.checkedAt) + '.' : '.')
-    : state.resume ? state.resume + ' imagens a ler; a leitura continua de onde parou.' : 'A Íris ainda não leu a pasta Shaft.');
+  shaftState.textContent = note || shaftSummary(state);
   shaftCard.dataset.state = state.resume ? 'paused' : state.total ? 'ready' : 'empty';
   return state;
 }
@@ -435,17 +485,13 @@ async function analyzeNames() {
   progress.setAttribute('aria-label', 'Análise de imagens');
   updateControls();
   try {
-    if (referenceFiles.files.length > maxReferences) {
-      throw new Error('Selecione até ' + maxReferences + ' referências.');
-    }
     analyzeStatus.textContent = 'Preparando a análise neste dispositivo…';
-    const references = await loadNamingReferences(referenceFiles.files, signal);
     for (const [index, item] of items.entries()) {
       signal.throwIfAborted();
       analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const { blob } = await fetchImage(item, maxFileBytes, signal);
-        const suggestion = await automaticName(item, blob, { references, identify, shaft, loadTagger: tagger.load, signal });
+        const suggestion = await automaticName(item, blob, { identify, shaft, loadTagger: tagger.load, signal });
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
         showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
@@ -459,8 +505,7 @@ async function analyzeNames() {
         progress.value = index + 1;
       }
     }
-    analyzeStatus.textContent = found + ' com sugestão · ' +
-      (items.length - found - failed) + ' sem identificação' + (failed ? ' · ' + failed + ' com falha' : '') + '.';
+    analyzeStatus.textContent = analysisSummary(items.length, found, failed);
   } catch (error) {
     analyzeStatus.textContent = signal.aborted ? 'Análise cancelada.' : error.message;
   } finally {
@@ -471,6 +516,21 @@ async function analyzeNames() {
     updateControls();
     if (signal.aborted) analyze.focus();
   }
+}
+
+// One sentence with the outcome, then what to do about it.
+function analysisSummary(total, found, failed) {
+  const missing = total - found - failed;
+  const hinted = parseHints(hintsField.value).length;
+  const advice = hinted
+    ? ' Para as que ficaram sem nome, confira a grafia dos nomes digitados ou acrescente outros.'
+    : ' Digite acima os nomes das personagens desta galeria para a Íris procurar na Shaft.';
+  const unread = failed ? ' ' + count(failed, 'imagem não pôde ser lida', 'imagens não puderam ser lidas') + '.' : '';
+  if (!found) return (total === 1 ? 'A imagem analisada não foi reconhecida.' : 'Nenhuma das ' + total + ' imagens analisadas foi reconhecida.') +
+    unread + (missing ? advice : '');
+  if (found === total) return total === 1 ? 'A imagem foi reconhecida.' : 'Todas as ' + total + ' imagens foram reconhecidas.';
+  return count(found, 'imagem reconhecida', 'imagens reconhecidas') + ' de ' + total + '.' +
+    (missing ? ' ' + count(missing, 'ficou', 'ficaram') + ' sem nome.' : '') + unread + (missing ? advice : '');
 }
 
 function safeName(input) {
@@ -485,7 +545,7 @@ function zipName(index, name, mime) {
 }
 
 // Typed names win, an emptied field keeps the original, and everything else is named automatically.
-async function chosenName(item, blob, references, tagger, identify, shaft, signal) {
+async function chosenName(item, blob, tagger, identify, shaft, signal) {
   const row = nameFields.get(item.token);
   if (!row) return { custom: '', suggestion: null };
   const typed = imageNameStem(row.input.value);
@@ -493,7 +553,7 @@ async function chosenName(item, blob, references, tagger, identify, shaft, signa
   let suggestion = candidates.get(item.token);
   if (!suggestion) {
     try {
-      suggestion = await automaticName(item, blob, { references, identify, shaft, loadTagger: tagger.load, signal });
+      suggestion = await automaticName(item, blob, { identify, shaft, loadTagger: tagger.load, signal });
     } catch {
       signal.throwIfAborted();
     }
@@ -566,14 +626,13 @@ async function prepareZip() {
   progress.hidden = false;
   updateControls();
   try {
-    const references = await loadNamingReferences(referenceFiles.files, signal);
     for (const [index, item] of items.entries()) {
       packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
         const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
-        const { custom, suggestion } = await chosenName(item, blob, references, tagger, identify, shaft, signal);
+        const { custom, suggestion } = await chosenName(item, blob, tagger, identify, shaft, signal);
         if (!custom && nameFields.has(item.token)) unnamed++;
         const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -652,7 +711,7 @@ rights.addEventListener('change', () => {
   if (!rights.checked) clearDownload();
   updateSelection();
 });
-for (const input of [model, tags, referenceFiles]) input.addEventListener('change', updateSelection);
+for (const input of [model, tags]) input.addEventListener('change', updateSelection);
 for (const input of [model, tags]) input.addEventListener('change', () => void rememberModel());
 modelForget.addEventListener('click', async () => {
   await forgetModel().catch(() => {});

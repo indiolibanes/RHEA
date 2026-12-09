@@ -111,3 +111,79 @@ export function matchShaft(query, entries, { exact = () => false } = {}) {
       (second && first.vote < 1.4 * second.vote)) return null;
   return { name: first.text, kind: 'Shaft · ' + first.count + ' imagens parecidas', score: Math.min(1, scored[0].score) };
 }
+
+// Names or keywords the owner types for a gallery ("Kafka, Phrolova"). Accents and case do not matter.
+export const hintKey = text => key(String(text ?? '')).normalize('NFD').replace(/\p{M}/gu, '');
+export const maxHints = 12;
+
+export function parseHints(text) {
+  const unique = new Map();
+  for (const part of String(text ?? '').split(/[,;\n]+/)) {
+    const clean = part.trim().replace(/\s+/g, ' ');
+    const found = hintKey(clean);
+    if (found.length >= 2 && !unique.has(found)) unique.set(found, clean);
+  }
+  return [...unique.values()].slice(0, maxHints);
+}
+
+// Everything an entry says about itself, as searchable keys: labels, file name, folder, title, keywords, Pixiv tags.
+function haystack(entry) {
+  return [...(entry.labels ?? []).map(item => item.text), entry.name, entry.folder, entry.title, ...(entry.keywords ?? []),
+    ...(entry.tags ?? []).flatMap(tag => [tag.tag, tag.en])].filter(Boolean).map(hintKey);
+}
+
+// The Shaft images each hint points at. Its display name is the label carrying the hint that most of them share,
+// so "kafka" becomes "Kafka (Honkai Star Rail)" when the folder writes it that way.
+export function hintGroups(hints, entries) {
+  const searchable = entries.map(entry => ({ entry, keys: haystack(entry) }));
+  return hints.map(hint => {
+    const needle = hintKey(hint);
+    const found = searchable.filter(({ keys }) => keys.some(value => value.includes(needle))).map(({ entry }) => entry);
+    const names = new Map();
+    for (const entry of found) {
+      for (const item of entry.labels ?? []) if (hintKey(item.text).includes(needle)) names.set(item.text, (names.get(item.text) ?? 0) + 1);
+    }
+    const name = [...names].sort((left, right) => right[1] - left[1])[0]?.[0] ?? hint;
+    return { hint, name, entries: found };
+  });
+}
+
+const hintNeighbours = 25;
+// Below this, an image is not like any hinted character, whatever the ranking says.
+const hintFloor = 0.45;
+const similarity = (query, entry) => visualWeight * cosine(query.vector, entry.vector) +
+  (1 - visualWeight) * colorSimilarity(query.color, entry.color);
+
+// With hints, the question is narrower: which of these characters is this? The image is compared with the whole
+// index, and each hint counts the close neighbours it owns. A small group (a few dozen images among thousands) that
+// owns several of the 25 nearest images is a pattern, not chance. Without that, a clearly closer group still wins.
+export function matchHinted(query, groups, entries, { exact = () => false } = {}) {
+  const usable = groups.filter(group => group.entries.length);
+  if (!usable.length) return null;
+  for (const group of usable) {
+    if (group.entries.some(entry => entry.vector && exact(entry))) return { name: group.name, kind: 'Shaft · mesma arte', score: 1 };
+  }
+  const scores = new Map();
+  for (const entry of entries) if (entry.vector) scores.set(entry, similarity(query, entry));
+  const nearest = [...scores].sort((left, right) => right[1] - left[1]).slice(0, hintNeighbours);
+  const ranked = usable.map(group => {
+    const members = new Set(group.entries);
+    const close = nearest.filter(([entry]) => members.has(entry));
+    const own = group.entries.filter(entry => scores.has(entry)).map(entry => scores.get(entry)).sort((left, right) => right - left);
+    const top = own.slice(0, 3);
+    return { group, count: close.length, weight: close.reduce((sum, [, score]) => sum + Math.max(0, score) ** 6, 0),
+      mean: top.length ? top.reduce((sum, score) => sum + score, 0) / top.length : 0 };
+  });
+  const byWeight = [...ranked].sort((left, right) => right.weight - left.weight);
+  const [first, second] = byWeight;
+  // lift: how many more of the nearest images the group owns than its size alone would give it by chance.
+  const lift = first.count / nearest.length / (first.group.entries.length / scores.size);
+  if (first.count >= 2 && first.mean >= hintFloor && lift >= 2 && (!second || first.weight >= 1.4 * second.weight)) {
+    return { name: first.group.name, kind: 'Shaft · nome digitado, ' + first.count + ' imagens parecidas', score: Math.min(1, first.mean) };
+  }
+  const [closest, runnerUp] = [...ranked].sort((left, right) => right.mean - left.mean);
+  if (closest.mean >= 0.6 && (!runnerUp || closest.mean - runnerUp.mean >= 0.03)) {
+    return { name: closest.group.name, kind: 'Shaft · nome digitado', score: Math.min(1, closest.mean) };
+  }
+  return null;
+}

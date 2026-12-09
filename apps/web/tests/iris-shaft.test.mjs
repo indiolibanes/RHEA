@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colorProfile, colorSimilarity, matchShaft, shaftLabels } from '../src/rhea/iris/shaft-match.mjs';
+import { colorProfile, colorSimilarity, hintGroups, matchHinted, matchShaft, parseHints, shaftLabels } from '../src/rhea/iris/shaft-match.mjs';
 import { parseWorkTags } from '../src/rhea/pixiv.mjs';
 import { embeddedKeywords } from '../src/rhea/iris/metadata.mjs';
 
@@ -78,4 +78,42 @@ test('lists only items changed after a given time', async () => {
   await drive.children({ since: '2026-12-08T20:00:00Z', kind: 'image' });
   assert.equal(asked[0], "trashed = false and modifiedTime > '2026-12-08T20:00:00Z' and mimeType contains 'image/'");
   await assert.rejects(drive.children({ since: "2026' or '1" }), { status: 400 });
+});
+
+test('typed names are split, deduplicated and capped', () => {
+  assert.deepEqual(parseHints(' Kafka, phrolova;Suoming\nKAFKA , a, '), ['Kafka', 'phrolova', 'Suoming']);
+  assert.deepEqual(parseHints(''), []);
+  assert.equal(parseHints(Array.from({ length: 20 }, (_, i) => 'name' + i).join(',')).length, 12);
+});
+
+test('typed names find Shaft images by tag, translation, file name or folder, ignoring accents and case', () => {
+  const kafka = [tag('カフカ(崩壊:スターレイル)', 'Kafka (Honkai: Star Rail)')];
+  const entries = [
+    ...Array.from({ length: 3 }, (_, i) => entry('k' + i, 0, 40, kafka)),
+    { id: 'f1', vector: around(1, 0.5), color: palette(36), labels: [], name: '12345_p0.png', folder: 'Phrolova' },
+    { id: 's1', vector: around(2, 0.5), color: palette(8), labels: shaftLabels('Suomíng umbrella.png'), name: 'Suomíng umbrella.png' },
+  ];
+  const groups = hintGroups(['kafka', 'PHROLOVA', 'suoming', 'Shorekeeper'], entries);
+  assert.deepEqual(groups.map(group => [group.name, group.entries.length]),
+    [['Kafka (Honkai Star Rail)', 3], ['PHROLOVA', 1], ['Suomíng umbrella', 1], ['Shorekeeper', 0]]);
+});
+
+test('typed names pick the character whose images own the nearest neighbours', () => {
+  const kafka = [tag('カフカ(崩壊:スターレイル)', 'Kafka (Honkai: Star Rail)')];
+  const phrolova = [tag('フロロ(鳴潮)', 'Phrolova (Wuthering Waves)')];
+  const others = Array.from({ length: 60 }, (_, i) => entry('o' + i, 4 + (i % 20), 8, [tag('Other' + i + '(Y)', 'Other' + i + ' (Y)')]));
+  const entries = [
+    ...Array.from({ length: 8 }, (_, i) => entry('k' + i, 0, 40, kafka, 0.9)),
+    ...Array.from({ length: 8 }, (_, i) => entry('p' + i, 1, 36, phrolova, 0.9)),
+    ...others,
+  ];
+  const groups = hintGroups(['Kafka', 'Phrolova'], entries);
+  const kafkaMatch = matchHinted({ vector: around(0, 1), color: palette(40) }, groups, entries);
+  assert.equal(kafkaMatch.name, 'Kafka (Honkai Star Rail)');
+  assert.match(kafkaMatch.kind, /nome digitado/);
+  assert.equal(matchHinted({ vector: around(1, 1), color: palette(36) }, groups, entries).name, 'Phrolova (Wuthering Waves)');
+  // An image like neither hinted character: the typed names do not force a guess.
+  assert.equal(matchHinted({ vector: around(10, 0.2), color: palette(8) }, groups, entries), null);
+  // Names with no image in the Shaft do nothing.
+  assert.equal(matchHinted({ vector: around(0, 1), color: palette(40) }, hintGroups(['Nobody'], entries), entries), null);
 });

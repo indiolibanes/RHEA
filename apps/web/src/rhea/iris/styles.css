@@ -127,6 +127,14 @@
 }
 .iris-names summary { cursor: pointer; font-weight: 700; min-block-size: 2.25rem; display: flex; align-items: center; }
 .iris-names input[type='file'] { inline-size: 100%; margin-block-end: .4rem; }
+.iris-names textarea {
+  inline-size: 100%; min-block-size: 3.2rem; resize: vertical; font: inherit; color: inherit;
+  padding: .6rem .75rem; border-radius: .75rem; border: 1px solid color-mix(in oklab, currentColor 35%, transparent);
+  background: color-mix(in oklab, var(--color-surface, #1d1530) 70%, transparent);
+}
+.iris-names textarea:focus-visible { outline: 2px solid var(--color-accent, currentColor); outline-offset: 2px; }
+.iris-hints-status ul { margin: .25rem 0 .5rem; padding-inline-start: 1.1rem; }
+.iris-hints-status li[data-state='none'] { color: var(--color-warning, #f4c27a); }
 /* The action bar stays in reach while a long list scrolls. */
 .iris-dock {
   position: sticky;

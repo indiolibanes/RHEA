@@ -91,12 +91,13 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
             <p class="meta muted" id="iris-limits">Até 200 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
             <details class="iris-names" open>
               <summary>Nomes automáticos</summary>
-              <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título do autor ou, na falta dele, o nome da personagem: primeiro pela mesma arte no IQDB e no SauceNAO (via Danbooru), depois pela comparação com a sua pasta Shaft. Para conferir antes, toque em “Analisar”. O nome que você digitar sempre vale mais.</p>
+              <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título que o autor deu a ela. Sem título, a Íris procura a mesma arte no IQDB e no SauceNAO (via Danbooru) e depois compara a imagem com a sua pasta Shaft. O nome que você digitar em uma imagem sempre vale mais.</p>
+              <label for="iris-hints">Personagens desta galeria (opcional)</label>
+              <textarea id="iris-hints" rows="2" placeholder="Kafka, Phrolova, Suoming" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="iris-hints-help iris-hints-status"></textarea>
+              <p class="meta" id="iris-hints-help">Separe os nomes por vírgula. A Íris procura cada nome nos arquivos, pastas e etiquetas da Shaft e compara as imagens primeiro com essas ilustrações.</p>
+              <div id="iris-hints-status" class="meta iris-hints-status" role="status"></div>
               <button type="button" class="editorial-action" id="iris-analyze" disabled>Analisar imagens selecionadas</button>
               <p id="iris-analyze-status" class="meta" role="status"></p>
-              <label for="iris-references">Referências com nome conhecido (opcional)</label>
-              <input type="file" id="iris-references" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
-              <p class="meta">Até 60 imagens. A Íris procura versões da mesma arte.</p>
               <details>
                 <summary>Modelo visual neste aparelho (opcional)</summary>
                 <p class="meta">O WD Tagger sugere apenas etiquetas presentes no modelo. Baixe o ONNX e o CSV da mesma versão.</p>
