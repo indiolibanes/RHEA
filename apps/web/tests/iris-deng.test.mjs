@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { irisRequest } from '../src/rhea/iris/server.mjs';
+
+const secret = 'k'.repeat(40);
+const cdn = 'https://images.squarespace-cdn.com/content/v1/62e72fae5e757b324a5d1805/';
+const files = ['1/a/work-one.jpg', '2/b/work-two.png'].map(path => cdn + path);
+
+function scan(url) {
+  return irisRequest(new Request('https://rhea.example/api/rhea/iris', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://rhea.example' },
+    body: JSON.stringify({ mode: 'scan', url }),
+  }), { sub: 'owner', secret });
+}
+
+async function withGallery(run) {
+  const { fetch: realFetch, HTMLRewriter: realRewriter } = globalThis;
+  const requests = [];
+  globalThis.fetch = async href => {
+    requests.push(String(href));
+    return new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+  };
+  globalThis.HTMLRewriter = class {
+    handlers = new Map();
+    on(selector, handler) { this.handlers.set(selector, handler); return this; }
+    transform(response) {
+      for (const [selector, handler] of this.handlers) {
+        assert.equal(selector, 'img[data-image]');
+        for (const file of files) handler.element({ getAttribute: name => ({ 'data-image': file, alt: 'Work' })[name] ?? null });
+      }
+      return response;
+    }
+  };
+  try { await run(requests); }
+  finally {
+    globalThis.fetch = realFetch;
+    if (realRewriter === undefined) delete globalThis.HTMLRewriter; else globalThis.HTMLRewriter = realRewriter;
+  }
+}
+
+for (const url of [
+  'https://www.ddengart.com/illustration',
+  'https://ddengart.com/illustration',
+  'https://ddengart.com/illustration/?utm_source=share',
+]) {
+  test('the Daniel Deng gallery is read by its own light scanner: ' + url, async () => {
+    await withGallery(async requests => {
+      const response = await scan(url);
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.label, 'Daniel Deng');
+      assert.equal(body.items.length, 2);
+      assert.ok(body.items.every(item => item.token && item.credit === 'Daniel Deng'));
+      // One page read, on the canonical host: no general crawl, robots.txt or DNS lookups.
+      assert.deepEqual(requests, ['https://www.ddengart.com/illustration']);
+    });
+  });
+}
+
+test('other paths on the same domain are not treated as the gallery', async () => {
+  await withGallery(async requests => {
+    const response = await scan('https://ddengart.com/about');
+    assert.notDeepEqual(requests, ['https://www.ddengart.com/illustration']);
+    assert.notEqual((await response.json()).label, 'Daniel Deng');
+  });
+});

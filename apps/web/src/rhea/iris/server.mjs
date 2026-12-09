@@ -7,6 +7,7 @@ const boorus = new Set(['https://danbooru.donmai.us', 'https://safebooru.donmai.
 const booruMedia = 'https://cdn.donmai.us';
 const squarespace = 'https://images.squarespace-cdn.com';
 const deng = 'https://www.ddengart.com/illustration';
+const dengHosts = new Set(['ddengart.com', 'www.ddengart.com']);
 const dengPath = '/content/v1/62e72fae5e757b324a5d1805/';
 const imageExt = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
 const imageType = /^image\/(?:avif|gif|jpeg|png|webp)$/i;
@@ -22,7 +23,8 @@ const json = (body, status = 200) => Response.json(body, { status, headers });
 
 // Additional galleries are exact, administrator-approved URLs with explicitly named CDNs.
 function galleryFor(url, rawConfig) {
-  if (url.origin === new URL(deng).origin && /^\/illustration\/?$/.test(url.pathname) && !url.search) {
+  // The artist's site answers on both names; the bare domain used to fall into the heavier general crawler.
+  if (dengHosts.has(url.hostname) && /^\/illustration\/?$/.test(url.pathname)) {
     return { url: new URL(deng), credit: 'Daniel Deng', origins: [squarespace], selector: 'img[data-image]' };
   }
   let configured;

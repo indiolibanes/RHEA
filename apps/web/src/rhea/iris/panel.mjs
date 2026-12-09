@@ -82,15 +82,25 @@ function updateControls() {
   updateSelection();
 }
 
-async function api(data, signal) {
+// A bare 502/503/504 (an HTML page from the platform, not the Íris JSON) is transient: reads are repeated once.
+const transient = new Set([502, 503, 504]);
+
+async function api(data, signal, attempt = 0) {
   const response = await fetch(apiPath('iris'), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     cache: 'no-store', credentials: 'same-origin', signal,
   });
   if (response.ok && response.headers.get('Content-Type')?.includes(data.mode === 'file' ? 'image/' : 'application/json')) return response;
   const failure = await response.json().catch(() => null);
+  if (!failure?.error && transient.has(response.status) && attempt < 1 && data.mode !== 'file') {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    signal?.throwIfAborted();
+    return api(data, signal, attempt + 1);
+  }
   const error = new Error(failure?.error || (response.ok ? 'A Íris recebeu uma resposta inesperada.'
-    : 'O servidor da Íris não respondeu como esperado (HTTP ' + response.status + ').'));
+    : transient.has(response.status)
+      ? 'A hospedagem não respondeu a esta consulta (HTTP ' + response.status + '). Tente de novo em instantes ou use o endereço direto de uma página da galeria.'
+      : 'O servidor da Íris não respondeu como esperado (HTTP ' + response.status + ').'));
   error.status = response.status;
   throw error;
 }
