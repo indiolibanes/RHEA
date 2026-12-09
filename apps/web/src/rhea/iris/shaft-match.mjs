@@ -187,3 +187,36 @@ export function matchHinted(query, groups, entries, { exact = () => false } = {}
   }
   return null;
 }
+
+// Every distinct label in the index, with how many images carry it: the vocabulary for suggestions while typing.
+export function nameIndex(entries) {
+  const names = new Map();
+  for (const entry of entries) {
+    for (const item of entry.labels ?? []) {
+      const found = hintKey(item.text);
+      const current = names.get(found) ?? { key: found, name: item.text, count: 0, weight: 0,
+        words: found.split(/[^\p{L}\p{N}]+/u).filter(Boolean) };
+      current.count++;
+      current.weight = Math.max(current.weight, item.weight);
+      names.set(found, current);
+    }
+  }
+  return [...names.values()];
+}
+
+const score = item => item.count * (item.weight >= 3 ? 2 : 1);
+
+// Names that start with what is being typed ("ph" → "Phrolova (Wuthering Waves)", "ha" → "Hatsune Miku"), or have a
+// word that does. Whole-name matches come first, then the most frequent, with character tags ("Name(Work)") counting
+// double over works and themes.
+export function suggestNames(index, term, { exclude = [], limit = 6 } = {}) {
+  const needle = hintKey(term);
+  if (needle.length < 2) return [];
+  const skip = new Set(exclude.map(hintKey));
+  return index.filter(item => !skip.has(item.key))
+    .map(item => ({ item, rank: item.key.startsWith(needle) ? 0 : item.words.some(word => word.startsWith(needle)) ? 1 : -1 }))
+    .filter(({ rank }) => rank >= 0)
+    .sort((left, right) => left.rank - right.rank || score(right.item) - score(left.item) ||
+      left.item.name.localeCompare(right.item.name))
+    .slice(0, limit).map(({ item }) => ({ name: item.name, count: item.count }));
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colorProfile, colorSimilarity, hintGroups, matchHinted, matchShaft, parseHints, shaftLabels } from '../src/rhea/iris/shaft-match.mjs';
+import { colorProfile, colorSimilarity, hintGroups, matchHinted, matchShaft, nameIndex, parseHints, shaftLabels, suggestNames } from '../src/rhea/iris/shaft-match.mjs';
 import { parseWorkTags } from '../src/rhea/pixiv.mjs';
 import { embeddedKeywords } from '../src/rhea/iris/metadata.mjs';
 
@@ -116,4 +116,20 @@ test('typed names pick the character whose images own the nearest neighbours', (
   assert.equal(matchHinted({ vector: around(10, 0.2), color: palette(8) }, groups, entries), null);
   // Names with no image in the Shaft do nothing.
   assert.equal(matchHinted({ vector: around(0, 1), color: palette(40) }, hintGroups(['Nobody'], entries), entries), null);
+});
+
+test('suggests Shaft names from the first letters, most used first', () => {
+  const entries = [
+    ...Array.from({ length: 5 }, (_, i) => entry('p' + i, 1, 36, [tag('フロロ(鳴潮)', 'Phrolova (Wuthering Waves)'), tag('鳴潮', 'Wuthering Waves')])),
+    ...Array.from({ length: 3 }, (_, i) => entry('m' + i, 2, 8, [tag('初音ミク', 'Hatsune Miku')])),
+    entry('h', 3, 8, [tag('Hand(X)', 'Hand (X)')]),
+    entry('w', 4, 8, [tag('Phantom', 'Phantom')]),
+  ];
+  const index = nameIndex(entries);
+  assert.deepEqual(suggestNames(index, 'ph').map(s => s.name), ['Phrolova (Wuthering Waves)', 'Phantom']);
+  assert.deepEqual(suggestNames(index, 'Ha').map(s => [s.name, s.count]), [['Hatsune Miku', 3], ['Hand (X)', 1]]);
+  // A word inside the name counts too, and accents do not matter.
+  assert.deepEqual(suggestNames(index, 'míku').map(s => s.name), ['Hatsune Miku']);
+  assert.deepEqual(suggestNames(index, 'ph', { exclude: ['phrolova (wuthering waves)'] }).map(s => s.name), ['Phantom']);
+  assert.deepEqual(suggestNames(index, 'p'), []);
 });
