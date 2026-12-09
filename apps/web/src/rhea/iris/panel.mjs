@@ -1,11 +1,11 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
-import { apiPath, host } from '../host.mjs';
+import { host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
 import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { maxHints, parseHints } from './shaft-match.mjs';
-import { automaticName } from './auto-name.mjs';
+import { expandedHint, irisApi, knownNames, otherNamesFor, pause, recognition, resolveHints } from './engine.mjs';
 import { forgetModel, loadModel, saveModel } from './model-store.mjs';
-import { shaftHints, shaftMatcher, shaftStatus, shaftSuggestions, updateShaft } from './shaft-index.mjs';
+import { shaftHints, shaftStatus, shaftSuggestions, updateShaft } from './shaft-index.mjs';
 
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
@@ -84,28 +84,7 @@ function updateControls() {
   updateSelection();
 }
 
-// A bare 502/503/504 (an HTML page from the platform, not the Íris JSON) is transient: reads are repeated once.
-const transient = new Set([502, 503, 504]);
-
-async function api(data, signal, attempt = 0) {
-  const response = await fetch(apiPath('iris'), {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-    cache: 'no-store', credentials: 'same-origin', signal,
-  });
-  if (response.ok && response.headers.get('Content-Type')?.includes(data.mode === 'file' ? 'image/' : 'application/json')) return response;
-  const failure = await response.json().catch(() => null);
-  if (!failure?.error && transient.has(response.status) && attempt < 1 && data.mode !== 'file') {
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    signal?.throwIfAborted();
-    return api(data, signal, attempt + 1);
-  }
-  const error = new Error(failure?.error || (response.ok ? 'A Íris recebeu uma resposta inesperada.'
-    : transient.has(response.status)
-      ? 'A hospedagem não respondeu a esta consulta (HTTP ' + response.status + '). Tente de novo em instantes ou use o endereço direto de uma página da galeria.'
-      : 'O servidor da Íris não respondeu como esperado (HTTP ' + response.status + ').'));
-  error.status = response.status;
-  throw error;
-}
+const api = irisApi;
 
 // Gallery keys are long UUIDs: keep the start and the ending (size and extension).
 const shortName = name => name.length > 30 ? name.slice(0, 10) + '…' + name.slice(-16) : name;
@@ -263,24 +242,6 @@ function showSuggestion(token, suggestion, message) {
 const modelFiles = () => model.files.length && tags.files.length
   ? { model: model.files[0], tags: tags.files[0] } : storedModel;
 
-// Online lookups, spaced out; a pause request stops them for the rest of the operation.
-// The browser makes the thumbnail: the indexes refuse the 7–24 MB originals that galleries serve.
-async function thumbnail(blob) {
-  try {
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
-    return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.86));
-  } catch { return null; }
-}
-
 function showPreview(token, blob) {
   const image = previews.get(token);
   if (!image || !blob) return;
@@ -288,92 +249,6 @@ function showPreview(token, blob) {
   image.src = URL.createObjectURL(blob);
   image.hidden = false;
 }
-
-// Spaced out lookups; a pause request stops them for the rest of the operation.
-// run.reasons keeps, per image, why nothing was found.
-function onlineSession(signal) {
-  let last = 0;
-  let paused = false;
-  const reasons = new Map();
-  async function run(item, blob) {
-    if (!item.token) return null;
-    if (paused) { reasons.set(item.token, 'Busca online em pausa: a fonte pediu um intervalo.'); return null; }
-    const thumb = blob && await thumbnail(blob);
-    showPreview(item.token, thumb);
-    const wait = last + 2500 - Date.now();
-    if (wait > 0) await pause(wait, signal);
-    last = Date.now();
-    try {
-      const response = thumb
-        ? await fetch(apiPath('iris'), { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Iris-Token': item.token },
-          body: thumb, cache: 'no-store', credentials: 'same-origin', signal })
-        : await api({ mode: 'identify', token: item.token }, signal);
-      if (!response.ok) {
-        const failure = await response.json().catch(() => null);
-        throw Object.assign(new Error(failure?.error || 'HTTP ' + response.status), { status: response.status });
-      }
-      const result = await response.json();
-      if (!result.match) reasons.set(item.token, 'Sem correspondência online (' + (result.notes ?? []).join('; ') + ').');
-      return result.match ?? null;
-    } catch (error) {
-      signal.throwIfAborted();
-      if (error.status === 429) paused = true;
-      reasons.set(item.token, 'A busca online falhou: ' + error.message);
-      return null;
-    }
-  }
-  run.reasons = reasons;
-  return run;
-}
-
-// The Shaft matcher, loaded once per operation and only if an image gets that far.
-function shaftSession() {
-  let pending;
-  const hints = parseHints(hintsField.value);
-  return () => pending ??= resolveHints(hints).then(shaftMatcher).catch(() => null);
-}
-
-// Other names of each typed name (Danbooru tag and wiki names, often the Japanese ones Pixiv uses), asked once per
-// name and kept in this browser for 30 days. Without them, "Marcille" misses images tagged only "マルシル".
-const namesKey = host.storage + '-iris-other-names';
-const namesTtl = 30 * 24 * 3600_000;
-const lookups = new Map();
-let namesCache = {};
-try { namesCache = JSON.parse(localStorage.getItem(namesKey) || '{}') ?? {}; } catch { /* Start empty. */ }
-
-function knownNames(hint) {
-  const saved = namesCache[hint.toLowerCase()];
-  return saved && Date.now() - saved.at < namesTtl ? saved.matches : null;
-}
-
-function otherNamesFor(hint) {
-  const id = hint.toLowerCase();
-  const saved = knownNames(hint);
-  if (saved) return Promise.resolve(saved);
-  if (!lookups.has(id)) {
-    lookups.set(id, api({ mode: 'names', term: hint }).then(response => response.json()).then(({ matches }) => {
-      const list = Array.isArray(matches) ? matches : [];
-      namesCache[id] = { at: Date.now(), matches: list };
-      try { localStorage.setItem(namesKey, JSON.stringify(namesCache)); } catch { /* Kept for this visit only. */ }
-      return list;
-    }).catch(error => { lookups.delete(id); throw error; }));
-  }
-  return lookups.get(id);
-}
-
-// A hint becomes { hint, aliases, kind, name }: the top Danbooru match decides whether it is a character or a work,
-// and only matches of that kind lend their names.
-function expandedHint(hint, matches) {
-  if (!matches) return { hint, lookup: 'pending', online: [] };
-  const kind = matches[0]?.kind ?? 'name';
-  const same = matches.filter(match => match.kind === kind);
-  return { hint, aliases: same.flatMap(match => match.aliases ?? []), kind: kind === 'work' ? 'work' : 'name',
-    name: same[0]?.name ?? '', online: same, lookup: 'done' };
-}
-
-const resolveHints = hints => Promise.all(hints.map(hint => otherNamesFor(hint)
-  .then(matches => expandedHint(hint, matches))
-  .catch(error => ({ ...expandedHint(hint, []), lookup: 'failed', error: error.message }))));
 
 const count = (value, one, many) => value.toLocaleString('pt-BR') + ' ' + (value === 1 ? one : many);
 
@@ -393,12 +268,14 @@ function hintLine({ hint, name, kind, count: found }, expanded) {
     line.textContent = hint + ': ' + count(found, 'ilustração', 'ilustrações') + ' na Shaft' +
       (name.toLowerCase() !== hint.toLowerCase() ? ' (' + name + ')' : '') + (kind === 'work' ? ' · obra: a Íris procura a personagem dentro dela' : '') + '.';
   } else if (expanded?.lookup === 'pending') {
-    line.textContent = hint + ': nada na Shaft com esse nome; procurando outros nomes (japonês, Danbooru)…';
+    line.textContent = hint + ': nada na Shaft com esse nome; procurando outros nomes (Danbooru, MyAnimeList)…';
   } else if (known) {
-    line.textContent = hint + ': ' + what + ' conhecida no Danbooru (' + known.name + '), mas nenhuma ilustração dela está na Shaft. Sem referência, a Íris não tem com o que comparar.';
+    const where = known.source === 'myanimelist' ? 'MyAnimeList' : 'Danbooru';
+    line.textContent = hint + ': ' + what + ' conhecida no ' + where + ' (' + known.name + (known.work ? ', ' + known.work : '') +
+      '), mas nenhuma ilustração dela está na Shaft. Sem referência, a Íris não tem com o que comparar.';
   } else if (expanded?.lookup === 'done') {
     line.dataset.state = 'oc';
-    line.textContent = hint + ': não está na Shaft nem no Danbooru. Pode ser um OC (personagem original) do artista ou um nome escrito de outra forma.';
+    line.textContent = hint + ': não está na Shaft, no Danbooru nem no MyAnimeList. Pode ser um OC (personagem original) do artista ou um nome escrito de outra forma.';
   } else {
     line.textContent = hint + ': nada na Shaft com esse nome, e a busca por outros nomes falhou agora' +
       (expanded?.error ? ' (' + expanded.error.replace(/\.$/, '') + ')' : '') + '. Confira a grafia ou tente de novo.';
@@ -664,8 +541,8 @@ async function analyzeNames() {
   const items = eligible().filter(item => selected.has(item.token) && nameFields.has(item.token) && !galleryTitle(item));
   if (!items.length) return;
   const tagger = taggerSession(signal);
-  const identify = onlineSession(signal);
-  const shaft = shaftSession();
+  const engine = recognition({ signal, hints: parseHints(hintsField.value), loadTagger: tagger.load,
+    onThumbnail: (item, thumb) => showPreview(item.token, thumb) });
   let found = 0;
   let likely = 0;
   let failed = 0;
@@ -683,10 +560,10 @@ async function analyzeNames() {
       analyzeStatus.textContent = 'Analisando ' + (index + 1) + ' de ' + items.length + '…';
       try {
         const { blob } = await fetchImage(item, maxFileBytes, signal);
-        const suggestion = await automaticName(item, blob, { identify, shaft, loadTagger: tagger.load, signal });
+        const suggestion = await engine.name(item, blob);
         if (tagger.failure) throw new Error(tagger.failure);
         signal.throwIfAborted();
-        showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
+        showSuggestion(item.token, suggestion, engine.reasons.get(item.token) || 'Nenhuma identificação clara.');
         if (suggestion?.tentative) likely++;
         else if (suggestion) found++;
       } catch (error) {
@@ -740,7 +617,7 @@ function zipName(index, name, mime) {
 }
 
 // Typed names win, an emptied field keeps the original, and everything else is named automatically.
-async function chosenName(item, blob, tagger, identify, shaft, signal) {
+async function chosenName(item, blob, engine, signal) {
   const row = nameFields.get(item.token);
   if (!row) return { custom: '', suggestion: null };
   const typed = imageNameStem(row.input.value);
@@ -748,11 +625,11 @@ async function chosenName(item, blob, tagger, identify, shaft, signal) {
   let suggestion = candidates.get(item.token);
   if (!suggestion) {
     try {
-      suggestion = await automaticName(item, blob, { identify, shaft, loadTagger: tagger.load, signal });
+      suggestion = await engine.name(item, blob);
     } catch {
       signal.throwIfAborted();
     }
-    showSuggestion(item.token, suggestion, identify.reasons.get(item.token) || 'Nenhuma identificação clara.');
+    showSuggestion(item.token, suggestion, engine.reasons.get(item.token) || 'Nenhuma identificação clara.');
   }
   // A tentative name waits for the owner: it is shown in the list, but the file keeps its original name.
   if (!suggestion || suggestion.tentative) return { custom: '', suggestion: null };
@@ -767,11 +644,6 @@ function addZipEntry(zip, name, bytes) {
   zip.add(entry);
   entry.push(bytes, true);
 }
-
-const pause = (ms, signal) => new Promise((resolve, reject) => {
-  const timer = setTimeout(resolve, ms);
-  signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
-});
 
 // Server and network failures are often momentary: try again twice, a little later each time.
 async function fetchImage(item, limit, signal) {
@@ -810,8 +682,8 @@ async function prepareZip() {
     else parts.push(new Blob([chunk]));
   });
   const tagger = taggerSession(signal);
-  const identify = onlineSession(signal);
-  const shaft = shaftSession();
+  const engine = recognition({ signal, hints: parseHints(hintsField.value), loadTagger: tagger.load,
+    onThumbnail: (item, thumb) => showPreview(item.token, thumb) });
   let unnamed = 0;
   let size = 0;
   active = controller;
@@ -828,7 +700,7 @@ async function prepareZip() {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
         const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
-        const { custom, suggestion } = await chosenName(item, blob, tagger, identify, shaft, signal);
+        const { custom, suggestion } = await chosenName(item, blob, engine, signal);
         if (!custom && nameFields.has(item.token)) unnamed++;
         const name = zipName(index + 1, custom || item.name, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());

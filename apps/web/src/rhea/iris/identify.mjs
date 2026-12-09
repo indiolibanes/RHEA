@@ -100,6 +100,21 @@ const tagQuery = term => term.normalize('NFKC').trim().toLowerCase().replace(/[\
 export async function otherNames(term, { readJson }) {
   const query = tagQuery(String(term ?? ''));
   if (query.length < 2 || query.length > 60) return [];
+  // Each source answers on its own: one being down does not hide the other. Both failing is an error.
+  const [booru, anime] = await Promise.allSettled([danbooruNames(query, readJson), malNames(String(term).trim(), readJson)]);
+  if (booru.status === 'rejected' && anime.status === 'rejected') throw booru.reason;
+  const found = booru.status === 'fulfilled' ? booru.value : [];
+  for (const character of anime.status === 'fulfilled' ? anime.value : []) {
+    // The same character on both: MyAnimeList adds its names to the Danbooru entry instead of a second one.
+    const same = found.find(item => item.kind === 'character' &&
+      item.aliases.some(alias => character.aliases.some(other => alias.toLowerCase() === other.toLowerCase())));
+    if (same) same.aliases = [...new Set([...same.aliases, ...character.aliases])].slice(0, 24);
+    else found.push(character);
+  }
+  return found;
+}
+
+async function danbooruNames(query, readJson) {
   const search = pattern => readJson('https://danbooru.donmai.us/tags.json?search[name_or_alias_matches]=' +
     encodeURIComponent(pattern) + '&search[hide_empty]=true&search[order]=count&limit=20&only=name,category,post_count');
   let tags = (await search(query + '*')).filter?.(tag => categories[tag?.category]) ?? [];
@@ -115,7 +130,37 @@ export async function otherNames(term, { readJson }) {
     const others = (Array.isArray(wiki?.[0]?.other_names) ? wiki[0].other_names : [])
       .filter(name => typeof name === 'string' && name.length <= 60 && !/^https?:/i.test(name)).slice(0, 12);
     found.push({ name: clean(tag.name), tag: tag.name, kind: categories[tag.category], posts: Number(tag.post_count) || 0,
-      aliases: [...new Set([clean(tag.name), ...others])] });
+      source: 'danbooru', aliases: [...new Set([clean(tag.name), ...others])] });
+  }
+  return found;
+}
+
+// MyAnimeList, through Jikan: anime characters with their name in kanji, nicknames and the anime they come from.
+// Only characters whose own names contain the typed text count; Jikan's search is loose.
+const plain = text => String(text ?? '').normalize('NFKC').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const short = value => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 80) : '';
+
+async function malNames(term, readJson) {
+  const response = await readJson('https://api.jikan.moe/v4/characters?q=' + encodeURIComponent(term) +
+    '&limit=8&order_by=favorites&sort=desc');
+  const wanted = plain(term).replace(/[\s_]+/g, ' ');
+  const rows = (Array.isArray(response?.data) ? response.data : []).filter(row => Number.isSafeInteger(row?.mal_id) &&
+    [row.name, row.name_kanji, ...(Array.isArray(row.nicknames) ? row.nicknames : [])].some(name => plain(name).includes(wanted)));
+  const found = [];
+  for (const row of rows.slice(0, 2)) {
+    let works = [];
+    try {
+      const anime = await readJson('https://api.jikan.moe/v4/characters/' + row.mal_id + '/anime');
+      works = (Array.isArray(anime?.data) ? anime.data : []).map(entry => short(entry?.anime?.title)).filter(Boolean).slice(0, 2);
+    } catch { /* The character still names itself. */ }
+    const name = short(row.name);
+    // MyAnimeList sometimes writes "Family, Given"; both orders are searched.
+    const turned = name.includes(', ') ? name.split(', ').reverse().join(' ') : '';
+    const aliases = [turned || name, name, short(row.name_kanji),
+      ...(Array.isArray(row.nicknames) ? row.nicknames.map(short) : [])].filter(Boolean);
+    found.push({ name: turned || name, kind: 'character', source: 'myanimelist', work: works[0] ?? '',
+      posts: Number(row.favorites) || 0, url: 'https://myanimelist.net/character/' + row.mal_id,
+      aliases: [...new Set(aliases)].slice(0, 16) });
   }
   return found;
 }

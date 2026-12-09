@@ -86,3 +86,20 @@ test('name lookups reach Danbooru with a User-Agent, which it requires', async (
     globalThis.fetch = realFetch;
   }
 });
+
+test('Drive catalog thumbnails are searched without a gallery token; a bad token is still refused', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
+  const post = headers => irisRequest(new Request('https://rhea.example/api/rhea/iris', {
+    method: 'POST', headers: { 'Content-Type': 'image/jpeg', Origin: 'https://rhea.example', ...headers }, body: jpeg,
+  }), { sub: 'owner', secret });
+  try {
+    const free = await post({});
+    assert.equal(free.status, 200);
+    assert.ok('match' in await free.json());
+    assert.equal((await post({ 'X-Iris-Token': 'forged' })).status, 403);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
