@@ -4,8 +4,10 @@ import { host } from '../host.mjs';
 import { artworkId } from '../pixiv.mjs';
 import { driveClient } from '../gdrive/api.mjs';
 import { fingerprintBitmap, fingerprintDistance } from '../image-fingerprint.mjs';
-import { colorProfile, hintGroups, matchHinted, matchShaft, nameIndex, parseHints, shaftLabels, suggestNames } from './shaft-match.mjs';
+import { colorProfile, hintGroups, hintKey, matchHinted, matchShaft, nameIndex, parseHints, shaftLabels, suggestNames } from './shaft-match.mjs';
 import { embeddedKeywords, embeddedTitle } from './metadata.mjs';
+import { lessons } from './learning.mjs';
+import { blockedNames, closest, exactLesson, lessonEntry, matchTaught, taughtCertain, taughtMargin, withoutLabels } from './learning-core.mjs';
 
 export const shaftFolderName = 'Shaft';
 const maxEntries = 6000;
@@ -65,7 +67,7 @@ export async function imageFeatures(blob, embed) {
 }
 
 let embedder;
-const loadEmbedder = () => embedder ??= import('../image-catalog-embedding.mjs').then(module => module.visualEmbedder())
+export const loadEmbedder = () => embedder ??= import('../image-catalog-embedding.mjs').then(module => module.visualEmbedder())
   .catch(error => { embedder = undefined; throw error; });
 
 const fullInterval = 7 * 24 * 3600_000;
@@ -253,14 +255,16 @@ export function updateShaft({ signal, onProgress = () => {}, full = false } = {}
 // Suggestions for the name being typed, from the labels already in the index. Built once per index state.
 let cachedNames = null;
 export async function shaftSuggestions(term, exclude = []) {
-  const entries = await allEntries().catch(() => []);
-  if (cachedNames?.entries !== entries) cachedNames = { entries, index: nameIndex(entries) };
+  const [shaft, taught] = await Promise.all([allEntries().catch(() => []), lessons()]);
+  const entries = taught.length ? [...shaft, ...taught.map(lessonEntry)] : shaft;
+  if (cachedNames?.source !== shaft || cachedNames?.taught !== taught) cachedNames = { source: shaft, taught, index: nameIndex(entries) };
   return suggestNames(cachedNames.index, term, { exclude });
 }
 
 // How many Shaft images each typed name points at (with its other names, when known), for the field's feedback.
 export async function shaftHints(hints) {
-  const entries = await allEntries().catch(() => []);
+  const [shaft, taught] = await Promise.all([allEntries().catch(() => []), lessons()]);
+  const entries = [...shaft, ...taught.map(lessonEntry)];
   return { indexed: entries.length, groups: hintGroups(hints, entries).map(({ hint, name, kind, entries: found }) =>
     ({ hint, name, kind, count: found.length })) };
 }
@@ -269,17 +273,34 @@ export async function shaftHints(hints) {
 // Typed names are tried first; the whole folder is the fallback. When neither is sure, the closest name comes back
 // marked tentative: the panels show it for confirmation and never apply it on their own.
 export async function shaftMatcher(hints = []) {
-  const indexed = (await allEntries().catch(() => [])).filter(entry => entry.vector);
+  const taught = await lessons();
+  const references = taught.map(lessonEntry);
+  const indexed = [...(await allEntries().catch(() => [])), ...references].filter(entry => entry.vector);
+  const taughtKeys = new Set(taught.map(lesson => lesson.key));
   const entries = indexed.filter(entry => entry.labels?.length);
+  const shaftEntries = entries.filter(entry => !entry.lesson);
   const groups = hintGroups(hints, indexed);
   if (!entries.length && !groups.some(group => group.entries.length)) return null;
   const embed = await loadEmbedder();
   return async blob => {
     const query = await imageFeatures(blob, embed);
+    // What the owner taught about this very image beats every other source; then images like the ones they taught.
+    const exactOwn = exactLesson(query, taught);
+    if (exactOwn) return exactOwn;
+    const own = matchTaught(query, taught);
+    if (own && (own.score >= taughtCertain || own.score >= closest(query, shaftEntries) - taughtMargin)) return own;
     const exact = entry => fingerprintDistance(query.fingerprint, entry.fingerprint, 0.12) <= 0.03;
     const same = entries.filter(exact);
     if (same.length) return matchShaft(query, same, { exact: () => true });
-    return matchHinted(query, groups, indexed, { exact }) ?? (entries.length ? matchShaft(query, entries, { exact }) : null) ??
-      matchHinted(query, groups, indexed, { exact, loose: true }) ?? (entries.length ? matchShaft(query, entries, { exact, loose: true }) : null);
+    // Names the owner rejected for images like this one are out of the running.
+    const blocked = blockedNames(query, taught);
+    const pool = withoutLabels(entries, blocked);
+    const allowed = blocked.size ? groups.filter(group => !blocked.has(hintKey(group.name))) : groups;
+    const found = matchHinted(query, allowed, indexed, { exact }) ?? (pool.length ? matchShaft(query, pool, { exact }) : null);
+    if (found) return taughtKeys.has(hintKey(found.name)) ? { ...found, kind: found.kind.replace(/^Shaft/, 'Aprendido') } : found;
+    // Nothing is sure: the closest name from any of them, for the owner to confirm.
+    const maybe = [matchTaught(query, taught, { loose: true }), matchHinted(query, allowed, indexed, { exact, loose: true }),
+      pool.length ? matchShaft(query, pool, { exact, loose: true }) : null].filter(Boolean).sort((left, right) => right.score - left.score)[0] ?? null;
+    return maybe && taughtKeys.has(hintKey(maybe.name)) ? { ...maybe, kind: maybe.kind.replace(/^Shaft/, 'Aprendido') } : maybe;
   };
 }

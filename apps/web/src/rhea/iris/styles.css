@@ -194,6 +194,7 @@
   background: var(--color-surface-container);
 }
 .iris-shaft h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.iris-shaft + .iris-shaft { margin-block-start: .5rem; }
 .iris-shaft progress { inline-size: 100%; accent-color: var(--color-accent); }
 
 /* Liquid glass, Íris edition: an iridescent rim like the iris of an eye, a specular top edge, slow caustic light
