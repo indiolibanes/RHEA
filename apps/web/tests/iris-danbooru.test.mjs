@@ -93,3 +93,19 @@ test('Danbooru favorites require a signed image and the configured owner and sen
     assert.equal(favorites.length, 1);
   } finally { globalThis.fetch = old; }
 });
+
+test('a source refusal names the host and whether automated access was blocked', async () => {
+  const old = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('blocked', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
+    let response = await scan();
+    assert.equal(response.status, 403);
+    let { error } = await response.json();
+    assert.match(error, /danbooru\.donmai\.us, HTTP 403, proteção contra acesso automatizado/);
+    globalThis.fetch = async () => new Response('login', { status: 401 });
+    response = await scan();
+    ({ error } = await response.json());
+    assert.match(error, /HTTP 401, pode exigir login ou permissão/);
+    assert.match(error, /não contorna bloqueios/);
+  } finally { globalThis.fetch = old; }
+});
