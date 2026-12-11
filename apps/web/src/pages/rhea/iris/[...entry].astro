@@ -72,6 +72,12 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <button type="button" id="iris-cancel" class="editorial-action" hidden>Cancelar</button>
             </div>
             <p class="meta muted" id="iris-hint">A Íris procura imagens e GIFs em páginas públicas e nas publicações vinculadas.</p>
+            <fieldset>
+              <legend>Filtros do Danbooru</legend>
+              <label class="iris-check"><input type="checkbox" id="iris-hide-adult" checked> Ocultar conteúdo +18 e sensível</label>
+              <label class="iris-check"><input type="checkbox" id="iris-hide-ai"> Ocultar imagens marcadas como geradas por IA</label>
+              <p class="meta muted">Os filtros usam a classificação e as etiquetas do Danbooru, que podem estar incompletas. Outras fontes não são filtradas.</p>
+            </fieldset>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
           <section class="iris-shaft" aria-labelledby="iris-shaft-title">
@@ -94,7 +100,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
-            <p class="meta muted" id="iris-limits">Até 200 itens por lote, 32 MiB por arquivo e 1 GiB por ZIP.</p>
+            <p class="meta muted" id="iris-limits">Até 200 itens por consulta; os próximos resultados mantêm sua seleção. Limites: 32 MiB por arquivo e 1 GiB por ZIP.</p>
             <details class="iris-names" open>
               <summary>Nomes automáticos</summary>
               <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título que o autor deu a ela. Sem título, a Íris procura a mesma arte no IQDB e no SauceNAO (via Danbooru) e depois compara a imagem com a sua pasta Shaft. O nome que você digitar em uma imagem sempre vale mais.</p>

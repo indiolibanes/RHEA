@@ -103,7 +103,7 @@ function booruTitle(post) {
   return null;
 }
 
-async function scanBooru(url, before, signal) {
+async function scanBooru(url, before, signal, { hideAdult = true, hideAi = false } = {}) {
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const userId = /^\/users\/(\d+)\/?$/.exec(url.pathname)?.[1];
@@ -126,7 +126,7 @@ async function scanBooru(url, before, signal) {
       throw new IrisError(400, 'Cole um post, perfil de artista, perfil de usuário ou uma busca com uma etiqueta do Danbooru.');
     }
     if (!tagPattern.test(tag)) throw new IrisError(400, 'Use uma etiqueta ou nome de usuário válido do Danbooru.');
-    const params = new URLSearchParams({ tags: tag + ' rating:g', limit: String(maxItems) });
+    const params = new URLSearchParams({ tags: tag + (hideAdult ? ' rating:g' : ''), limit: String(maxItems) });
     if (validId(before)) params.set('page', 'b' + before);
     posts = await providerJson(url.origin + '/posts.json?' + params, signal);
   }
@@ -134,12 +134,16 @@ async function scanBooru(url, before, signal) {
   if (!Array.isArray(posts)) throw new IrisError(502, 'O Danbooru retornou uma lista inválida.');
   const items = [];
   for (const post of posts.slice(0, maxItems)) {
-    if (!validId(post?.id) || post.rating !== 'g' || post.is_deleted || post.is_banned) continue;
+    if (!validId(post?.id) || !['g', 's', 'q', 'e'].includes(post.rating) ||
+        (hideAdult && post.rating !== 'g') || post.is_deleted || post.is_banned) continue;
+    const labels = typeof post.tag_string === 'string' ? post.tag_string.trim().split(/\s+/).filter(Boolean).slice(0, 1000) : [];
+    if (hideAi && labels.some(label => /^ai[-_](?:generated|assisted)$/i.test(label))) continue;
     const file = mediaUrl(post.file_url);
     if (!file) continue;
     items.push({
       file: file.href, name: 'danbooru-' + post.id + '.' + file.pathname.split('.').pop(),
       title: booruTitle(post),
+      tags: labels, rating: post.rating,
       page: url.origin + '/posts/' + post.id,
       source: webUrl(post.source)?.href ?? null,
       credit: typeof post.tag_string_artist === 'string' ? post.tag_string_artist.slice(0, 180) : '',
@@ -390,7 +394,8 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       const next = cursor ? await sign(key, sub, { cursor }, purpose) : null;
       result = { ...collection, next };
     } else {
-      result = gallery ? await scanGallery(gallery, data.before, request.signal) : await scanBooru(page, data.before, request.signal);
+      result = gallery ? await scanGallery(gallery, data.before, request.signal) : await scanBooru(page, data.before, request.signal,
+        { hideAdult: data.hideAdult !== false, hideAi: data.hideAi === true });
     }
     const items = await Promise.all(result.items.map(async item => {
       const { file, ...metadata } = item;
