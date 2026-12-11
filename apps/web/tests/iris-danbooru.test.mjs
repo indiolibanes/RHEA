@@ -9,10 +9,14 @@ const makePost = (id, rating, tags = '') => ({ id, rating, tag_string: tags,
 const posts = [makePost(4, 'g', 'test_character'), makePost(3, 'g', 'ai-generated'),
   makePost(2, 'q', 'test_character'), makePost(1, 'e', 'ai_generated')];
 async function scan(options = {}, url = 'https://danbooru.donmai.us/posts?tags=test_artist') {
+  return request({ mode: 'scan', url, ...options });
+}
+
+async function request(data, settings = {}) {
   return irisRequest(new Request('https://rhea.example/api/rhea/iris', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://rhea.example' },
-    body: JSON.stringify({ mode: 'scan', url, ...options }),
-  }), { sub: 'owner', secret });
+    body: JSON.stringify(data),
+  }), { sub: 'owner', secret, ...settings });
 }
 
 test('Danbooru filters apply to list and single posts, preserving source tags', async () => {
@@ -50,5 +54,42 @@ test('the 60 MB limit accepts the boundary and excludes larger files', async () 
     const body = await (await scan()).json();
     assert.ok(body.items[0].token);
     assert.equal(body.items[1].token, null);
+  } finally { globalThis.fetch = old; }
+});
+
+test('Danbooru favorites require a signed image and the configured owner and send credentials only to the favorite endpoint', async () => {
+  const old = globalThis.fetch;
+  const settings = { danbooruFavorites: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }) };
+  const favorites = [];
+  globalThis.fetch = async (href, init) => {
+    const url = new URL(href);
+    const headers = new Headers(init.headers);
+    if (url.pathname === '/favorites.json') {
+      favorites.push(href);
+      assert.equal(url.origin, 'https://danbooru.donmai.us');
+      assert.equal(init.method, 'POST');
+      assert.equal(init.redirect, 'manual');
+      assert.equal(init.body.get('post_id'), '4');
+      assert.equal(headers.get('Authorization'), 'Basic ' + btoa('fixture:test-key-1234567890'));
+      return Response.json({ id: 4 });
+    }
+    assert.equal(headers.get('Authorization'), null);
+    return Response.json([posts[0]]);
+  };
+  try {
+    const scanData = { mode: 'scan', url: 'https://danbooru.donmai.us/posts?tags=test_artist' };
+    const collection = await (await request(scanData, settings)).json();
+    assert.equal(collection.canFavoriteAtSource, true);
+    assert.deepEqual(collection.items[0].artists, [{ name: 'test_artist' }]);
+    assert.deepEqual(collection.items[0].characters, ['test_character']);
+    const data = { mode: 'favorite', token: collection.items[0].token };
+    assert.equal((await request(data)).status, 403);
+    assert.equal((await request(data, { ...settings, sub: 'someone-else' })).status, 403);
+    const safe = await (await request({ ...scanData, url: scanData.url.replace('danbooru.', 'safebooru.') }, settings)).json();
+    assert.equal(safe.canFavoriteAtSource, false);
+    assert.equal((await request({ ...data, token: safe.items[0].token }, settings)).status, 403);
+    assert.equal(favorites.length, 0);
+    assert.deepEqual(await (await request(data, settings)).json(), { saved: true });
+    assert.equal(favorites.length, 1);
   } finally { globalThis.fetch = old; }
 });

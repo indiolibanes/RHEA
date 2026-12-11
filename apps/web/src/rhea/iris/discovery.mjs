@@ -1,5 +1,6 @@
 import { IrisError } from './public-network.mjs';
 import { maxItems, readBytes } from './limits.mjs';
+import { artistCredits, contentMetadata, imageContent, mergeContent } from './content.mjs';
 import { structuredEvidence, robotDirectives } from './strategies.mjs';
 
 const formats = /\.(?:avif|gif|jpe?g|jfif|png|webp)$/i;
@@ -58,29 +59,62 @@ function titleText(value) {
   return typeof value === 'string' ? value.trim().slice(0, 180) || null : null;
 }
 
+export function pageEvidence(rewriter, onImage, onLink) {
+  const evidence = { artists: [], content: contentMetadata(), limited: false };
+  let embedded = '';
+  let strategy = '';
+  rewriter
+    .on('meta[name="author"], meta[property="article:author"]', { element(element) {
+      const author = element.getAttribute('content');
+      if (author && !/^https?:/i.test(author)) evidence.artists = artistCredits([...evidence.artists, author]);
+    } })
+    .on('meta[name="rating"], meta[name="content-rating"], meta[name="keywords"], meta[property="og:restrictions:age"]', { element(element) {
+      const value = element.getAttribute('content');
+      const metadata = element.getAttribute('name')?.toLowerCase() === 'keywords' ? { tags: value } : { rating: value };
+      evidence.content = mergeContent(evidence.content, contentMetadata(metadata));
+    } })
+    .on('script[type="application/ld+json"], script[type="application/json"]', {
+      element(element) {
+        embedded = '';
+        strategy = element.getAttribute('type') === 'application/ld+json' ? 'json-ld' : 'embedded-json';
+      },
+      text(chunk) {
+        if (embedded.length <= 64 * 1024) embedded += chunk.text.slice(0, 64 * 1024 + 1);
+        if (embedded.length > 64 * 1024) evidence.limited = true;
+        else if (chunk.lastInTextNode) {
+          const structured = structuredEvidence(embedded, strategy);
+          evidence.limited ||= structured.limited;
+          for (const candidate of structured.images) onImage(candidate);
+          if (onLink) for (const value of structured.links) onLink(value);
+        }
+      },
+    });
+  return evidence;
+}
+
 export async function inspectPage(html, page, network) {
   const pictures = new Map();
   const links = new Map();
-  let embedded = '';
-  let embeddedStrategy = '';
   let anchor;
   let nofollow = false;
   let noimageindex = false;
   let extractionLimited = false;
 
-  function image(value, title, rank, linked, strategy = 'html-img', credit = '') {
+  function image(value, title, rank, linked, strategy = 'html-img', artists = [], content = {}) {
     const file = network.url(value, page);
     if (!file || decorative.test((title ?? '') + ' ' + file.pathname)) return;
     const previous = pictures.get(file.href);
     if (previous && previous.rank >= rank) {
       previous.item.title ||= titleText(title);
-      previous.item.credit ||= credit;
+      if (!previous.item.artists.length) previous.item.artists = artists;
+      Object.assign(previous.item, mergeContent(previous.item, content));
       return;
     }
     if (!previous && pictures.size >= 250) { extractionLimited = true; return; }
     pictures.set(file.href, {
       item: { file: file.href, name: filename(file), title: titleText(title) || previous?.item.title || null, page: page.href,
-        source: null, credit: credit || previous?.item.credit || '', preview: null, size: null, discovery: { strategy } },
+        source: null, artists: artists.length ? artists : previous?.item.artists ?? [], preview: null, size: null,
+        ...mergeContent(content, previous?.item), discovery: { strategy } },
       rank, linked,
     });
   }
@@ -108,16 +142,10 @@ export async function inspectPage(html, page, network) {
       const target = network.url(value, page);
       return target && !decorative.test(target.pathname);
     });
-    image(source, title, rank, linked, 'html-img');
-  }
-
-  function structuredImages(raw, strategy) {
-    const evidence = structuredEvidence(raw, strategy);
-    extractionLimited ||= evidence.limited;
-    for (const candidate of evidence.images) {
-      image(candidate.value, candidate.title, 4, null, candidate.strategy, candidate.credit);
-    }
-    for (const candidate of evidence.links) if (related(candidate)) link(candidate, 2);
+    const artists = artistCredits(element.getAttribute('data-artist'));
+    const content = imageContent(element);
+    image(source, title, rank, linked, 'html-img', artists, content);
+    if (anchor?.original) image(anchor.original, title, 5, null, 'direct-link', artists, content);
   }
 
   function related(value) {
@@ -135,7 +163,10 @@ export async function inspectPage(html, page, network) {
       const rel = element.getAttribute('rel')?.toLowerCase().split(/\s+/) ?? [];
       if (rel.includes('nofollow')) { anchor = null; return; }
       if (target && formats.test(target.pathname)) {
-        image(value, element.getAttribute('title'), 5, null, 'direct-link');
+        image(value, element.getAttribute('title'), 5, null, 'direct-link',
+          artistCredits(element.getAttribute('data-artist')), imageContent(element));
+        anchor = { element, value, original: target.href };
+        element.onEndTag(() => { if (anchor?.element === element) anchor = null; });
         return;
       }
       if (rel.includes('next')) link(value, 4);
@@ -174,22 +205,22 @@ export async function inspectPage(html, page, network) {
       const policy = robotDirectives(element.getAttribute('content'));
       nofollow ||= policy.nofollow;
       noimageindex ||= policy.noimageindex;
-    } })
-    .on('script[type="application/ld+json"], script[type="application/json"]', {
-      element(element) {
-        embedded = '';
-        embeddedStrategy = element.getAttribute('type') === 'application/ld+json' ? 'json-ld' : 'embedded-json';
-      },
-      text(chunk) {
-        if (embedded.length <= 64 * 1024) embedded += chunk.text.slice(0, 64 * 1024 + 1);
-        if (chunk.lastInTextNode && embedded.length <= 64 * 1024) structuredImages(embedded, embeddedStrategy);
-        if (embedded.length > 64 * 1024) extractionLimited = true;
-      },
-    });
-
+    } });
+  const evidence = pageEvidence(rewriter, (candidate) => {
+    image(candidate.value, candidate.title, 4, null, candidate.strategy, candidate.artists, candidate);
+  }, (value) => {
+    if (related(value)) link(value, 2);
+  });
   await rewriter.transform(new Response(html.stream(), { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })).arrayBuffer();
+  extractionLimited ||= evidence.limited;
   const prioritized = [...links].sort((a, b) => b[1] - a[1]).map(([href]) => href);
-  return { pictures: noimageindex ? [] : [...pictures.values()], links: nofollow ? [] : prioritized,
+  const entries = [...pictures.values()];
+  for (const { item } of entries) {
+    if (!item.artists.length) item.artists = evidence.artists;
+    item.credit = item.artists.map(artist => artist.name).join(', ');
+    Object.assign(item, mergeContent(item, evidence.content));
+  }
+  return { pictures: noimageindex ? [] : entries, links: nofollow ? [] : prioritized,
     policy: { nofollow, noimageindex }, limited: extractionLimited };
 }
 
@@ -298,9 +329,16 @@ export async function discoverPublic(root, cursor, network, signal, parse = insp
         if (stateBytes() > cursorBudget) { queue.shift(); markLimit('cursor'); }
         break;
       }
-      if (!items.has(item.file)) items.set(item.file, { ...item, discovery: {
-        strategy: item.discovery?.strategy ?? 'html-img', depth,
-      } });
+      const previous = items.get(item.file);
+      if (previous) {
+        Object.assign(previous, mergeContent(previous, item));
+        if (!previous.credit && item.credit) {
+          previous.artists = item.artists;
+          previous.credit = item.credit;
+        }
+      } else {
+        items.set(item.file, { ...item, discovery: { strategy: item.discovery?.strategy ?? 'html-img', depth } });
+      }
     }
     if (items.size >= maxItems) break;
   }

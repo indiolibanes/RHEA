@@ -1,6 +1,9 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, maxZipItems, readBytes } from './limits.mjs';
+import { archiveFolders, safeName, zipEntryName } from './archive.mjs';
+import { mergeHistory, readHistory, recordHistory } from './history.mjs';
+import { mergeContent } from './content.mjs';
 import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { maxHints, parseHints } from './shaft-match.mjs';
 import { canonical, expandedHint, irisApi, knownNames, otherNamesFor, pause, recognition, resolveHints, teach } from './engine.mjs';
@@ -21,6 +24,9 @@ const progress = find('progress');
 const cancel = find('cancel');
 const next = find('next');
 const select = find('select');
+const selectNew = find('select-new');
+const favoriteSource = find('favorite-source');
+const historyStatus = find('history-status');
 const rights = find('rights');
 const pack = find('pack');
 const packStatus = find('pack-status');
@@ -52,6 +58,10 @@ let sourceUrl = '';
 let collection = null;
 let active = null;
 let downloadUrl = '';
+let readyHistory = [];
+const history = new Map();
+const historyBadges = new Map();
+const cards = new Map();
 let lastScanAt = 0;
 const selected = new Set();
 const controls = new Map();
@@ -60,6 +70,7 @@ const eligible = () => collection?.items.filter(item => item.token) ?? [];
 function clearDownload() {
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = '';
+  readyHistory = [];
   download.hidden = true;
   download.removeAttribute('href');
   packStatus.textContent = '';
@@ -73,13 +84,16 @@ function updateSelection() {
   find('selection').textContent = count === 1 ? '1 selecionado' : count + ' selecionados';
   select.textContent = count && count === Math.min(controls.size, maxZipItems) ? 'Limpar seleção' : 'Selecionar até 500';
   select.disabled = Boolean(active) || !controls.size;
+  const candidates = eligible();
+  selectNew.hidden = !candidates.some(item => history.get(item.historyKey)?.downloadAt);
+  selectNew.disabled = Boolean(active) || !candidates.some(item => !history.get(item.historyKey)?.downloadAt);
   pack.disabled = Boolean(active) || !count || !rights.checked;
   analyze.disabled = Boolean(active) || !eligible().some(item => selected.has(item.token) && analyzable(item));
 }
 
 function updateControls() {
   const busy = Boolean(active);
-  field.disabled = scanButton.disabled = next.disabled = rights.disabled = hideAdult.disabled = hideAi.disabled = busy;
+  field.disabled = scanButton.disabled = next.disabled = rights.disabled = favoriteSource.disabled = hideAdult.disabled = hideAi.disabled = busy;
   model.disabled = tags.disabled = hintsField.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
   packCancel.hidden = !busy || phase === 'scan';
@@ -97,22 +111,84 @@ const api = irisApi;
 // Gallery keys are long UUIDs: keep the start and the ending (size and extension).
 const shortName = name => name.length > 30 ? name.slice(0, 10) + '…' + name.slice(-16) : name;
 
+function storageUnavailable() {
+  historyStatus.hidden = false;
+  historyStatus.textContent = 'O navegador não conseguiu salvar o histórico de downloads neste aparelho.';
+}
+
+function updateHistoryBadge(key) {
+  const badge = historyBadges.get(key);
+  if (!badge) return;
+  const entry = history.get(key);
+  const marks = [];
+  if (entry?.favoritedAt) marks.push(entry.sourceAt ? 'Favorito no Danbooru' : 'Favorito na Íris');
+  if (entry?.downloadAt) marks.push('ZIP iniciado em ' + when(entry.downloadAt));
+  badge.hidden = !marks.length;
+  badge.textContent = marks.join(' · ');
+}
+
+async function saveHistory(keys, changes) {
+  const valid = keys.filter(Boolean);
+  for (const key of valid) {
+    history.set(key, mergeHistory(history.get(key), changes));
+    updateHistoryBadge(key);
+  }
+  try {
+    for (const [key, entry] of await recordHistory(valid, changes)) {
+      // Another operation may have updated the card while the transaction was open.
+      history.set(key, mergeHistory(entry, history.get(key)));
+      updateHistoryBadge(key);
+    }
+  } catch { storageUnavailable(); }
+}
+
 function showCollection(value, append = false) {
+  let incoming = value.items;
   if (append && collection) {
-    collection = { ...value, items: [...collection.items, ...value.items] };
+    const existing = new Map(collection.items.map(item => [item.historyKey, item]));
+    for (const key of value.hiddenKeys ?? []) {
+      const item = existing.get(key);
+      if (!item) continue;
+      cards.get(key)?.remove();
+      cards.delete(key);
+      historyBadges.delete(key);
+      selected.delete(item.token);
+      controls.delete(item.token);
+      nameFields.delete(item.token);
+      candidates.delete(item.token);
+      const preview = previews.get(item.token);
+      if (preview?.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+      previews.delete(item.token);
+      existing.delete(key);
+    }
+    incoming = incoming.filter(item => {
+      const previous = existing.get(item.historyKey);
+      if (!previous) return true;
+      Object.assign(previous, mergeContent(previous, item));
+      if (!previous.credit && item.credit) {
+        previous.credit = item.credit;
+        previous.artists = item.artists;
+      }
+      return false;
+    });
+    collection = { ...value, items: [...existing.values(), ...incoming] };
   } else {
     collection = value;
     selected.clear();
     controls.clear();
     nameFields.clear();
     candidates.clear();
+    cards.clear();
+    historyBadges.clear();
     for (const image of previews.values()) if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src);
     previews.clear();
     analyzeStatus.textContent = '';
     grid.replaceChildren();
+    favoriteSource.checked = false;
   }
+  find('favorite-source-label').hidden = !value.canFavoriteAtSource;
   rights.checked = false;
-  for (const item of value.items) {
+  for (const item of incoming) {
     const card = document.createElement('li');
     const title = item.title || item.name;
     const image = document.createElement('img');
@@ -157,6 +233,14 @@ function showCollection(value, append = false) {
     origin.rel = 'noopener noreferrer';
     origin.textContent = item.credit ? 'Origem · ' + item.credit : 'Abrir origem';
     card.append(origin);
+    if (item.historyKey) {
+      const badge = document.createElement('p');
+      badge.className = 'meta';
+      historyBadges.set(item.historyKey, badge);
+      cards.set(item.historyKey, card);
+      updateHistoryBadge(item.historyKey);
+      card.append(badge);
+    }
     if (item.token) addNameReview(card, item);
     if (!item.token) {
       const note = document.createElement('p');
@@ -187,6 +271,11 @@ async function scan(url, before) {
     lastScanAt = Date.now();
     const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked }, controller.signal);
     const value = await response.json();
+    try {
+      const keys = value.items.map(item => item.historyKey).filter(Boolean);
+      for (const [key, entry] of await readHistory(keys)) history.set(key, mergeHistory(history.get(key), entry));
+    } catch { storageUnavailable(); }
+    controller.signal.throwIfAborted();
     showCollection(value, Boolean(before));
     const changed = galleryKey(sourceUrl) !== galleryKey(url);
     sourceUrl = url;
@@ -196,7 +285,8 @@ async function scan(url, before) {
       : 'Nenhuma imagem ou GIF identificável neste lote.';
     if (value.next) status.textContent += ' Continue a busca para consultar outras páginas.';
     if (value.limited) status.textContent += ' A busca atingiu um limite de páginas, links ou imagens.';
-    if (value.skipped) status.textContent += ' Algumas páginas vinculadas não puderam ser lidas.';
+    if (value.filtered) status.textContent += ' ' + count(value.filtered, 'imagem filtrada', 'imagens filtradas') + '.';
+    if (value.skipped) status.textContent += ' Alguns itens ou páginas da fonte estavam indisponíveis.';
     if (!count && !value.next) field.focus();
   } catch (error) {
     status.textContent = controller.signal.aborted ? 'Busca cancelada.' : error.message;
@@ -714,17 +804,6 @@ function analysisSummary(total, found, failed, likely = 0) {
     (missing ? ' ' + count(missing, 'ficou', 'ficaram') + ' sem nome.' : '') + unread + toCheck + (missing ? advice : '');
 }
 
-function safeName(input) {
-  return input.normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
-    .replace(/^[. ]+|[. ]+$/g, '') || 'imagem';
-}
-
-const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' };
-function zipName(index, name, mime) {
-  const stem = safeName(name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 135);
-  return 'midias/' + String(index).padStart(3, '0') + '-' + stem + '.' + extensions[mime];
-}
-
 // Typed names win. Then what the owner taught (this very image, or the artist's name for it). An emptied field keeps
 // the original name; everything else is named automatically.
 async function chosenName(item, blob, engine, signal) {
@@ -794,6 +873,8 @@ async function prepareZip() {
     return;
   }
   const files = [];
+  const completedKeys = [];
+  const folderFor = archiveFolders();
   const skipped = [];
   const parts = [];
   let zipError;
@@ -807,6 +888,9 @@ async function prepareZip() {
     onThumbnail: (item, thumb) => showPreview(item.token, thumb) });
   let unnamed = 0;
   let size = 0;
+  let sourceFavorites = favoriteSource.checked && collection.canFavoriteAtSource;
+  let sourceFailures = 0;
+  let lastFavoriteAt = 0;
   active = controller;
   phase = 'pack';
   progress.setAttribute('aria-label', 'Preparação do ZIP');
@@ -820,20 +904,36 @@ async function prepareZip() {
       try {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
+        if (!history.get(item.historyKey)?.favoritedAt) await saveHistory([item.historyKey], { favoritedAt: Date.now() });
+        signal.throwIfAborted();
+        if (sourceFavorites && !history.get(item.historyKey)?.sourceAt) {
+          try {
+            await pause(Math.max(0, lastFavoriteAt + 1000 - Date.now()), signal);
+            lastFavoriteAt = Date.now();
+            await api({ mode: 'favorite', token: item.token }, signal);
+            await saveHistory([item.historyKey], { sourceAt: Date.now() });
+          } catch (error) {
+            signal.throwIfAborted();
+            sourceFailures++;
+            if ([401, 403, 429].includes(error.status)) sourceFavorites = false;
+          }
+        }
         const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
         const { custom, suggestion } = await chosenName(item, blob, engine, signal);
         if (!custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive) unnamed++;
-        const name = zipName(index + 1, custom || item.name, mime);
+        const name = zipEntryName(folderFor(item), index + 1, item, custom, mime);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         addZipEntry(zip, name, bytes);
         if (zipError) throw zipError;
         size += bytes.byteLength;
+        if (item.historyKey) completedKeys.push(item.historyKey);
         files.push({ arquivo: name, nome_original: item.name, identificacao: custom ? {
           nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
           vistas_concordantes: suggestion?.views ?? null,
-        } : null, autoria: item.credit || null, pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
-        classificacao: item.rating ?? null, bytes: bytes.byteLength });
+        } : null, autoria: item.credit || null, artistas: item.artists ?? [], personagens: item.characters ?? [],
+        pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
+        classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null, bytes: bytes.byteLength });
       } catch (error) {
         signal.throwIfAborted();
         if (zipError) throw zipError;
@@ -858,11 +958,13 @@ async function prepareZip() {
     zip.end();
     if (zipError) throw zipError;
     downloadUrl = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
+    readyHistory = completedKeys;
     download.href = downloadUrl;
     download.download = 'iris-' + safeName(collection.label).slice(0, 80) + '.zip';
     download.hidden = false;
     download.focus();
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
+      + (sourceFailures ? ' Alguns favoritos ficaram apenas na Íris.' : '')
       + (skipped.length ? ' ' + skipped.length + ' sem cópia: ' + summarize(skipped) + ' Detalhes em origens.json.' : '')
       + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
         : ' (sem correspondência online nem na Shaft' + (modelFiles() ? ' e no modelo).' : ').')) : '');
@@ -894,14 +996,26 @@ next.addEventListener('click', () => {
 });
 select.addEventListener('click', () => {
   const choose = selected.size !== Math.min(controls.size, maxZipItems);
+  applySelection(() => choose);
+  if (choose && controls.size > maxZipItems) status.textContent = 'As primeiras 500 imagens foram selecionadas. Prepare outro ZIP para as demais.';
+});
+selectNew.addEventListener('click', () => {
+  const newTokens = new Set(eligible().filter(item => !history.get(item.historyKey)?.downloadAt).map(item => item.token));
+  applySelection(token => newTokens.has(token));
+});
+function applySelection(wanted) {
   selected.clear();
   for (const [token, control] of controls) {
-    control.checked = choose && selected.size < maxZipItems;
+    control.checked = selected.size < maxZipItems && wanted(token);
     if (control.checked) selected.add(token);
   }
-  if (choose && controls.size > maxZipItems) status.textContent = 'As primeiras 500 imagens foram selecionadas. Prepare outro ZIP para as demais.';
   rights.checked = false;
   clearDownload();
+  updateSelection();
+}
+download.addEventListener('click', () => {
+  if (download.hidden || !downloadUrl || !readyHistory.length) return;
+  void saveHistory(readyHistory, { downloadAt: Date.now() });
   updateSelection();
 });
 rights.addEventListener('change', () => {

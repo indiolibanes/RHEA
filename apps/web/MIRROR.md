@@ -43,7 +43,11 @@ a portfolio subdomain later — serve an exact copy.
   `RHEA_IRIS_PROTECTED_DOMAINS` list as `protectedDomains` if the host has other sensitive
   domains or zones. The crawler requires public DNS, follows publication links within the
   source site and validates each download destination again, including CDN redirects.
-  It reads public HTML and linked media without executing site scripts.
+  It reads public HTML and linked media without executing site scripts. The filters and ZIP paths use declared ratings,
+  AI labels and artist credits. The browser's download history is local to the device. To enable the optional Danbooru
+  favorite checkbox, pass `danbooruFavorites: env.RHEA_IRIS_DANBOORU_FAVORITES` as a host secret containing JSON with
+  `sub` (the verified owner subject), `username`, and `apiKey` (a Danbooru key permitted to create favorites). Favoriting
+  in Danbooru can also upvote a post. Pixiv reads public artwork data and uses the local history for favorites.
 - Íris names unnamed images by sending the image URL to IQDB (no key) and, when the host passes `sauceKey`
   from the `RHEA_SAUCENAO_KEY` secret, to SauceNAO. A match leads to the Danbooru post, whose character and
   copyright tags give the name. The browser uploads a small JPEG thumbnail (IQDB refuses

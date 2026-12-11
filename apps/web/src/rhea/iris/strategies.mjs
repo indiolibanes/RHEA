@@ -1,3 +1,5 @@
+import { artistCredits, contentMetadata, mergeContent } from './content.mjs';
+
 // Data-only extraction. No execution of hydration scripts or inferred API calls.
 const maxJsonBytes = 64 * 1024;
 const maxNodes = 500;
@@ -20,30 +22,34 @@ export function structuredEvidence(raw, strategy = 'json-ld') {
   if (typeof raw !== 'string' || raw.length > maxJsonBytes || new TextEncoder().encode(raw).length > maxJsonBytes) return { images: [], links: [], limited: true };
   let data;
   try { data = JSON.parse(raw); } catch { return { images: [], links: [], limited: false }; }
-  const pending = [{ node: data, depth: 0, context: 'record', title: '', credit: '' }];
+  const pending = [{ node: data, depth: 0, context: 'record', title: '', artists: [], content: contentMetadata() }];
   const found = [];
   const links = new Set();
   const seen = new Map();
   let limited = false;
-  const add = (value, title, credit) => {
+  const add = (value, title, artists, content) => {
     if (!safeUrlString(value)) return;
     const previous = seen.get(value);
     if (previous) {
       previous.title ||= clean(title);
-      previous.credit ||= clean(credit);
+      if (!previous.artists.length && artists.length) {
+        previous.artists = artists;
+        previous.credit = artists.map(artist => artist.name).join(', ');
+      }
+      Object.assign(previous, mergeContent(previous, content));
       return;
     }
     if (found.length >= 250) { limited = true; return; }
-    const candidate = { value, title: clean(title), credit: clean(credit), strategy };
+    const candidate = { value, title: clean(title), artists, credit: artists.map(artist => artist.name).join(', '), strategy, ...content };
     seen.set(value, candidate);
     found.push(candidate);
   };
   let inspected = 0;
   while (pending.length && inspected++ < maxNodes && found.length < 250) {
-    const { node, depth, context, title: inheritedTitle, credit: inheritedCredit } = pending.shift();
+    const { node, depth, context, title: inheritedTitle, artists: inheritedArtists, content: inheritedContent } = pending.shift();
     if (depth > maxDepth) { limited = true; continue; }
     if (typeof node === 'string') {
-      if (context === 'image' || (context === 'media' && isImageExtension(node))) add(node, inheritedTitle, inheritedCredit);
+      if (context === 'image' || (context === 'media' && isImageExtension(node))) add(node, inheritedTitle, inheritedArtists, inheritedContent);
       continue;
     }
     if (!node || typeof node !== 'object') continue;
@@ -51,13 +57,19 @@ export function structuredEvidence(raw, strategy = 'json-ld') {
       if (node.length > 120) limited = true;
       for (const value of node.slice(0, 120)) {
         if (pending.length >= maxNodes) { limited = true; break; }
-        pending.push({ node: value, depth: depth + 1, context, title: inheritedTitle, credit: inheritedCredit });
+        pending.push({ node: value, depth: depth + 1, context, title: inheritedTitle, artists: inheritedArtists, content: inheritedContent });
       }
       continue;
     }
     const title = clean(node.caption) || clean(node.headline) || clean(node.title) || clean(node.name) || inheritedTitle;
     const author = node.creator ?? node.author ?? node.artist;
-    const credit = clean(node.creditText) || clean(typeof author === 'string' ? author : author?.name) || inheritedCredit;
+    const explicitArtists = artistCredits(author ?? node.creditText);
+    const artists = explicitArtists.length ? explicitArtists : inheritedArtists;
+    const content = mergeContent(contentMetadata({
+      rating: node.contentRating ?? node.rating, adult: node.isAdult ?? node.nsfw,
+      ai: node.aiGenerated ?? node.isAiGenerated, familyFriendly: node.isFamilyFriendly,
+      sourceType: node.digitalSourceType, tags: node.keywords ?? node.tags, characters: node.characters,
+    }), inheritedContent);
     const typedImage = typeNames(node['@type']).some(type => /(?:^|[/#])ImageObject$/i.test(type)) ||
       matchesString(imageMime, node.mimeType ?? node.contentType ?? node.encodingFormat) ||
       matchesString(/^(?:image|photo|picture)$/i, node.type ?? node.mediaType);
@@ -79,7 +91,7 @@ export function structuredEvidence(raw, strategy = 'json-ld') {
         node.contentUrl, node.imageUrl, node.image_url, node.url, node.src, node.href];
       const best = candidates.find(value => safeUrlString(value) &&
         (typedImage || context === 'image' || isImageExtension(value)));
-      if (best) add(best, title, credit);
+      if (best) add(best, title, artists, content);
     }
     for (const [key, value] of entries.slice(0, 120)) {
       if (pending.length >= maxNodes) { limited = true; break; }
@@ -94,7 +106,7 @@ export function structuredEvidence(raw, strategy = 'json-ld') {
       if ((typedImage || context === 'image') && /^(?:contentUrl|imageUrl|image_url)$/i.test(key) &&
         [node.originalUrl, node.original_url, node.fullUrl, node.full_url, node.contentUrl, node.imageUrl, node.image_url, node.url, node.src, node.href]
           .some(candidate => safeUrlString(candidate))) continue;
-      pending.push({ node: value, depth: depth + 1, context: nextContext, title, credit });
+      pending.push({ node: value, depth: depth + 1, context: nextContext, title, artists, content });
     }
   }
   return { images: found, links: [...links], limited: limited || pending.length > 0 };

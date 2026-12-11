@@ -59,7 +59,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
       <main class="iris-main" id="conteudo" tabindex="-1">
         <header class="iris-hero">
           <h1 class="rhea-branded-heading"><BrandIcon provider="iris" />Íris</h1>
-          <p>Reúna as imagens de uma galeria em um ZIP, com nomes de personagens identificados sozinhos.</p>
+          <p>Baixe ilustrações em um ZIP organizado por artista, com reconhecimento de personagens.</p>
           <ol class="iris-steps" aria-label="Etapas"><li>Localizar</li><li>Escolher</li><li>ZIP</li></ol>
         </header>
         <section class="iris-panel prism-surface" aria-label="Gerenciador de mídias">
@@ -73,10 +73,10 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
             </div>
             <p class="meta muted" id="iris-hint">A Íris procura imagens e GIFs em páginas públicas e nas publicações vinculadas.</p>
             <fieldset>
-              <legend>Filtros do Danbooru</legend>
+              <legend>Filtros de conteúdo</legend>
               <label class="iris-check"><input type="checkbox" id="iris-hide-adult" checked> Ocultar conteúdo +18 e sensível</label>
-              <label class="iris-check"><input type="checkbox" id="iris-hide-ai"> Ocultar imagens marcadas como geradas por IA</label>
-              <p class="meta muted">Os filtros usam a classificação e as etiquetas do Danbooru, que podem estar incompletas. Outras fontes não são filtradas.</p>
+              <label class="iris-check"><input type="checkbox" id="iris-hide-ai"> Ocultar imagens marcadas como geradas ou assistidas por IA</label>
+              <p class="meta muted">Os filtros leem as marcações publicadas pela fonte. Imagens sem marcação continuam visíveis. Quando incluídas, as imagens marcadas vão para as pastas R18 e AI.</p>
             </fieldset>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
@@ -97,8 +97,10 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">
               <button type="button" class="editorial-action" id="iris-select">Selecionar até 500</button>
+              <button type="button" class="editorial-action" id="iris-select-new" hidden>Selecionar novas</button>
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
+            <p id="iris-history-status" class="meta" role="status" hidden></p>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
             <p class="meta muted" id="iris-limits">Até 200 itens por consulta; os próximos resultados mantêm sua seleção. Limites: 500 imagens e 2 GiB por ZIP, 60 MB por imagem. Arquivos grandes exigem espaço e memória disponíveis no aparelho.</p>
             <details class="iris-names" open>
@@ -126,6 +128,9 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               </details>
             </details>
             <div class="iris-dock">
+              <label id="iris-favorite-source-label" class="iris-check" hidden>
+                <input type="checkbox" id="iris-favorite-source"> Favoritar também na conta do Danbooru (pode registrar um voto)
+              </label>
               <label id="iris-rights-label" class="iris-check">
                 <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
               </label>
