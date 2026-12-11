@@ -13,13 +13,26 @@
 
 # RHEA
 
-**A self-hosted workspace for digital libraries, cloud storage and AI assistants.**
+**A self-hosted workspace for private, custom digital libraries that you organize and manage.**
 
-RHEA brings Google Drive, MEGA and Telegram into one Access-protected workspace. It combines file organization, a metadata-aware anime library, controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for authorized assistants.
+RHEA helps you organize private, custom digital libraries that you manage yourself, across Google Drive, MEGA and Telegram. It combines flexible file organization, an optional specialist anime library (with MyAnimeList as its default metadata provider), controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for assistants you authorize.
 
 RHEA is software you deploy in your own infrastructure—not a hosted service that takes custody of your files. The web workspace, remote MCP Worker and isolated Telegram reader have distinct trust boundaries. This repository is the canonical source of the interface; other hosts consume verified mirrors.
 
 > **Status: active development.** Drive, MEGA browsing, the MCP gateway, metadata providers and Telegram reconstruction are implemented in the codebase. Telegram publication remains a bounded, opt-in pilot that requires an authorized account, protected infrastructure and explicit approval. Repository implementation does not establish live deployment health or production readiness.
+
+## Integrations
+
+<p align="center">
+  <a href="https://telegram.org/"><img alt="Telegram" src="https://cdn.simpleicons.org/telegram/26A5E4" height="36"></a>&nbsp;&nbsp;
+  <a href="https://mega.io/"><img alt="MEGA" src="https://cdn.simpleicons.org/mega/D9272E" height="36"></a>&nbsp;&nbsp;
+  <a href="https://drive.google.com/"><img alt="Google Drive" src="https://cdn.simpleicons.org/googledrive/4285F4" height="36"></a>&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://chatgpt.com/"><img alt="ChatGPT" src="https://cdn.simpleicons.org/openai/10A37F" height="36"></a>&nbsp;&nbsp;
+  <a href="https://claude.ai/"><img alt="Claude" src="https://cdn.simpleicons.org/claude/D97757" height="36"></a>&nbsp;&nbsp;
+  <a href="https://gemini.google.com/"><img alt="Gemini" src="https://cdn.simpleicons.org/googlegemini/8E75FF" height="36"></a>
+</p>
+
+Google Drive, MEGA and Telegram are storage/library integrations. ChatGPT, Claude and Gemini connect through MCP when the selected client supports the configured endpoint and OAuth flow. The anime catalog and MyAnimeList are specialized tools within the broader library workspace.
 
 ## Capabilities at a glance
 
