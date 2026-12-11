@@ -26,7 +26,7 @@ RHEA is software you deploy in your own infrastructure—not a hosted service th
 | Area | Implemented capabilities | Boundary |
 | --- | --- | --- |
 | **Google Drive** | Browse, search, preview, download, upload and organize files. | Restricted to the authorized app tree; requires Google OAuth and Cloudflare. |
-| **[Character discovery](docs/drive-explorer.md#catálogo-do-drive)** | Look up fictional characters by name or visible traits, compare public references with illustrations, and inspect the source for each candidate. | Images are compared locally. Coverage depends on the sources and references available. |
+| **[Íris and character discovery](docs/drive-explorer.md#catálogo-do-drive)** | Identify characters, compare public references and teach Íris from owner-confirmed image names in the catalog and Íris workspace. | Lessons stay in the teaching browser. Visual similarity with real user libraries remains to be validated. |
 | **MEGA** | Browse and search a shared folder, navigate subfolders and open files in the official client. | Read-only; share link and decrypted names are handled in the browser. |
 | **Telegram Library** | Private forum inventory, A–Z catalog, episode grouping, duplicates, local corrections and Markdown reference imports. | Authorized reader only; incomplete inventories must be identified and resolved before publication. |
 | **Anime metadata** | MyAnimeList (default), AniList, conditional InfoAnime cross-checks, per-work and batch lookup, manual review. | Public metadata only; provider availability and matches are not guaranteed. |
