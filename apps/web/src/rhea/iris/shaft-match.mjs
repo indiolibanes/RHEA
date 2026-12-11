@@ -118,7 +118,7 @@ export function matchShaft(query, entries, { exact = () => false, loose = false 
   return { name: first.text, kind: 'Shaft · ' + first.count + ' imagens parecidas', score: Math.min(1, scored[0].score) };
 }
 
-// Names or keywords the owner types for a gallery ("Kafka, Phrolova"). Accents and case do not matter.
+// Names or keywords the owner types for a gallery ("Kafka, Sagan"). Accents and case do not matter.
 export const hintKey = text => key(String(text ?? '')).normalize('NFD').replace(/\p{M}/gu, '');
 export const maxHints = 12;
 
@@ -230,7 +230,7 @@ export function nameIndex(entries) {
 
 const score = item => item.count * (item.weight >= 3 ? 2 : 1);
 
-// Names that start with what is being typed ("ph" → "Phrolova (Wuthering Waves)", "ha" → "Hatsune Miku"), or have a
+// Names that start with what is being typed ("sa" → "Sagan (Cosmos)", "ha" → "Hatsune Miku"), or have a
 // word that does. Whole-name matches come first, then the most frequent, with character tags ("Name(Work)") counting
 // double over works and themes.
 export function suggestNames(index, term, { exclude = [], limit = 6 } = {}) {
