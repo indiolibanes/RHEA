@@ -1,6 +1,6 @@
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { host } from '../host.mjs';
-import { maxBundleBytes, maxFileBytes, readBytes } from './limits.mjs';
+import { maxBundleBytes, maxFileBytes, maxZipItems, readBytes } from './limits.mjs';
 import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { maxHints, parseHints } from './shaft-match.mjs';
 import { canonical, expandedHint, irisApi, knownNames, otherNamesFor, pause, recognition, resolveHints, teach } from './engine.mjs';
@@ -71,7 +71,7 @@ const analyzable = item => nameFields.has(item.token) && !nameFields.get(item.to
 function updateSelection() {
   const count = selected.size;
   find('selection').textContent = count === 1 ? '1 selecionado' : count + ' selecionados';
-  select.textContent = count && count === controls.size ? 'Limpar seleção' : 'Selecionar todas';
+  select.textContent = count && count === Math.min(controls.size, maxZipItems) ? 'Limpar seleção' : 'Selecionar até 500';
   select.disabled = Boolean(active) || !controls.size;
   pack.disabled = Boolean(active) || !count || !rights.checked;
   analyze.disabled = Boolean(active) || !eligible().some(item => selected.has(item.token) && analyzable(item));
@@ -130,6 +130,11 @@ function showCollection(value, append = false) {
       const check = document.createElement('input');
       check.type = 'checkbox';
       check.addEventListener('change', () => {
+        if (check.checked && selected.size >= maxZipItems) {
+          check.checked = false;
+          status.textContent = 'Você pode selecionar até 500 imagens por ZIP. Prepare outro ZIP para as demais.';
+          return;
+        }
         if (check.checked) selected.add(item.token);
         else selected.delete(item.token);
         rights.checked = false;
@@ -784,6 +789,10 @@ async function prepareZip() {
   const controller = new AbortController();
   const { signal } = controller;
   const items = eligible().filter(item => selected.has(item.token));
+  if (items.length > maxZipItems) {
+    packStatus.textContent = 'Selecione até 500 imagens por ZIP.';
+    return;
+  }
   const files = [];
   const skipped = [];
   const parts = [];
@@ -884,12 +893,13 @@ next.addEventListener('click', () => {
   if (!active && collection?.next) scan(sourceUrl, collection.next);
 });
 select.addEventListener('click', () => {
-  const choose = selected.size !== controls.size;
+  const choose = selected.size !== Math.min(controls.size, maxZipItems);
   selected.clear();
   for (const [token, control] of controls) {
-    control.checked = choose;
-    if (choose) selected.add(token);
+    control.checked = choose && selected.size < maxZipItems;
+    if (control.checked) selected.add(token);
   }
+  if (choose && controls.size > maxZipItems) status.textContent = 'As primeiras 500 imagens foram selecionadas. Prepare outro ZIP para as demais.';
   rights.checked = false;
   clearDownload();
   updateSelection();

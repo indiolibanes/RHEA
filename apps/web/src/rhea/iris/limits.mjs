@@ -1,7 +1,8 @@
 // Danbooru serves at most 200 posts per page; subsequent pages retain the selection.
 export const maxItems = 200;
-export const maxFileBytes = 64 * 1024 ** 2;
+export const maxFileBytes = 60_000_000;
 export const maxBundleBytes = 2 * 1024 ** 3;
+export const maxZipItems = 500;
 
 export async function readBytes(response, limit, signal) {
   const declared = Number(response.headers.get('Content-Length'));
