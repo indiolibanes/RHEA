@@ -215,6 +215,10 @@
 .gd-picker button { text-align: start; border: 0; background: transparent; color: var(--color-text-primary); font: inherit; padding: .45rem .6rem; border-radius: .6rem; cursor: pointer; display: flex; gap: .5rem; align-items: center; }
 .gd-picker button:hover { background: var(--color-surface-container); }
 .gd-picker button[aria-current='true'] { background: var(--color-accent-container); color: var(--color-on-accent-container); }
+.gd-duplicate-plan { display: grid; gap: .8rem; margin: .8rem 0 0; padding-inline-start: 1.3rem; max-block-size: 45dvh; overflow: auto; overflow-wrap: anywhere; }
+.gd-duplicate-plan input { min-block-size: auto; flex: none; }
+.gd-duplicate-plan ul { padding-inline-start: 1rem; }
+.gd-duplicate-plan p { margin-block: .4rem .15rem; }
 .gd-plan { display: grid; gap: .25rem; margin: 0; padding-inline-start: 1.1rem; max-block-size: 12rem; overflow: auto; font-size: .9rem; }
 
 .gd-toasts { position: fixed; inset-block-end: 1rem; inset-inline-start: 1rem; z-index: 30; display: grid; gap: .5rem; max-inline-size: min(26rem, calc(100vw - 2rem)); }

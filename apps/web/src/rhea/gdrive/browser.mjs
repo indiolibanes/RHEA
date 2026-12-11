@@ -5,6 +5,7 @@ import { artworkId } from '../pixiv.mjs';
 import { DriveApiError, driveClient } from './api.mjs';
 import { createRecognizer, pixivFacts, ratingLabels } from './recognize.mjs';
 import { applyPlan, planArtists, stateLabels } from './organize.mjs';
+import { scanIllustrationDuplicates, trashIllustrationDuplicates } from './illustration-duplicates.mjs';
 
 const byId = id => document.getElementById(id);
 const folderType = 'application/vnd.google-apps.folder';
@@ -859,6 +860,102 @@ async function organizeByArtist() {
   } catch (error) { recogStatus(error.message); failure(error); } finally { task = null; }
 }
 
+function duplicateFileLine(file) {
+  const row = element('li', '');
+  row.append(link(file.name, 'https://drive.google.com/open?id=' + encodeURIComponent(file.id)));
+  const size = file.width && file.height ? ' · ' + file.width + ' × ' + file.height : '';
+  row.append(element('div', 'meta muted', file.path + size + ' · ' + file.mimeType));
+  return row;
+}
+
+async function reviewIllustrationDuplicates() {
+  if (task) return;
+  const job = task = new AbortController();
+  const progress = byId('gd-progress');
+  const stop = byId('gd-recognize-stop');
+  const trigger = byId('gd-illustration-duplicates');
+  const trashed = [];
+  const errors = [];
+  const setRunning = running => { progress.hidden = !running; stop.hidden = !running; };
+  progress.removeAttribute('value');
+  trigger.disabled = true;
+  setRunning(true);
+  try {
+    const callbacks = { signal: job.signal, onStep: recogStatus };
+    const plan = await scanIllustrationDuplicates(client, callbacks);
+    setRunning(false);
+    if (plan.missing || plan.empty) {
+      recogStatus(plan.missing ? 'Pasta ' + plan.missing + ' não encontrada no Drive conectado.'
+        : 'A pasta ' + plan.empty + ' ainda não contém ilustrações.');
+      return;
+    }
+    const coverage = plan.total + ' imagens encontradas.' +
+      (plan.skipped ? ' ' + plan.skipped + ' sem comparação visual, verificadas por checksum quando disponível.' : '');
+    if (!plan.rows.length) {
+      recogStatus(coverage + ' Nenhuma duplicata encontrada entre Shaft e Danbooru.');
+      return;
+    }
+
+    const body = element('div');
+    body.append(element('p', 'meta', coverage));
+    const list = element('ol', 'gd-duplicate-plan');
+    const choices = new Map();
+    for (const row of plan.rows) {
+      const entry = element('li', '');
+      const label = element('label', 'gd-row');
+      const check = element('input', '');
+      check.type = 'checkbox';
+      check.setAttribute('aria-label', 'Selecionar cópias do grupo de ' + row.keeper.name);
+      const copies = row.copies.filter(file => file.can?.trash && file.version && row.keeper.version);
+      check.disabled = !copies.length;
+      check.checked = row.exact && !check.disabled;
+      choices.set(check, { ...row, copies });
+      label.append(check, document.createTextNode((row.exact ? 'Cópia exata' : 'Possível cópia visual') + ' · ' + row.reason));
+      const keepList = element('ul', '');
+      keepList.append(duplicateFileLine(row.keeper));
+      const discardList = element('ul', '');
+      discardList.append(...row.copies.map(duplicateFileLine));
+      entry.append(label, element('p', 'meta', 'Manter'), keepList,
+        element('p', 'meta', 'Cópias para revisar'), discardList);
+      if (copies.length !== row.copies.length) entry.append(element('p', 'meta', 'Alguns arquivos não podem ser movidos com a autorização atual.'));
+      list.append(entry);
+    }
+    body.append(list);
+    recogStatus(plan.rows.length + ' grupos encontrados.');
+    const confirmed = await ask({ title: 'Duplicatas entre Shaft e Danbooru', body, confirm: 'Enviar cópias selecionadas à lixeira', danger: true,
+      note: 'Nas possíveis cópias visuais, abra os arquivos antes de selecionar. O Drive permite restaurar as cópias enviadas à lixeira.' });
+    if (!confirmed) return;
+    const chosen = [...choices].filter(([check]) => check.checked && !check.disabled).map(([, row]) => row);
+    if (!chosen.length) { recogStatus('Nenhuma cópia selecionada.'); return; }
+    setRunning(true);
+    await trashIllustrationDuplicates(client, chosen, { ...callbacks, onResult: ({ file, error }) => {
+      if (error) errors.push(error);
+      else trashed.push(file);
+    } });
+    recogStatus(trashed.length + ' cópias enviadas à lixeira.' +
+      (errors.length ? ' ' + errors.length + ' falhas: ' + errors[0].message : ''));
+    if (errors.some(error => error.status === 401)) failure(errors.find(error => error.status === 401));
+  } catch (error) {
+    recogStatus(error.name === 'AbortError' ? 'Comparação interrompida. ' + trashed.length + ' cópias enviadas à lixeira.' : error.message);
+    if (error.status === 401) failure(error);
+  } finally {
+    task = null;
+    trigger.disabled = false;
+    setRunning(false);
+    if (trashed.length) {
+      toast(trashed.length + ' cópias enviadas à lixeira.', { tone: 'yellow', undo: async () => {
+        let problem;
+        for (const file of trashed) {
+          try { await client.trash(file, false); } catch (error) { problem ??= error; }
+        }
+        await load();
+        if (problem) throw problem;
+      } });
+      await load();
+    }
+  }
+}
+
 // ── connection ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 function showConsent(message, retry = false) {
   byId('gd-app').hidden = true;
@@ -939,6 +1036,7 @@ function bind() {
   byId('gd-recognize').addEventListener('click', () => recognize(state.items.filter(file => file.image && file.preview)));
   byId('gd-recognize-stop').addEventListener('click', () => task?.abort());
   byId('gd-artists').addEventListener('click', organizeByArtist);
+  byId('gd-illustration-duplicates').addEventListener('click', reviewIllustrationDuplicates);
   byId('gd-lens').addEventListener('click', event => {
     const target = event.target.closest('[data-lens]');
     if (!target) return;
@@ -977,6 +1075,7 @@ async function start() {
   byId('gd-order').value = state.order;
   layoutButtons();
   bind();
+  if (location.hash === '#gd-illustration-duplicates') byId('gd-recog').open = true;
   const params = new URLSearchParams(location.search);
   const returned = params.get('cloud-drive');
   if (returned) {

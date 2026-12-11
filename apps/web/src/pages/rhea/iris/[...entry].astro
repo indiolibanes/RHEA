@@ -82,7 +82,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
           <p id="iris-status" class="meta" role="status"></p>
           <details id="iris-following" class="iris-names">
             <summary id="iris-following-title">Novas ilustrações</summary>
-            <p class="meta">Acompanhe até 20 tags do Danbooru. A Íris guarda os acompanhamentos neste navegador e verifica novidades enquanto a página está aberta.</p>
+            <p class="meta">Acompanhe até 20 tags do Danbooru. A Íris verifica as novidades enquanto a página está aberta e oculta as publicações já baixadas neste navegador.</p>
             <div class="iris-actions">
               <button type="button" id="iris-following-update" class="editorial-action" disabled>Atualizar novidades</button>
               <button type="button" id="iris-following-seen" class="editorial-action" hidden>Marcar as exibidas como vistas</button>
@@ -93,6 +93,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
           </details>
           <section class="iris-shaft" aria-labelledby="iris-shaft-title">
             <h3 id="iris-shaft-title">Pasta Shaft</h3>
+            <a class="editorial-action" href="/rhea/gdrive/#gd-illustration-duplicates">Comparar Shaft e Danbooru no Meu Drive</a>
             <p class="meta">Quando a busca online não acha a mesma arte, a Íris compara a imagem com as ilustrações da sua pasta Shaft no Drive: formas e cores (cabelo, olhos, roupa) de imagens parecidas, com os nomes dos arquivos, os metadados e as etiquetas do Pixiv. A leitura fica guardada neste aparelho: depois da primeira vez, só as ilustrações novas são lidas, e uma leitura interrompida continua de onde parou.</p>
             <p id="iris-shaft-status" class="meta" role="status"></p>
             <progress id="iris-shaft-progress" aria-label="Leitura da Shaft" hidden></progress>
