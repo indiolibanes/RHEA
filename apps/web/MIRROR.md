@@ -47,8 +47,11 @@ a portfolio subdomain later — serve an exact copy.
   AI labels and artist credits. The browser's download history is local to the device. For authenticated Danbooru
   searches, pass `danbooruRead: env.RHEA_IRIS_DANBOORU_READ`. Set this Pages secret to JSON with
   `sub` (the verified owner's Cloudflare Access subject), `username`, and `apiKey`. Use a dedicated Danbooru
-  key with read permissions. The handler sends it as HTTP Basic authentication only on Danbooru JSON search
-  requests for that subject and stops if the provider denies access. To enable the optional Danbooru
+  key with read permissions. Set the public numeric Danbooru ID of the same account in the Pages variable
+  `RHEA_IRIS_DANBOORU_USER_ID` and pass it as `danbooruUserId`. This lets the client identify itself in
+  the `User-Agent` as requested by the [Danbooru API documentation](https://danbooru.donmai.us/wiki_pages/help:api).
+  The handler sends the ID and HTTP Basic authentication only on Danbooru JSON search requests for that subject.
+  To enable the optional Danbooru
   favorite checkbox, pass `danbooruFavorites: env.RHEA_IRIS_DANBOORU_FAVORITES` as a host secret containing JSON with
   `sub` (the verified owner subject), `username`, and `apiKey` (a Danbooru key permitted to create favorites). Favoriting
   in Danbooru can also upvote a post. Pixiv reads public artwork data and uses the local history for favorites.
