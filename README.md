@@ -39,7 +39,7 @@ Google Drive, MEGA and Telegram are storage/library integrations. ChatGPT, Claud
 | Area | Implemented capabilities | Boundary |
 | --- | --- | --- |
 | **Google Drive** | Browse, search, preview, download, upload and organize files. | Restricted to the authorized app tree; requires Google OAuth and Cloudflare. |
-| **Íris visual learning** | Teach Íris from owner-confirmed image names in the catalog and Íris workspace. | Lessons stay in the teaching browser; comparisons remain in the current workspace. |
+| <img src="docs/brand/iris-mark.svg" alt="" width="20" height="20" align="absmiddle"> **Íris visual learning** | Teach Íris from owner-confirmed image names in the catalog and Íris workspace. | Lessons stay in the teaching browser; comparisons remain in the current workspace. |
 | **MEGA** | Browse and search a shared folder, navigate subfolders and open files in the official client. | Read-only; share link and decrypted names are handled in the browser. |
 | **Telegram Library** | Private forum inventory, A–Z catalog, episode grouping, duplicates, local corrections and Markdown reference imports. | Authorized reader only; incomplete inventories must be identified and resolved before publication. |
 | **Specialized library metadata** | Optional metadata lookups, batch retrieval, source cross-checks and manual review. | Provider availability and matches are not guaranteed. |
