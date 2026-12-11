@@ -4,6 +4,7 @@ import { host } from '../host.mjs';
 import { artworkId } from '../pixiv.mjs';
 import { driveClient } from '../gdrive/api.mjs';
 import { fingerprintBitmap, fingerprintDistance } from '../image-fingerprint.mjs';
+import { describeFingerprint } from '../image-review.mjs';
 import { colorProfile, hintGroups, hintKey, matchHinted, matchShaft, nameIndex, parseHints, shaftLabels, suggestNames } from './shaft-match.mjs';
 import { embeddedKeywords, embeddedTitle } from './metadata.mjs';
 import { lessons } from './learning.mjs';
@@ -39,6 +40,18 @@ async function transact(store, mode, action) {
 let cachedEntries = null;
 const allEntries = () => cachedEntries ??= transact('entries', 'readonly', store => store.getAll())
   .catch(error => { cachedEntries = null; throw error; });
+export async function shaftFingerprints(files) {
+  const known = new Map((await allEntries().catch(() => [])).map(entry => [entry.id, entry]));
+  const samples = new Map();
+  for (const file of files) {
+    const entry = known.get(file.id);
+    if (entry?.fingerprint && (file.md5 ? file.md5 === entry.md5 : file.version && file.version === entry.version)) {
+      samples.set(file.id, describeFingerprint(entry.fingerprint));
+    }
+  }
+  return samples;
+}
+
 const putEntry = entry => { cachedEntries = null; return transact('entries', 'readwrite', store => store.put(entry)); };
 const removeEntries = ids => { cachedEntries = null;
   return transact('entries', 'readwrite', store => { for (const id of ids) store.delete(id); return null; }); };
