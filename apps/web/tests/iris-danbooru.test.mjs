@@ -94,12 +94,16 @@ test('Danbooru favorites require a signed image and the configured owner and sen
   } finally { globalThis.fetch = old; }
 });
 
-test('Danbooru search credentials are scoped to the owner and never follow redirects', async () => {
+test('Danbooru search credentials and account identification are scoped to the owner and origin', async () => {
   const old = globalThis.fetch;
-  const settings = { danbooruRead: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }) };
+  const settings = {
+    danbooruRead: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }),
+    danbooruUserId: '12345',
+  };
   const calls = [];
   globalThis.fetch = async (href, init) => {
-    calls.push({ url: new URL(href), auth: new Headers(init.headers).get('Authorization'), redirect: init.redirect });
+    const headers = new Headers(init.headers);
+    calls.push({ url: new URL(href), auth: headers.get('Authorization'), agent: headers.get('User-Agent'), redirect: init.redirect });
     if (String(href).includes('/posts/4.json')) return Response.redirect('https://example.com/posts/4.json', 302);
     return Response.json([posts[0]]);
   };
@@ -110,10 +114,12 @@ test('Danbooru search credentials are scoped to the owner and never follow redir
     assert.equal(collection.items.length, 1);
     assert.equal(collection.canFavoriteAtSource, false);
     assert.equal(calls[0].auth, 'Basic ' + btoa('fixture:test-key-1234567890'));
+    assert.match(calls[0].agent, /^RHEA-Iris\/.+\(user #12345\)$/);
     assert.equal(calls[0].url.searchParams.has('api_key'), false);
     await request(data, { ...settings, sub: 'someone-else' });
     await request({ ...data, url: url.replace('danbooru.', 'safebooru.') }, settings);
     assert.deepEqual(calls.slice(1).map(call => call.auth), [null, null]);
+    assert.ok(calls.slice(1).every(call => !call.agent.includes('user #')));
     const response = await request({ ...data, url: 'https://danbooru.donmai.us/posts/4' }, settings);
     assert.equal(response.status, 502);
     assert.equal(calls.at(-1).redirect, 'manual');
@@ -123,6 +129,11 @@ test('Danbooru search credentials are scoped to the owner and never follow redir
 
 test('a source refusal distinguishes a confirmed challenge from a generic Cloudflare response', async () => {
   const old = globalThis.fetch;
+  const settings = {
+    danbooruRead: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }),
+    danbooruUserId: '12345',
+  };
+  const data = { mode: 'scan', url: 'https://danbooru.donmai.us/posts?tags=test_artist' };
   try {
     globalThis.fetch = async () => new Response('blocked', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
     let response = await scan();
@@ -130,6 +141,9 @@ test('a source refusal distinguishes a confirmed challenge from a generic Cloudf
     let { error } = await response.json();
     assert.match(error, /danbooru\.donmai\.us, HTTP 403, desafio de acesso confirmado/);
     assert.match(error, /Configure uma chave de API/);
+    response = await request(data, settings);
+    ({ error } = await response.json());
+    assert.match(error, /O desafio impediu a Íris de confirmar a autenticação/);
     globalThis.fetch = async () => new Response('permission', { status: 403, headers: { server: 'cloudflare' } });
     response = await scan();
     ({ error } = await response.json());
@@ -139,5 +153,8 @@ test('a source refusal distinguishes a confirmed challenge from a generic Cloudf
     ({ error } = await response.json());
     assert.match(error, /HTTP 401, pode exigir login ou permissão/);
     assert.match(error, /Configure uma chave de API/);
+    response = await request(data, settings);
+    ({ error } = await response.json());
+    assert.match(error, /O Danbooru recusou a autenticação/);
   } finally { globalThis.fetch = old; }
 });

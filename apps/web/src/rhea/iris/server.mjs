@@ -64,15 +64,21 @@ const fileTimeout = 60_000;
 const providerAgent = 'RHEA-Iris/1.0 (+https://github.com/indiolibanes/RHEA)';
 
 // Name the source and the kind of refusal so a blocked request is not mistaken for a code fault.
-function refusal(response, url, authenticated) {
+function refusal(response, url, requestHeaders) {
   const source = new URL(url);
   const host = source.hostname.replace(/^www\./, '');
   const challenge = response.headers.get('cf-mitigated') === 'challenge';
   let action = '';
-  if (source.origin === danbooru && !authenticated) {
-    action = ' Configure uma chave de API do Danbooru nesta instalação da Íris e tente novamente.';
-  } else if (source.origin === danbooru && !challenge) {
-    action = ' Confira se a chave de API está ativa e se a conta tem acesso ao conteúdo.';
+  if (source.origin === danbooru) {
+    if (!requestHeaders?.Authorization) {
+      action = ' Configure uma chave de API do Danbooru nesta instalação da Íris e tente novamente.';
+    } else if (challenge) {
+      action = ' O desafio impediu a Íris de confirmar a autenticação.';
+    } else if (response.status === 401) {
+      action = ' O Danbooru recusou a autenticação. Confira o nome de usuário e se a chave de API está ativa.';
+    } else {
+      action = ' Confira as permissões da chave de API e o acesso da conta ao conteúdo.';
+    }
   }
   return new IrisError(403, 'A fonte recusou o acesso a este conteúdo. (' + host + ', HTTP ' + response.status +
     (challenge ? ', desafio de acesso confirmado pela fonte' : ', pode exigir login ou permissão') + '.)' + action);
@@ -93,7 +99,7 @@ async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   if (response.ok) return response;
   await response.body?.cancel();
   if (response.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
-  if ([401, 403].includes(response.status)) throw refusal(response, url, Boolean(init.headers?.Authorization));
+  if ([401, 403].includes(response.status)) throw refusal(response, url, init.headers);
   if (response.status === 404) throw new IrisError(404, 'A fonte não encontrou esta página ou arquivo.');
   throw new IrisError(502, 'A fonte não disponibilizou o conteúdo solicitado.');
 }
@@ -124,8 +130,11 @@ function booruTitle(post) {
   return null;
 }
 
-async function scanBooru(url, before, signal, { hideAdult }, account) {
+async function scanBooru(url, before, signal, { hideAdult }, account, accountId) {
   const headers = url.origin === danbooru && account ? danbooruAuth(account) : undefined;
+  if (headers && /^[1-9]\d{0,15}$/.test(accountId)) {
+    headers['User-Agent'] = providerAgent + ' (user #' + accountId + ')';
+  }
   const read = path => providerJson(url.origin + path, signal, undefined, headers);
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
@@ -388,7 +397,7 @@ async function saveBooruFavorite(account, postId, signal) {
 
 // Hosts supply a verified Access subject and their existing private cookie key.
 export async function irisRequest(request, {
-  sub, secret, galleries, protectedDomains = '', sauceKey = '', danbooruRead, danbooruFavorites,
+  sub, secret, galleries, protectedDomains = '', sauceKey = '', danbooruRead, danbooruUserId = '', danbooruFavorites,
 } = {}) {
   if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
@@ -489,7 +498,7 @@ export async function irisRequest(request, {
       result = { ...collection, next };
     } else {
       result = gallery ? await scanGallery(gallery, data.before, request.signal)
-        : await scanBooru(page, data.before, request.signal, filters, danbooruAccount(danbooruRead, sub));
+        : await scanBooru(page, data.before, request.signal, filters, danbooruAccount(danbooruRead, sub), danbooruUserId);
     }
     const entries = await Promise.all(result.items.map(async item => {
       const { file, mediaKey, ...metadata } = item;
