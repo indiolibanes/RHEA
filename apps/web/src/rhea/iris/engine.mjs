@@ -28,6 +28,7 @@ export async function irisApi(data, signal, attempt = 0) {
       ? 'A hospedagem não respondeu a esta consulta (HTTP ' + response.status + '). Tente de novo em instantes.'
       : 'O servidor da Íris não respondeu como esperado (HTTP ' + response.status + ').'));
   error.status = response.status;
+  error.code = failure?.code;
   throw error;
 }
 

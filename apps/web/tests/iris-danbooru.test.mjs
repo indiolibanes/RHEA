@@ -158,3 +158,41 @@ test('a source refusal distinguishes a confirmed challenge from a generic Cloudf
     assert.match(error, /O Danbooru recusou a autenticação/);
   } finally { globalThis.fetch = old; }
 });
+
+test('Danbooru originals use the owner identification at the CDN without forwarding credentials', async () => {
+  const old = globalThis.fetch;
+  const settings = {
+    danbooruRead: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }),
+    danbooruUserId: '12345',
+  };
+  const requests = [];
+  const image = Uint8Array.of(0xff, 0xd8, 0xff, 0xd9);
+  let challenged = false;
+  globalThis.fetch = async (href, init) => {
+    const url = new URL(href);
+    if (url.hostname !== 'cdn.donmai.us') return Response.json([posts[0]]);
+    requests.push({ href, headers: new Headers(init.headers), redirect: init.redirect, credentials: init.credentials });
+    if (challenged) return new Response('blocked', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
+    return new Response(image, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  try {
+    const scanData = { mode: 'scan', url: 'https://danbooru.donmai.us/posts?tags=test_artist' };
+    const collection = await (await request(scanData, settings)).json();
+    const fileData = { mode: 'file', token: collection.items[0].token };
+    const response = await request(fileData, settings);
+    assert.equal(response.status, 200);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
+    assert.equal(requests[0].href, posts[0].file_url);
+    assert.match(requests[0].headers.get('User-Agent'), /RHEA-Iris\/.+\(user #12345\)$/);
+    assert.equal(requests[0].headers.get('Authorization'), null);
+    assert.equal(requests[0].credentials, 'omit');
+    assert.equal(requests[0].redirect, 'manual');
+    assert.equal((await request(fileData, { ...settings, sub: 'someone-else' })).status, 403);
+    assert.equal(requests.length, 1);
+    challenged = true;
+    const denied = await request(fileData, settings);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'danbooru_media_challenge');
+    assert.equal(requests.length, 2);
+  } finally { globalThis.fetch = old; }
+});

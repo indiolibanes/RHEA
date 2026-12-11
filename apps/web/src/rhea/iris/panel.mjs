@@ -931,6 +931,7 @@ async function prepareZip() {
   let sourceFavorites = favoriteSource.checked && collection.canFavoriteAtSource;
   let sourceFailures = 0;
   let lastFavoriteAt = 0;
+  let pausedByMediaChallenge = false;
   active = controller;
   phase = 'pack';
   progress.setAttribute('aria-label', 'Preparação do ZIP');
@@ -979,8 +980,10 @@ async function prepareZip() {
         if (zipError) throw zipError;
         const reason = error instanceof RangeError ? 'Limite de tamanho atingido.' : error.message;
         skipped.push({ nome: item.name, pagina: item.page, motivo: reason });
-        if ([401, 429].includes(error.status)) {
-          for (const rest of items.slice(index + 1)) skipped.push({ nome: rest.name, pagina: rest.page, motivo: reason });
+        pausedByMediaChallenge = error.code === 'danbooru_media_challenge';
+        if (pausedByMediaChallenge || [401, 429].includes(error.status)) {
+          const pendingReason = pausedByMediaChallenge ? 'Não solicitado após o bloqueio do servidor de mídias.' : reason;
+          for (const rest of items.slice(index + 1)) skipped.push({ nome: rest.name, pagina: rest.page, motivo: pendingReason });
           break;
         }
       } finally {
@@ -988,7 +991,9 @@ async function prepareZip() {
       }
     }
     if (!files.length) {
-      packStatus.textContent = 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
+      packStatus.textContent = pausedByMediaChallenge
+        ? 'O servidor de mídias do Danbooru bloqueou o download dos originais. Nenhum ZIP foi criado.'
+        : 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
       return;
     }
     signal.throwIfAborted();

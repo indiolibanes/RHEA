@@ -31,11 +31,16 @@ pages = {
     "bulk": {None: (1, 21, 20), 20: (21, 201, 200), 200: (201, 401, 400), 400: (401, 561, 560)},
 }
 calls = []
+file_calls = []
 
 
 def mock_iris(route):
     data = route.request.post_data_json
-    assert data["mode"] == "scan", "Non-scan requests should not be issued while selecting"
+    if data["mode"] == "file":
+        file_calls.append(data["token"])
+        route.fulfill(status=403, json={"error": "Desafio no servidor de mídia", "code": "danbooru_media_challenge"})
+        return
+    assert data["mode"] == "scan"
     query = data["url"].split("tags=")[-1]
     before = data.get("before")
     calls.append((query, before))
@@ -71,6 +76,12 @@ with sync_playwright() as playwright:
     expect(page.locator("#iris-status")).to_contain_text("Limite de 500 imagens por ZIP atingido")
     expect(page.locator("#iris-next")).to_be_visible()
     assert calls[2:] == [("bulk", None), ("bulk", 20), ("bulk", 200), ("bulk", 400)], calls
+    assert file_calls == [], file_calls
+    page.locator("#iris-rights").check()
+    page.locator("#iris-pack").click()
+    expect(page.locator("#iris-pack-status")).to_contain_text("Nenhum ZIP foi criado")
+    expect(page.locator("#iris-download")).to_be_hidden()
+    assert file_calls == ["fixture-1"], file_calls
     page.locator("#iris-select").click()
     expect(grid.locator("input:checked")).to_have_count(0)
     browser.close()

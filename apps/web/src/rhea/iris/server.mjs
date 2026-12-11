@@ -62,6 +62,8 @@ function mediaUrl(value, gallery, base) {
 const fileTimeout = 60_000;
 
 const providerAgent = 'RHEA-Iris/1.0 (+https://github.com/indiolibanes/RHEA)';
+const danbooruAgent = accountId => /^[1-9]\d{0,15}$/.test(accountId)
+  ? providerAgent + ' (user #' + accountId + ')' : providerAgent;
 
 // Name the source and the kind of refusal so a blocked request is not mistaken for a code fault.
 function refusal(response, url, requestHeaders) {
@@ -80,8 +82,10 @@ function refusal(response, url, requestHeaders) {
       action = ' Confira as permissões da chave de API e o acesso da conta ao conteúdo.';
     }
   }
-  return new IrisError(403, 'A fonte recusou o acesso a este conteúdo. (' + host + ', HTTP ' + response.status +
+  const error = new IrisError(403, 'A fonte recusou o acesso a este conteúdo. (' + host + ', HTTP ' + response.status +
     (challenge ? ', desafio de acesso confirmado pela fonte' : ', pode exigir login ou permissão') + '.)' + action);
+  if (source.origin === booruMedia && challenge) error.code = 'danbooru_media_challenge';
+  return error;
 }
 
 async function upstream(url, accept, signal, limit = 18_000, init = {}) {
@@ -132,9 +136,7 @@ function booruTitle(post) {
 
 async function scanBooru(url, before, signal, { hideAdult }, account, accountId) {
   const headers = url.origin === danbooru && account ? danbooruAuth(account) : undefined;
-  if (headers && /^[1-9]\d{0,15}$/.test(accountId)) {
-    headers['User-Agent'] = providerAgent + ' (user #' + accountId + ')';
-  }
+  if (headers) headers['User-Agent'] = danbooruAgent(accountId);
   const read = path => providerJson(url.origin + path, signal, undefined, headers);
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
@@ -279,10 +281,13 @@ function matchesImageType(bytes, type) {
   return text.slice(4, 8) === 'ftyp' && /avi[fs]/.test(text.slice(8));
 }
 
-async function downloadFile(file, signal, network, referer) {
+async function downloadFile(file, signal, network, { referer, userAgent } = {}) {
   const accept = 'image/avif,image/gif,image/jpeg,image/png,image/webp';
+  const requestHeaders = {};
+  if (referer) requestHeaders.Referer = referer;
+  if (userAgent) requestHeaders['User-Agent'] = userAgent;
   const upstreamResponse = network ? (await network.read(file, accept, signal, undefined, fileTimeout)).response
-    : await upstream(file.href, accept, signal, fileTimeout, referer ? { headers: { Referer: referer } } : {});
+    : await upstream(file.href, accept, signal, fileTimeout, { headers: requestHeaders });
   if (!upstreamResponse.ok) {
     await upstreamResponse.body?.cancel();
     if (upstreamResponse.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
@@ -454,12 +459,15 @@ export async function irisRequest(request, {
         const work = page && pixivSource(page)?.work;
         const file = pixivOriginal(item.file, work);
         if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
-        return await downloadFile(file, request.signal, null, page.href);
+        return await downloadFile(file, request.signal, null, { referer: page.href });
       }
       const gallery = page && galleryFor(page, galleries);
       const file = page && (gallery || boorus.has(page.origin)) && mediaUrl(item.file, gallery);
       if (!file) throw new IrisError(403, 'A seleção expirou. Analise o endereço novamente.');
-      return await downloadFile(file, request.signal);
+      // The CDN gets the same truthful client identification as the API, with no API credentials.
+      const userAgent = !gallery && page.origin === danbooru && file.origin === booruMedia && danbooruAccount(danbooruRead, sub)
+        ? danbooruAgent(danbooruUserId) : undefined;
+      return await downloadFile(file, request.signal, null, { userAgent });
     }
     if (data?.mode === 'identify') {
       const item = await verify(key, sub, data.token);
@@ -516,7 +524,7 @@ export async function irisRequest(request, {
     return json({ ...result, items, hiddenKeys, filtered: (result.filtered ?? 0) + hiddenKeys.length,
       canFavoriteAtSource: Boolean(account && page.origin === danbooru && !gallery) });
   } catch (error) {
-    if (error instanceof IrisError) return json({ error: error.message }, error.status);
+    if (error instanceof IrisError) return json({ error: error.message, code: error.code }, error.status);
     if (error instanceof RangeError) return json({ error: 'O conteúdo ultrapassou o limite de tamanho da Íris.' }, 413);
     return json({ error: 'A Íris não conseguiu concluir a leitura da fonte.' }, 502);
   }
