@@ -63,6 +63,16 @@ const fileTimeout = 60_000;
 
 const providerAgent = 'RHEA-Iris/1.0 (+https://github.com/indiolibanes/RHEA)';
 
+// Name the source and the kind of refusal so a blocked request is not mistaken for a code fault.
+function refusal(response, url) {
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  const automated = Boolean(response.headers.get('cf-mitigated')) ||
+    (response.status === 403 && /cloudflare/i.test(response.headers.get('server') ?? ''));
+  return new IrisError(403, 'A fonte recusou o acesso a este conteúdo. (' + host + ', HTTP ' + response.status +
+    (automated ? ', proteção contra acesso automatizado' : ', pode exigir login ou permissão') +
+    '.) A Íris não contorna bloqueios das fontes.');
+}
+
 async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   const timeout = AbortSignal.timeout(limit);
   let response;
@@ -78,7 +88,7 @@ async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   if (response.ok) return response;
   await response.body?.cancel();
   if (response.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
-  if ([401, 403].includes(response.status)) throw new IrisError(403, 'A fonte recusou o acesso a este conteúdo.');
+  if ([401, 403].includes(response.status)) throw refusal(response, url);
   if (response.status === 404) throw new IrisError(404, 'A fonte não encontrou esta página ou arquivo.');
   throw new IrisError(502, 'A fonte não disponibilizou o conteúdo solicitado.');
 }
