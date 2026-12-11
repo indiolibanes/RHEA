@@ -40,3 +40,15 @@ test('Danbooru filters apply to list and single posts, preserving source tags', 
     assert.deepEqual((await response.json()).items, []);
   } finally { globalThis.fetch = old; }
 });
+
+test('the 60 MB limit accepts the boundary and excludes larger files', async () => {
+  const old = globalThis.fetch;
+  const atLimit = { ...makePost(8, 'g'), file_size: 60_000_000 };
+  const oversized = { ...makePost(7, 'g'), file_size: 60_000_001 };
+  globalThis.fetch = async () => Response.json([atLimit, oversized]);
+  try {
+    const body = await (await scan()).json();
+    assert.ok(body.items[0].token);
+    assert.equal(body.items[1].token, null);
+  } finally { globalThis.fetch = old; }
+});

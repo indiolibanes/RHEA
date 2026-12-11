@@ -96,11 +96,11 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
           <section id="iris-results" aria-labelledby="iris-source" hidden>
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">
-              <button type="button" class="editorial-action" id="iris-select">Selecionar todas</button>
+              <button type="button" class="editorial-action" id="iris-select">Selecionar até 500</button>
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
-            <p class="meta muted" id="iris-limits">Até 200 itens por consulta; os próximos resultados mantêm sua seleção. Limites: 64 MiB por arquivo e 2 GiB por ZIP. Arquivos grandes exigem espaço e memória disponíveis no aparelho.</p>
+            <p class="meta muted" id="iris-limits">Até 200 itens por consulta; os próximos resultados mantêm sua seleção. Limites: 500 imagens e 2 GiB por ZIP, 60 MB por imagem. Arquivos grandes exigem espaço e memória disponíveis no aparelho.</p>
             <details class="iris-names" open>
               <summary>Nomes automáticos</summary>
               <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título que o autor deu a ela. Sem título, a Íris procura a mesma arte no IQDB e no SauceNAO (via Danbooru) e depois compara a imagem com a sua pasta Shaft. O nome que você digitar em uma imagem sempre vale mais.</p>
