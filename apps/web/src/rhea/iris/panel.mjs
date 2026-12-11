@@ -12,6 +12,8 @@ import { shaftHints, shaftStatus, shaftSuggestions, updateShaft } from './shaft-
 const find = name => document.getElementById('iris-' + name);
 const form = find('form');
 const field = find('url');
+const hideAdult = find('hide-adult');
+const hideAi = find('hide-ai');
 const scanButton = find('scan');
 const grid = find('grid');
 const status = find('status');
@@ -77,7 +79,7 @@ function updateSelection() {
 
 function updateControls() {
   const busy = Boolean(active);
-  field.disabled = scanButton.disabled = next.disabled = rights.disabled = busy;
+  field.disabled = scanButton.disabled = next.disabled = rights.disabled = hideAdult.disabled = hideAi.disabled = busy;
   model.disabled = tags.disabled = hintsField.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
   packCancel.hidden = !busy || phase === 'scan';
@@ -95,18 +97,22 @@ const api = irisApi;
 // Gallery keys are long UUIDs: keep the start and the ending (size and extension).
 const shortName = name => name.length > 30 ? name.slice(0, 10) + '…' + name.slice(-16) : name;
 
-function showCollection(value) {
-  collection = value;
-  selected.clear();
-  controls.clear();
-  nameFields.clear();
-  candidates.clear();
-  for (const image of previews.values()) if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src);
-  previews.clear();
-  analyzeStatus.textContent = '';
+function showCollection(value, append = false) {
+  if (append && collection) {
+    collection = { ...value, items: [...collection.items, ...value.items] };
+  } else {
+    collection = value;
+    selected.clear();
+    controls.clear();
+    nameFields.clear();
+    candidates.clear();
+    for (const image of previews.values()) if (image.src.startsWith('blob:')) URL.revokeObjectURL(image.src);
+    previews.clear();
+    analyzeStatus.textContent = '';
+    grid.replaceChildren();
+  }
   rights.checked = false;
-  grid.replaceChildren();
-  for (const item of collection.items) {
+  for (const item of value.items) {
     const card = document.createElement('li');
     const title = item.title || item.name;
     const image = document.createElement('img');
@@ -174,9 +180,9 @@ async function scan(url, before) {
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
     controller.signal.throwIfAborted();
     lastScanAt = Date.now();
-    const response = await api({ mode: 'scan', url, before }, controller.signal);
+    const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked }, controller.signal);
     const value = await response.json();
-    showCollection(value);
+    showCollection(value, Boolean(before));
     const changed = galleryKey(sourceUrl) !== galleryKey(url);
     sourceUrl = url;
     if (changed && !before) loadHints();
@@ -817,7 +823,8 @@ async function prepareZip() {
         files.push({ arquivo: name, nome_original: item.name, identificacao: custom ? {
           nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
           vistas_concordantes: suggestion?.views ?? null,
-        } : null, autoria: item.credit || null, pagina: item.page, fonte: item.source, bytes: bytes.byteLength });
+        } : null, autoria: item.credit || null, pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
+        classificacao: item.rating ?? null, bytes: bytes.byteLength });
       } catch (error) {
         signal.throwIfAborted();
         if (zipError) throw zipError;
@@ -866,6 +873,12 @@ async function prepareZip() {
 form.addEventListener('submit', event => {
   event.preventDefault();
   if (!active) scan(field.value.trim(), null);
+});
+for (const filter of [hideAdult, hideAi]) filter.addEventListener('change', () => {
+  if (!active && sourceUrl) {
+    showCollection({ label: '', items: [], next: null });
+    void scan(sourceUrl, null);
+  }
 });
 next.addEventListener('click', () => {
   if (!active && collection?.next) scan(sourceUrl, collection.next);
