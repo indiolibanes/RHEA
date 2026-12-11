@@ -3,6 +3,7 @@ import { host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, maxZipItems, readBytes } from './limits.mjs';
 import { archiveFolders, safeName, zipEntryName } from './archive.mjs';
 import { mergeHistory, readHistory, recordHistory } from './history.mjs';
+import { mountFollowing } from './following.mjs';
 import { mergeContent } from './content.mjs';
 import { galleryTitle, imageNameStem, needsImageName } from './naming.mjs';
 import { maxHints, parseHints } from './shaft-match.mjs';
@@ -69,6 +70,16 @@ const maxPagesPerSelection = 20;
 const selected = new Set();
 const controls = new Map();
 const eligible = () => collection?.items.filter(item => item.token) ?? [];
+const following = mountFollowing({
+  storage: host.storage, api: irisApi, pause, readHistory,
+  getFilters: () => ({ hideAdult: hideAdult.checked, hideAi: hideAi.checked }),
+  isBusy: () => Boolean(active),
+  open(url) {
+    if (active) return;
+    field.value = url;
+    void scan(url, null);
+  },
+});
 const moreDanbooru = () => collection?.platform === 'danbooru' && Boolean(collection.next);
 const shouldClearSelection = () => selected.size > 0 && (selected.size === maxZipItems ||
   (!moreDanbooru() && selected.size === controls.size));
@@ -111,6 +122,7 @@ function updateControls() {
     row.apply.disabled = busy || !candidates.has(token);
   }
   for (const control of controls.values()) control.disabled = busy;
+  following.syncControls();
   updateSelection();
 }
 
@@ -182,7 +194,9 @@ function showCollection(value, append = false) {
       }
       return false;
     });
-    collection = { ...value, items: [...existing.values(), ...incoming] };
+    const follow = collection.follow?.url === value.follow?.url && collection.follow?.latestId > value.follow?.latestId
+      ? collection.follow : value.follow;
+    collection = { ...value, follow, items: [...existing.values(), ...incoming] };
   } else {
     collection = value;
     selected.clear();
@@ -263,6 +277,7 @@ function showCollection(value, append = false) {
   }
   const heading = find('source');
   heading.textContent = collection.label;
+  following.setSource(collection.follow ?? null);
   next.hidden = !collection.next;
   find('results').hidden = !collection.items.length && !collection.next;
   if (!append) heading.focus();
@@ -1031,6 +1046,7 @@ form.addEventListener('submit', event => {
   if (!active) scan(field.value.trim(), null);
 });
 for (const filter of [hideAdult, hideAi]) filter.addEventListener('change', () => {
+  following.refreshView();
   if (!active && sourceUrl) {
     showCollection({ label: '', items: [], next: null });
     void scan(sourceUrl, null);
@@ -1079,7 +1095,7 @@ function applySelection(wanted) {
 }
 download.addEventListener('click', () => {
   if (download.hidden || !downloadUrl || !readyHistory.length) return;
-  void saveHistory(readyHistory, { downloadAt: Date.now() });
+  void saveHistory(readyHistory, { downloadAt: Date.now() }).then(() => following.syncHistory());
   updateSelection();
 });
 rights.addEventListener('change', () => {
