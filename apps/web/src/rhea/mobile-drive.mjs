@@ -1,10 +1,13 @@
 import { DriveError, driveRequest, folderType, publicFile, requireName, validId } from './drive-files.mjs';
 import { serveRaster } from './image-catalog-drive.mjs';
+import { readBytes } from './iris/limits.mjs';
+import { appendSourceLinks, descriptionSources, filenameSource, illustrationCollection, illustrationRootName,
+  manifestSources, normalizedFolderName } from './illustration-sources.mjs';
 
 const api = 'https://www.googleapis.com/drive/v3';
 const fields = 'id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents,version,trashed,starred,ownedByMe,driveId,appProperties,' +
   'hasThumbnail,imageMediaMetadata(width,height),' +
-  'capabilities(canAddChildren,canMoveItemWithinDrive,canRename,canTrash,canUntrash,canCopy,canDownload)';
+  'capabilities(canEdit,canAddChildren,canMoveItemWithinDrive,canRename,canTrash,canUntrash,canCopy,canDownload)';
 const shortcutType = 'application/vnd.google-apps.shortcut';
 const rasterTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
 const thumbnailLimit = 2 * 1024 ** 2;
@@ -278,7 +281,91 @@ export function mobileDrive(token, fetcher = fetch) {
     return true;
   }
 
-  async function trash({ fileId, version, trashed = true }) {
+  async function illustrationSources(imageFile, rootId) {
+    const trail = [];
+    const seen = new Set([imageFile.id]);
+    let node = imageFile;
+    let relativePath = imageFile.name;
+    while (trail.length < 12 && node.parents?.length === 1) {
+      const parent = await file(node.parents[0]);
+      if (parent.trashed || parent.mimeType !== folderType || seen.has(parent.id)) break;
+      if (parent.id === rootId) {
+        const collection = node === imageFile ? null : illustrationCollection(node.name);
+        if (collection && normalizedFolderName(parent.name) === normalizedFolderName(illustrationRootName)) {
+          const links = descriptionSources(imageFile.description);
+          const inferred = filenameSource(imageFile.name, collection, trail[0].folder.name);
+          if (inferred) links.push(inferred);
+          let manifestsRead = 0;
+          for (const { folder, path } of trail) {
+            for (const manifest of await matches(folder.id, 'origens.json')) {
+              if (manifest.mimeType === folderType || manifest.mimeType === shortcutType) continue;
+              if (++manifestsRead > 6) throw new DriveError(409, 'Há muitos manifestos de origens no caminho desta imagem.');
+              const response = await driveRequest(api + '/files/' + id(manifest.id) + '?alt=media&supportsAllDrives=true', token, {}, fetcher);
+              try {
+                const bytes = await readBytes(response, 8 * 1024 ** 2, AbortSignal.timeout(10_000));
+                links.push(...manifestSources(JSON.parse(await bytes.text()), path));
+              } catch {
+                throw new DriveError(409, 'Não foi possível validar o manifesto de origens da Íris. Revise origens.json.');
+              }
+            }
+          }
+          return links;
+        }
+        break;
+      }
+      seen.add(parent.id);
+      trail.push({ folder: parent, path: relativePath });
+      relativePath = parent.name + '/' + relativePath;
+      node = parent;
+    }
+    throw new DriveError(409, 'A ilustração saiu de uma das coleções de Illusts. Atualize a comparação.');
+  }
+
+  async function trashDuplicate(fileId, version, { rootId, parent, keeperId, keeperVersion, keeperParent }) {
+    [fileId, rootId, parent, keeperId, keeperParent].forEach(value => id(value));
+    if (fileId === keeperId) throw new DriveError(400, 'Escolha arquivos diferentes para manter e descartar.');
+    const detailFields = { fields: fields + ',description', supportsAllDrives: 'true' };
+    const detail = value => read('/files/' + value, detailFields);
+    const unchanged = (meta, expected, folder) => expected && meta.version === expected && !meta.trashed &&
+      rasterTypes.has(meta.mimeType) && meta.parents?.length === 1 && meta.parents[0] === folder;
+    const verify = (meta, expected, folder) => {
+      if (!unchanged(meta, expected, folder)) throw new DriveError(409, 'Um dos arquivos mudou desde a prévia. Atualize a comparação.');
+    };
+
+    const [copy, keeper] = await Promise.all([detail(fileId), detail(keeperId)]);
+    verify(copy, version, parent);
+    verify(keeper, keeperVersion, keeperParent);
+    if (!copy.capabilities?.canTrash) throw new DriveError(403, 'O Drive não permite enviar esta cópia à lixeira.');
+    const origins = (await Promise.all([illustrationSources(keeper, rootId), illustrationSources(copy, rootId)])).flat();
+    const before = keeper.description ?? '';
+    const description = appendSourceLinks(before, origins);
+    const [latest, latestCopy] = await Promise.all([detail(keeperId), file(fileId)]);
+    verify(latest, keeperVersion, keeperParent);
+    verify(latestCopy, version, parent);
+    let confirmedVersion = keeperVersion;
+    if (description !== before) {
+      if (!latest.capabilities?.canEdit) throw new DriveError(403, 'O Drive não permite preservar os links na cópia mantida.');
+      if (new TextEncoder().encode(description).byteLength > 8192) {
+        throw new DriveError(409, 'A descrição ficou grande demais para guardar todas as origens.');
+      }
+      const updated = await read('/files/' + keeperId, detailFields, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description }),
+      });
+      confirmedVersion = updated.version;
+    }
+    const retained = await detail(keeperId);
+    if (!unchanged(retained, confirmedVersion, keeperParent) || retained.md5Checksum !== keeper.md5Checksum ||
+        retained.size !== keeper.size || retained.mimeType !== keeper.mimeType || (retained.description ?? '') !== description) {
+      throw new DriveError(409, 'O Drive não confirmou a cópia a manter com todos os links de origem.');
+    }
+    return { file: await trash({ fileId, version }), keeper: result(retained) };
+  }
+
+  async function trash({ fileId, version, trashed = true, duplicate }) {
+    if (duplicate !== undefined) {
+      if (!duplicate || typeof duplicate !== 'object' || trashed !== true) throw new DriveError(400, 'Pedido de limpeza inválido.');
+      return trashDuplicate(fileId, version, duplicate);
+    }
     if (typeof trashed !== 'boolean') throw new DriveError(400, 'Informe se o item vai para a lixeira ou volta dela.');
     const original = await file(id(fileId));
     if (original.trashed === trashed) return result(original);
@@ -346,7 +433,7 @@ export function mobileDrive(token, fetcher = fetch) {
       fields: fields + ',owners(displayName),lastModifyingUser(displayName),description', supportsAllDrives: 'true',
     });
     return { ...result(meta), owner: text(meta.owners?.[0]?.displayName), modifiedBy: text(meta.lastModifyingUser?.displayName),
-      description: text(meta.description, 500) };
+      description: text(meta.description, 500), originLinks: descriptionSources(meta.description).slice(0, 100) };
   }
 
   // Image bytes for the grid, the viewer and the local recognition models. Never a link to a Google URL.

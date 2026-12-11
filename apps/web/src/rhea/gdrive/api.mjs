@@ -62,6 +62,8 @@ export function driveClient() {
     rename: (file, name) => write('-rename', { folder: file.parent ?? 'root', fileId: file.id, version: file.version, name }),
     move: (file, destination, folder = file.parent) => write('-move', { folder, fileId: file.id, version: file.version, destination }),
     trash: (file, trashed = true) => write('-trash', { fileId: file.id, version: file.version, trashed }),
+    trashDuplicate: (file, keeper, rootId) => write('-trash', { fileId: file.id, version: file.version,
+      duplicate: { rootId, parent: file.parent, keeperId: keeper.id, keeperVersion: keeper.version, keeperParent: keeper.parent } }),
     star: (file, starred) => write('-star', { fileId: file.id, starred }),
     copy: (file, name) => write('-copy', { fileId: file.id, version: file.version, ...(name && { name }) }),
     createFolder: (parent, name) => write('-folder', { parent, name }),

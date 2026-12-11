@@ -1,9 +1,10 @@
 import { duplicateGroups } from '../image-catalog.mjs';
 import { fingerprintDistance, imageFingerprint } from '../image-fingerprint.mjs';
 import { describeFingerprint, reviewDuplicates } from '../image-review.mjs';
-import { shaftFingerprints, shaftFolderName } from '../iris/shaft-index.mjs';
+import { shaftFingerprints } from '../iris/shaft-index.mjs';
+import { illustrationRootName, illustrationCollections, illustrationCollection, normalizedFolderName } from '../illustration-sources.mjs';
 
-const sources = [shaftFolderName, 'Danbooru'];
+const sourceOrder = new Map(illustrationCollections.map((name, index) => [name, index]));
 const folderType = 'application/vnd.google-apps.folder';
 const maxImages = 20_000;
 const maxPages = 2_000;
@@ -11,7 +12,7 @@ const visual = file => file.preview && file.mimeType !== 'image/gif';
 const dimensions = file => file.width && file.height;
 const pixels = file => dimensions(file) ? file.width * file.height : 0;
 const isPng = file => file.mimeType === 'image/png';
-const crossSource = files => new Set(files.map(file => file.source)).size === sources.length;
+const crossSource = files => new Set(files.map(file => file.source)).size > 1;
 
 async function* paged(client, query, scan) {
   const seen = new Set();
@@ -28,25 +29,42 @@ async function* paged(client, query, scan) {
   } while (page);
 }
 
-async function findSource(client, source, scan) {
-  const matches = new Map();
-  for await (const files of paged(client, { search: source, kind: 'folder' }, scan)) {
+async function findLibrary(client, scan) {
+  const candidates = new Map();
+  for await (const files of paged(client, { search: illustrationRootName, kind: 'folder' }, scan)) {
     for (const file of files) {
-      if (file.mimeType === folderType && file.name.trim().toLowerCase() === source.toLowerCase()) matches.set(file.id, file);
+      if (file.mimeType === folderType && normalizedFolderName(file.name) === normalizedFolderName(illustrationRootName)) {
+        candidates.set(file.id, file);
+      }
     }
   }
-  if (matches.size > 1) throw new Error('Há mais de uma pasta chamada ' + source + '. Deixe um único resultado com esse nome no Drive.');
-  return [...matches.values()][0];
+  const libraries = [];
+  for (const root of candidates.values()) {
+    const children = new Map();
+    for await (const files of paged(client, { folder: root.id, kind: 'folder' }, scan)) {
+      for (const file of files) {
+        const source = file.mimeType === folderType && file.parent === root.id && illustrationCollection(file.name);
+        if (!source) continue;
+        if (children.has(source) && children.get(source).id !== file.id) {
+          throw new Error('Há mais de uma pasta ' + source + ' dentro de ' + illustrationRootName + '.');
+        }
+        children.set(source, { ...file, source, path: root.name + '/' + file.name });
+      }
+    }
+    if (children.size) libraries.push({ root, children });
+  }
+  if (libraries.length > 1) throw new Error('Mais de uma pasta Illusts contém coleções de ilustrações.');
+  return libraries[0];
 }
 
 async function listImages(client, roots, scan, onStep) {
-  const queue = roots.map((root, index) => ({ ...root, source: sources[index], path: root.name }));
+  const queue = [...roots];
   const folders = new Map();
   const images = new Map();
   for (const folder of queue) {
     if (folders.has(folder.id)) {
       if (folders.get(folder.id) === folder.source) continue;
-      throw new Error('As pastas Shaft e Danbooru precisam ter árvores separadas.');
+      throw new Error('As coleções de Illusts precisam ter árvores separadas.');
     }
     folders.set(folder.id, folder.source);
     onStep('Lendo ' + folder.path + ' · ' + images.size + ' imagens encontradas…');
@@ -71,15 +89,19 @@ function bestCopy(files, exact) {
       if (pixels(a) !== pixels(b)) return pixels(b) - pixels(a);
       if (isPng(a) !== isPng(b)) return Number(isPng(b)) - Number(isPng(a));
     }
+    if ((a.source === 'Portfolio') !== (b.source === 'Portfolio')) {
+      return Number(b.source === 'Portfolio') - Number(a.source === 'Portfolio');
+    }
     if (Boolean(a.starred) !== Boolean(b.starred)) return Number(Boolean(b.starred)) - Number(Boolean(a.starred));
-    if (a.source !== b.source) return a.source === shaftFolderName ? -1 : 1;
+    if (a.source !== b.source) return sourceOrder.get(a.source) - sourceOrder.get(b.source);
     return a.id.localeCompare(b.id);
   });
   const [keeper, runnerUp] = ranked;
   const reason = exact ? 'Mesmo conteúdo (MD5 e tamanho)'
     : pixels(keeper) > pixels(runnerUp) ? 'Maior resolução'
       : isPng(keeper) && !isPng(runnerUp) ? 'PNG na mesma resolução'
-        : 'Qualidade equivalente pelos dados do Drive';
+        : keeper.source === 'Portfolio' && runnerUp.source !== 'Portfolio' ? 'Qualidade equivalente · origem direta do artista'
+          : 'Qualidade equivalente pelos dados do Drive';
   return { keeper, copies: ranked.slice(1), exact, reason };
 }
 
@@ -128,17 +150,17 @@ function planGroups(groups, samples) {
 
 export async function scanIllustrationDuplicates(client, { signal, onStep, fingerprint = imageFingerprint, cached = shaftFingerprints }) {
   const scan = { signal, pages: 0 };
-  onStep('Localizando Shaft e Danbooru…');
-  const roots = [];
-  for (const source of sources) {
-    const root = await findSource(client, source, scan);
-    if (!root) return { missing: source, rows: [], total: 0, skipped: 0 };
-    roots.push(root);
-  }
-  const images = await listImages(client, roots, scan, onStep);
+  onStep('Localizando o acervo Illusts…');
+  const library = await findLibrary(client, scan);
+  if (!library) return { missingRoot: true, rows: [], total: 0, skipped: 0 };
+  const images = await listImages(client, library.children.values(), scan, onStep);
+  const populated = new Set(images.map(file => file.source));
+  const missing = illustrationCollections.filter(source => !populated.has(source));
+  const summary = { rootId: library.root.id, total: images.length, missing };
+  if (populated.size < 2) return { ...summary, rows: [], skipped: 0 };
+
   const groups = groupCopies(images);
   const representatives = groups.map(group => bestCopy(group, true).keeper);
-  if (!crossSource(images)) return { rows: [], total: images.length, empty: sources.find(source => !images.some(file => file.source === source)) };
 
   const queue = representatives.filter(visual);
   const samples = await cached(queue);
@@ -155,34 +177,28 @@ export async function scanIllustrationDuplicates(client, { signal, onStep, finge
       skipped++;
     }
   }
-  return { rows: planGroups(groups, samples), total: images.length, skipped };
+  return { ...summary, rows: planGroups(groups, samples), skipped };
 }
 
-function unchanged(now, before) {
-  return before.version && now.version === before.version && now.parent === before.parent &&
-    now.image && !now.trashed && now.id === before.id;
-}
-
-export async function trashIllustrationDuplicates(client, rows, { signal, onStep, onResult }) {
+export async function trashIllustrationDuplicates(client, rootId, rows, { signal, onStep, onResult }) {
   const total = rows.reduce((sum, row) => sum + row.copies.length, 0);
   let done = 0;
   for (const { keeper, copies } of rows) {
+    let retained = keeper;
     for (const copy of copies) {
       signal.throwIfAborted();
-      onStep('Verificando cópias · ' + (++done) + ' de ' + total + '…');
+      onStep('Preservando origens e verificando cópias · ' + (++done) + ' de ' + total + '…');
       try {
-        const current = await client.info(copy.id);
-        if (current.trashed) continue;
-        const retained = await client.info(keeper.id);
-        signal.throwIfAborted();
-        if (!unchanged(retained, keeper) || !unchanged(current, copy) || !current.can?.trash) {
-          throw new Error('Os arquivos ou as permissões mudaram desde a prévia.');
+        const outcome = await client.trashDuplicate(copy, retained, rootId);
+        if (!outcome.file?.trashed || outcome.keeper?.id !== retained.id || !outcome.keeper.version) {
+          throw new Error('O Drive não confirmou a preservação da cópia e de suas origens.');
         }
-        onResult({ file: await client.trash(copy) });
+        retained = outcome.keeper;
+        onResult({ file: outcome.file });
       } catch (error) {
         signal.throwIfAborted();
         onResult({ file: copy, error });
-        if ([0, 401, 429, 503].includes(error.status)) return;
+        if ([0, 401, 429, 502, 503].includes(error.status)) return;
       }
     }
   }
