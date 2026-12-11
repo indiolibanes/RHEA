@@ -3,6 +3,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
 from threading import Thread
+from time import time
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -21,7 +22,8 @@ base = f"http://127.0.0.1:{server.server_port}"
 def items(start, end):
     return [
         {"name": f"illustration-{i}.png", "token": f"fixture-{i}", "historyKey": f"fixture-{i}",
-         "page": f"https://danbooru.donmai.us/posts/{i}", "title": f"Illustration {i}"}
+         "page": f"https://danbooru.donmai.us/posts/{i}", "title": f"Illustration {i}", "postId": i,
+         "postedAt": int(time() * 1000), "adult": False}
         for i in range(start, end)
     ]
 
@@ -32,6 +34,7 @@ pages = {
 }
 calls = []
 file_calls = []
+watch_calls = []
 
 
 def mock_iris(route):
@@ -42,10 +45,18 @@ def mock_iris(route):
         return
     assert data["mode"] == "scan"
     query = data["url"].split("tags=")[-1]
+    if "after" in data:
+        watch_calls.append(data["after"])
+        new = items(41, 43) if data["after"] == 40 else []
+        if new:
+            new[1]["adult"] = True
+        route.fulfill(json={"items": new, "follow": {"tag": query, "url": data["url"], "latestId": 42}})
+        return
     before = data.get("before")
     calls.append((query, before))
     start, end, more = pages[query][before]
     route.fulfill(json={"platform": "danbooru", "label": f"Danbooru · {query}", "next": more,
+                        "follow": {"tag": query, "url": data["url"], "latestId": 40 if query == "scroll" else 560},
                         "filtered": 2, "items": items(start, end)})
 
 
@@ -69,6 +80,19 @@ with sync_playwright() as playwright:
     expect(grid.locator("input:checked")).to_have_count(1)
     expect(page.locator("#iris-next")).to_be_hidden()
     assert calls == [("scroll", None), ("scroll", 20)], calls
+    page.locator("#iris-follow").click()
+    expect(page.locator("#iris-following-status")).to_contain_text("Agora acompanhando scroll")
+    page.locator("#iris-following-update").click()
+    expect(page.locator("#iris-following-grid li")).to_have_count(1)
+    expect(page.locator("#iris-following-grid")).to_contain_text("Illustration 41")
+    assert watch_calls == [40], watch_calls
+    page.locator("#iris-following-seen").click()
+    expect(page.locator("#iris-following-grid li")).to_have_count(0)
+    page.reload()
+    page.locator("#iris-following-title").click()
+    expect(page.locator("#iris-following-tags")).to_contain_text("scroll")
+    expect(page.locator("#iris-following-status")).to_contain_text("Nenhuma ilustração nova")
+    assert watch_calls == [40, 42], watch_calls
 
     search("bulk")
     page.locator("#iris-select").click()

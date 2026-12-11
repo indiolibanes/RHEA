@@ -196,3 +196,31 @@ test('Danbooru originals use the owner identification at the CDN without forward
     assert.equal(requests.length, 2);
   } finally { globalThis.fetch = old; }
 });
+
+test('Danbooru follows request posts after the last seen ID without changing archive pagination', async () => {
+  const old = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async href => {
+    const url = new URL(href);
+    requests.push(url);
+    if (url.searchParams.get('page') === 'a20') {
+      return Response.json([{ ...makePost(22, 'g'), created_at: '2026-12-11T22:00:00Z' },
+        { ...makePost(21, 'g'), is_deleted: true }, makePost(20, 'g')]);
+    }
+    return Response.json([makePost(20, 'g')]);
+  };
+  try {
+    const source = 'https://danbooru.donmai.us/posts?tags=test_artist';
+    const first = await (await scan({}, source)).json();
+    assert.deepEqual(first.follow, { tag: 'test_artist', url: source, latestId: 20 });
+    const newest = await (await scan({ after: first.follow.latestId }, source)).json();
+    assert.equal(requests[1].searchParams.get('page'), 'a20');
+    assert.equal(newest.follow.latestId, 22);
+    assert.equal(newest.next, null);
+    assert.deepEqual(newest.items.map(item => [item.postId, item.postedAt]), [[22, Date.parse('2026-12-11T22:00:00Z')]]);
+    assert.equal(newest.items[0].token, undefined);
+    assert.equal((await scan({ after: 20, before: 23 }, source)).status, 400);
+    assert.equal((await scan({ after: 20 }, 'https://example.org/gallery')).status, 400);
+    assert.equal(requests.length, 2);
+  } finally { globalThis.fetch = old; }
+});
