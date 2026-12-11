@@ -327,7 +327,8 @@ test('legacy relay credentials stay bound to the original link while a relay bea
 });
 
 test('preparation is limited per Access subject and new grant alerts are visible to owners only', async t => {
-  t.mock.method(Date, 'now', () => Math.floor(googleFor['subject-a'].exp / 3600) * 3_600_000);
+  const hourStart = Math.floor(timestamp() / 3600) * 3_600_000;
+  t.mock.method(Date, 'now', () => hourStart);
   const env = environment(t);
   await linked(env);
   const connectA = await connect(env, 'subject-a');
