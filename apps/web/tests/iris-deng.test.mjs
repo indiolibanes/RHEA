@@ -24,10 +24,9 @@ async function withGallery(run) {
     handlers = new Map();
     on(selector, handler) { this.handlers.set(selector, handler); return this; }
     transform(response) {
-      for (const [selector, handler] of this.handlers) {
-        assert.equal(selector, 'img[data-image]');
-        for (const file of files) handler.element({ getAttribute: name => ({ 'data-image': file, alt: 'Work' })[name] ?? null });
-      }
+      const handler = this.handlers.get('img[data-image]');
+      assert.ok(handler);
+      for (const file of files) handler.element({ getAttribute: name => ({ 'data-image': file, alt: 'Work' })[name] ?? null });
       return response;
     }
   };
