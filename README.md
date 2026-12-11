@@ -13,9 +13,9 @@
 
 # RHEA
 
-**A self-hosted workspace for private, custom digital libraries that you organize and manage.**
+**A self-hosted workspace for private, custom digital libraries you organize and manage. Diverse specialized libraries.**
 
-RHEA helps you organize private, custom digital libraries that you manage yourself, across Google Drive, MEGA and Telegram. It combines flexible file organization, an optional specialist anime library (with MyAnimeList as its default metadata provider), controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for assistants you authorize.
+RHEA helps you organize private, custom digital libraries that you manage yourself, across Google Drive, MEGA and Telegram. It combines flexible file organization, diverse specialized library modules, controlled Telegram publication workflows and a remote Model Context Protocol (MCP) gateway for assistants you authorize.
 
 RHEA is software you deploy in your own infrastructure—not a hosted service that takes custody of your files. The web workspace, remote MCP Worker and isolated Telegram reader have distinct trust boundaries. This repository is the canonical source of the interface; other hosts consume verified mirrors.
 
@@ -26,23 +26,23 @@ RHEA is software you deploy in your own infrastructure—not a hosted service th
 <p align="center">
   <a href="https://telegram.org/"><img alt="Telegram" src="https://cdn.simpleicons.org/telegram/26A5E4" height="36"></a>&nbsp;&nbsp;
   <a href="https://mega.io/"><img alt="MEGA" src="https://cdn.simpleicons.org/mega/D9272E" height="36"></a>&nbsp;&nbsp;
-  <a href="https://drive.google.com/"><img alt="Google Drive" src="https://cdn.simpleicons.org/googledrive/4285F4" height="36"></a>&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://chatgpt.com/"><img alt="ChatGPT" src="https://cdn.simpleicons.org/openai/10A37F" height="36"></a>&nbsp;&nbsp;
+  <a href="https://drive.google.com/"><img alt="Google Drive" src="https://commons.wikimedia.org/wiki/Special:FilePath/Google_Drive_icon_(2020).svg" height="36"></a>&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://chatgpt.com/"><img alt="ChatGPT" src="https://commons.wikimedia.org/wiki/Special:FilePath/ChatGPT-Logo.svg" height="36"></a>&nbsp;&nbsp;
   <a href="https://claude.ai/"><img alt="Claude" src="https://cdn.simpleicons.org/claude/D97757" height="36"></a>&nbsp;&nbsp;
   <a href="https://gemini.google.com/"><img alt="Gemini" src="https://cdn.simpleicons.org/googlegemini/8E75FF" height="36"></a>
 </p>
 
-Google Drive, MEGA and Telegram are storage/library integrations. ChatGPT, Claude and Gemini connect through MCP when the selected client supports the configured endpoint and OAuth flow. The anime catalog and MyAnimeList are specialized tools within the broader library workspace.
+Google Drive, MEGA and Telegram are storage/library integrations. ChatGPT, Claude and Gemini connect through MCP when the selected client supports the configured endpoint and OAuth flow. RHEA supports diverse specialized libraries within the broader workspace.
 
 ## Capabilities at a glance
 
 | Area | Implemented capabilities | Boundary |
 | --- | --- | --- |
 | **Google Drive** | Browse, search, preview, download, upload and organize files. | Restricted to the authorized app tree; requires Google OAuth and Cloudflare. |
-| **[Íris and character discovery](docs/drive-explorer.md#catálogo-do-drive)** | Identify characters, compare public references and teach Íris from owner-confirmed image names in the catalog and Íris workspace. | Lessons stay in the teaching browser. Visual similarity with real user libraries remains to be validated. |
+| **Íris visual learning** | Teach Íris from owner-confirmed image names in the catalog and Íris workspace. | Lessons stay in the teaching browser; comparisons remain in the current workspace. |
 | **MEGA** | Browse and search a shared folder, navigate subfolders and open files in the official client. | Read-only; share link and decrypted names are handled in the browser. |
 | **Telegram Library** | Private forum inventory, A–Z catalog, episode grouping, duplicates, local corrections and Markdown reference imports. | Authorized reader only; incomplete inventories must be identified and resolved before publication. |
-| **Anime metadata** | MyAnimeList (default), AniList, conditional InfoAnime cross-checks, per-work and batch lookup, manual review. | Public metadata only; provider availability and matches are not guaranteed. |
+| **Specialized library metadata** | Optional metadata lookups, batch retrieval, source cross-checks and manual review. | Provider availability and matches are not guaranteed. |
 | **Telegram reconstruction** | Alphabetical plans from Requests and the current letter, metadata and caption previews, approved copying, backup verification and recovery. | Bounded pilot; empty destinations, supported publications and valid receipts required. Originals remain intact. |
 | **Execution monitoring** | Per-destination verified progress, active stage, estimated remaining time when available, read/write request counts, wait countdown and cancellation controls. | Counts are operations, not media throughput; cancellation does not undo published messages. |
 | **Remote MCP gateway** | Streamable HTTP, OAuth discovery, revocable read/propose/organize grants and scoped Drive tools. | No Telegram sessions or Google credentials exposed to assistants. |
@@ -57,10 +57,10 @@ Telegram's virtual catalog and physical publication remain deliberately separate
 
 The Library is organized into four progressive stages (Portuguese interface labels):
 
-1. **Histórico** — connect the isolated reader, verify history and check MyAnimeList availability.
+1. **Histórico** — connect the isolated reader, verify history and check metadata-provider availability.
 2. **Tópicos** — read the authorized forum topics, select Requests or another supported source, and load the current Markdown naming reference.
 3. **Letra** — review detected works and seasons, choose the alphabetical letter, inspect insertion/order and build the preview. Review ambiguous filenames, releases, duplicates and incomplete history.
-4. **Escrita** — review the destinations, import metadata and prepare captions, then explicitly authorize the write. Use **Refazer escrita** to retry preparation when necessary. A failed or empty MAL import must not silently become a plain copy.
+4. **Escrita** — review the destinations, import metadata and prepare captions, then explicitly authorize the write. Use **Refazer escrita** to retry preparation when necessary. A failed or empty metadata import must not silently become a plain copy.
 
 For a two-destination reconstruction, the typical topology is:
 
@@ -80,14 +80,14 @@ The activity dashboard reports the active letter, destination, verification coun
 ### Metadata and naming
 
 - **Markdown reference:** imports the operator's naming corrections and helps associate release filenames with the correct work/season. Exact matches are stronger than CRC-only or ambiguous suggestions. The reference stays in the browser.
-- **MyAnimeList (MAL):** default provider. Configure the protected Pages binding `RHEA_MAL_CLIENT_ID`, or use the temporary in-tab configuration where available. The persistent Client ID belongs to the web environment, not the Telegram reader.
-- **AniList:** alternate public provider, including direct entry lookup from an official anime URL.
-- **InfoAnime:** conditional second opinion when MAL leaves missing metadata or a release/fansub association needs review; conflicting matches remain visible rather than silently replacing a selected entry.
+- **Metadata providers:** optional public-data lookups support catalog enrichment. Configure provider access in the protected web environment; credentials do not belong in the isolated reader.
+- **Cross-checks:** alternative sources can help review incomplete metadata. Conflicting matches remain visible rather than silently replacing a selected entry.
+
 - **Publication preparation:** review names and metadata sheets before authorizing the write. Supported native Telegram caption entities are preserved by the reader; invalid ranges, unsupported entities and protected content can block preflight.
 
 ### Limits and safety
 
-The earlier three-post staging and disposable forum mirror pilots remain available as separate qualification paths. Letter reconstruction is governed by its own limits: up to **1,800 combined source publications** per plan, with a legacy insertion limit of 60 selected Requests files and a scan budget of 3,600 recent Requests messages. Titles starting outside A–Z use the **#** topic. See the current [organization contract](apps/web/src/rhea/library/organization-contract.mjs) and [forum mirror and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) for operation-specific bounds.
+The earlier staging and disposable forum mirror pilots remain available as separate qualification paths. Letter reconstruction is governed by its own limits: up to **1,800 combined source publications** per plan, with a legacy insertion limit of 60 selected Requests files and a scan budget of 3,600 recent Requests messages. Titles starting outside A–Z use the **#** topic. See the current [organization contract](apps/web/src/rhea/library/organization-contract.mjs) and [forum mirror and reconstruction runbook](docs/library/13-topic-mirror-pilot.md) for operation-specific bounds.
 
 Eligible media can be republished through existing MTProto references without downloading or recompressing it. The documented dual pilot supports files up to 4 GiB; Telegram restrictions and the selected operation's validation still apply. New messages have new IDs and dates. A Telegram backup topic is not an independent off-platform backup.
 
@@ -102,7 +102,7 @@ RHEA does not bypass forwarding restrictions, rename Telegram media files, autom
 | [D1 migrations](apps/web/mcp-gateway) | Gateway credentials, approvals, Drive links and Library schema, applied in numerical order. |
 | [Telegram Library UI and planner](apps/web/src/rhea/library) | Catalog, metadata enrichment, Markdown imports, letter planning, caption preparation and execution monitoring. |
 | [Isolated MTProto adapter](apps/web/telegram-mtproto) | Enrollment, private channel/forum inventory, approved copy pilots, reconstruction, persistent journals and verification. |
-| [Metadata API](apps/web/functions/api/rhea/anime-metadata.js) | Protected MyAnimeList and AniList lookups; [InfoAnime cross-check](apps/web/functions/api/rhea/infoanime.js) is separate. |
+| [Metadata API](apps/web/functions/api/rhea) | Protected catalog metadata lookups and source cross-checks. |
 | [Interface mirror tooling](apps/web/MIRROR.md) | Canonical UI manifest, host-owned configuration and SHA-256 verification. |
 | [Bot API sandbox Worker](apps/web/telegram-worker) | Independent read-only bot/channel connection diagnostics. |
 | [Local MCP server](apps/mcp) | Stdio documentation access. |
@@ -169,7 +169,7 @@ Telegram uses a **separate** authentication, hosting and security boundary. It i
 4. Protect the adapter behind its dedicated service-authenticated connection. Configure the matching bridge on the protected Pages environment and verify login, account/channel identity, bounded history and disconnect.
 5. For the original staging test, use a **different, empty private destination channel** and follow the [three-post staging runbook](docs/library/11-staging-copy-pilot.md). A fresh preview and explicit owner approval are required.
 6. For private forums, configure the authorized source and optional backup forum using the [forum inventory](docs/library/12-private-forum-inventory.md) and [organization/reconstruction runbook](docs/library/13-topic-mirror-pilot.md). Publication uses the opt-in `RHEA_TELEGRAM_ORGANIZE_MODE=approved-pilot` setting on the reader. Qualify with disposable topics and authorized synthetic media first.
-7. For metadata-assisted reconstruction, configure `RHEA_MAL_CLIENT_ID` in the protected Pages environment, check the provider status and import the latest Markdown reference in the Telegram tab. Preview first, verify every selected destination, then authorize explicitly.
+7. For metadata-assisted reconstruction, configure the metadata provider in the protected Pages environment, check its status and import the latest Markdown reference in the Telegram tab. Preview first, verify every selected destination, then authorize explicitly.
 
 To run the adapter's isolated tests without provisioning a Telegram account:
 
