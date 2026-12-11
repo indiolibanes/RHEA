@@ -64,13 +64,18 @@ const fileTimeout = 60_000;
 const providerAgent = 'RHEA-Iris/1.0 (+https://github.com/indiolibanes/RHEA)';
 
 // Name the source and the kind of refusal so a blocked request is not mistaken for a code fault.
-function refusal(response, url) {
-  const host = new URL(url).hostname.replace(/^www\./, '');
-  const automated = Boolean(response.headers.get('cf-mitigated')) ||
-    (response.status === 403 && /cloudflare/i.test(response.headers.get('server') ?? ''));
+function refusal(response, url, authenticated) {
+  const source = new URL(url);
+  const host = source.hostname.replace(/^www\./, '');
+  const challenge = response.headers.get('cf-mitigated') === 'challenge';
+  let action = '';
+  if (source.origin === danbooru && !authenticated) {
+    action = ' Configure uma chave de API do Danbooru nesta instalação da Íris e tente novamente.';
+  } else if (source.origin === danbooru && !challenge) {
+    action = ' Confira se a chave de API está ativa e se a conta tem acesso ao conteúdo.';
+  }
   return new IrisError(403, 'A fonte recusou o acesso a este conteúdo. (' + host + ', HTTP ' + response.status +
-    (automated ? ', proteção contra acesso automatizado' : ', pode exigir login ou permissão') +
-    '.) A Íris não contorna bloqueios das fontes.');
+    (challenge ? ', desafio de acesso confirmado pela fonte' : ', pode exigir login ou permissão') + '.)' + action);
 }
 
 async function upstream(url, accept, signal, limit = 18_000, init = {}) {
@@ -88,7 +93,7 @@ async function upstream(url, accept, signal, limit = 18_000, init = {}) {
   if (response.ok) return response;
   await response.body?.cancel();
   if (response.status === 429) throw new IrisError(429, 'A fonte pediu uma pausa. Aguarde antes de tentar novamente.');
-  if ([401, 403].includes(response.status)) throw refusal(response, url);
+  if ([401, 403].includes(response.status)) throw refusal(response, url, Boolean(init.headers?.Authorization));
   if (response.status === 404) throw new IrisError(404, 'A fonte não encontrou esta página ou arquivo.');
   throw new IrisError(502, 'A fonte não disponibilizou o conteúdo solicitado.');
 }
@@ -98,10 +103,10 @@ async function providerText(url, signal, form) {
   return (await readBytes(response, 512 * 1024, signal)).text();
 }
 
-async function providerJson(url, signal, form, referer) {
+async function providerJson(url, signal, form, headers) {
   const response = await upstream(url, 'application/json', signal, form ? 30_000 : 18_000, {
     ...(form ? { method: 'POST', body: form } : {}),
-    ...(referer ? { headers: { Referer: referer } } : {}),
+    headers,
   });
   const blob = await readBytes(response, 3 * 1024 ** 2, signal);
   try { return JSON.parse(await blob.text()); }
@@ -119,7 +124,9 @@ function booruTitle(post) {
   return null;
 }
 
-async function scanBooru(url, before, signal, { hideAdult }) {
+async function scanBooru(url, before, signal, { hideAdult }, account) {
+  const headers = url.origin === danbooru && account ? danbooruAuth(account) : undefined;
+  const read = path => providerJson(url.origin + path, signal, undefined, headers);
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const userId = /^\/users\/(\d+)\/?$/.exec(url.pathname)?.[1];
@@ -127,10 +134,10 @@ async function scanBooru(url, before, signal, { hideAdult }) {
   let tag = query[0];
   let posts;
   if (postId) {
-    posts = [await providerJson(url.origin + '/posts/' + postId + '.json', signal)];
+    posts = [await read('/posts/' + postId + '.json')];
   } else {
     if (artistId || userId) {
-      const profile = await providerJson(url.origin + (artistId ? '/artists/' + artistId : '/users/' + userId) + '.json', signal);
+      const profile = await read((artistId ? '/artists/' + artistId : '/users/' + userId) + '.json');
       const name = profile?.name;
       if (typeof name !== 'string' || !tagPattern.test(name) || name.includes(':')) {
         throw new IrisError(422, 'Não foi possível identificar a conta ou artista.');
@@ -144,7 +151,7 @@ async function scanBooru(url, before, signal, { hideAdult }) {
     if (!tagPattern.test(tag)) throw new IrisError(400, 'Use uma etiqueta ou nome de usuário válido do Danbooru.');
     const params = new URLSearchParams({ tags: tag + (hideAdult ? ' rating:g' : ''), limit: String(maxItems) });
     if (validId(before)) params.set('page', 'b' + before);
-    posts = await providerJson(url.origin + '/posts.json?' + params, signal);
+    posts = await read('/posts.json?' + params);
   }
 
   if (!Array.isArray(posts)) throw new IrisError(502, 'O Danbooru retornou uma lista inválida.');
@@ -363,14 +370,16 @@ function danbooruAccount(config, sub) {
     const account = JSON.parse(config);
     if (account.sub === sub && /^[a-z0-9_.-]{1,100}$/i.test(account.username ?? '') &&
         /^[a-z0-9_-]{16,128}$/i.test(account.apiKey ?? '')) return account;
-  } catch { /* Invalid bindings keep platform favorites disabled. */ }
+  } catch { /* Invalid bindings leave the provider account disconnected. */ }
   return null;
 }
+
+const danbooruAuth = account => ({ Authorization: 'Basic ' + btoa(account.username + ':' + account.apiKey) });
 
 async function saveBooruFavorite(account, postId, signal) {
   const response = await upstream(danbooru + '/favorites.json', 'application/json', signal, 15_000, {
     method: 'POST', body: new URLSearchParams({ post_id: postId }),
-    headers: { Authorization: 'Basic ' + btoa(account.username + ':' + account.apiKey) },
+    headers: danbooruAuth(account),
   });
   const result = await readBytes(response, 2 * 1024 ** 2, signal);
   const favorite = JSON.parse(await result.text());
@@ -378,7 +387,9 @@ async function saveBooruFavorite(account, postId, signal) {
 }
 
 // Hosts supply a verified Access subject and their existing private cookie key.
-export async function irisRequest(request, { sub, secret, galleries, protectedDomains = '', sauceKey = '', danbooruFavorites } = {}) {
+export async function irisRequest(request, {
+  sub, secret, galleries, protectedDomains = '', sauceKey = '', danbooruRead, danbooruFavorites,
+} = {}) {
   if (!sub) return json({ error: 'Entre na RHEA para usar a Íris.' }, 401);
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
   if (request.headers.get('Origin') !== new URL(request.url).origin) {
@@ -463,7 +474,7 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       const state = data.before ? await verify(key, sub, data.before, purpose) : null;
       if (data.before && !state?.cursor) throw new IrisError(403, 'A busca anterior expirou. Analise o endereço novamente.');
       const { cursor, ...collection } = await scanPixiv(pixiv, state?.cursor, filters, (path, referer) =>
-        providerJson('https://www.pixiv.net' + path, request.signal, undefined, referer));
+        providerJson('https://www.pixiv.net' + path, request.signal, undefined, { Referer: referer }));
       result = { ...collection, next: cursor ? await sign(key, sub, { cursor }, purpose) : null };
     } else if (general) {
       const network = publicNetwork(new URL(request.url).hostname, fetch, protectedDomains);
@@ -478,7 +489,7 @@ export async function irisRequest(request, { sub, secret, galleries, protectedDo
       result = { ...collection, next };
     } else {
       result = gallery ? await scanGallery(gallery, data.before, request.signal)
-        : await scanBooru(page, data.before, request.signal, filters);
+        : await scanBooru(page, data.before, request.signal, filters, danbooruAccount(danbooruRead, sub));
     }
     const entries = await Promise.all(result.items.map(async item => {
       const { file, mediaKey, ...metadata } = item;

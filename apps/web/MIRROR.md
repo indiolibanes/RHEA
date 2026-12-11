@@ -44,7 +44,11 @@ a portfolio subdomain later — serve an exact copy.
   domains or zones. The crawler requires public DNS, follows publication links within the
   source site and validates each download destination again, including CDN redirects.
   It reads public HTML and linked media without executing site scripts. The filters and ZIP paths use declared ratings,
-  AI labels and artist credits. The browser's download history is local to the device. To enable the optional Danbooru
+  AI labels and artist credits. The browser's download history is local to the device. For authenticated Danbooru
+  searches, pass `danbooruRead: env.RHEA_IRIS_DANBOORU_READ`. Set this Pages secret to JSON with
+  `sub` (the verified owner's Cloudflare Access subject), `username`, and `apiKey`. Use a dedicated Danbooru
+  key with read permissions. The handler sends it as HTTP Basic authentication only on Danbooru JSON search
+  requests for that subject and stops if the provider denies access. To enable the optional Danbooru
   favorite checkbox, pass `danbooruFavorites: env.RHEA_IRIS_DANBOORU_FAVORITES` as a host secret containing JSON with
   `sub` (the verified owner subject), `username`, and `apiKey` (a Danbooru key permitted to create favorites). Favoriting
   in Danbooru can also upvote a post. Pixiv reads public artwork data and uses the local history for favorites.
