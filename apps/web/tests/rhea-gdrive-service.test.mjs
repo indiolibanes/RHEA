@@ -10,7 +10,7 @@ const photo = { id: 'photo-0001', name: '12345678_p0.png', mimeType: 'image/png'
   thumbnailLink: 'https://lh3.googleusercontent.com/fixture=s220' };
 
 // A tiny in-memory Drive: files by id, a record of writes and the queries it saw.
-function fixture(items = [folder, photo], { children = [] } = {}) {
+function fixture(items = [folder, photo], { children = [], manifests = {}, rejectDescription = false } = {}) {
   const files = new Map(items.map(item => [item.id, { ...item }]));
   const writes = [];
   const queries = [];
@@ -37,13 +37,18 @@ function fixture(items = [folder, photo], { children = [] } = {}) {
     if (options.method === 'PATCH') {
       const body = JSON.parse(options.body);
       writes.push({ patch: id, ...body });
+      if (Object.hasOwn(body, 'description') && rejectDescription) return Response.json({}, { status: 403 });
       const item = files.get(id);
+      if (Object.hasOwn(body, 'description')) item.version = String(Number(item.version) + 1);
       const add = path.searchParams.get('addParents');
       if (add) item.parents = [...item.parents.filter(parent => parent !== path.searchParams.get('removeParents')), add];
       Object.assign(item, body);
       return Response.json(files.get(id));
     }
+    if (id && path.searchParams.get('alt') === 'media' && manifests[id]) return Response.json(manifests[id]);
     if (id) return files.has(id) ? Response.json(files.get(id)) : Response.json({}, { status: 404 });
+    const match = /^trashed = false and '([^']+)' in parents and name = 'origens.json'$/.exec(path.searchParams.get('q'));
+    if (match) return Response.json({ files: [...files.values()].filter(item => item.name === 'origens.json' && item.parents[0] === match[1]) });
     queries.push(path.searchParams.get('q'), path.searchParams.get('orderBy'));
     return Response.json({ files: children });
   });
@@ -151,4 +156,64 @@ test('previews return the thumbnail at a usable size and refuse other types', as
   await assert.rejects(() => document.drive.preview(photo.id), { status: 415 });
   const noDownload = fixture([{ ...photo, capabilities: { ...can, canDownload: false } }]);
   await assert.rejects(() => noDownload.drive.preview(photo.id), { status: 415 });
+});
+
+
+const illustrationDrive = () => {
+  const makeFolder = (id, name, parent) => ({ id, name, mimeType: folderType, parents: [parent], version: '1' });
+  const illusts = makeFolder('illustrations', 'Illusts', 'drive-root');
+  const portfolio = makeFolder('portfolio', 'Portfolio', illusts.id);
+  const danbooru = makeFolder('danbooru', 'Danbooru', illusts.id);
+  const artist = makeFolder('remote-artist', 'Artist (123)', danbooru.id);
+  const shaft = makeFolder('shaft', 'Shaft', illusts.id);
+  const keeper = { ...photo, id: 'keep-original', name: 'Artist version.jpg', parents: [portfolio.id], md5Checksum: 'same',
+    description: 'Credit by Artist (website: https://artist.example/art/(a))', capabilities: { ...can, canEdit: true } };
+  const copy = { ...photo, id: 'download-item', name: 'Renamed copy.png', parents: [artist.id],
+    description: 'Cross-post https://x.com/artist/status/2718.' };
+  const pixiv = { ...photo, id: 'shaft-image', name: '151314_p0.png', parents: [shaft.id] };
+  const manifest = { id: 'origins-json', name: 'origens.json', mimeType: 'application/json', parents: [danbooru.id] };
+  const manifests = { [manifest.id]: { arquivos: [
+    { arquivo: 'Artist (123)/Renamed copy.png', pagina: 'https://danbooru.donmai.us/posts/314', fonte: 'https://artist.example/art/(a)' },
+    { arquivo: 'Other/Renamed copy.png', pagina: 'https://danbooru.donmai.us/posts/9' },
+  ] } };
+  const input = { fileId: copy.id, version: copy.version, duplicate: {
+    rootId: illusts.id, keeperId: keeper.id, keeperVersion: keeper.version, keeperParent: portfolio.id, parent: artist.id,
+  } };
+  return { items: [illusts, portfolio, danbooru, artist, shaft, keeper, copy, pixiv, manifest], input, manifests, keeper, copy, pixiv };
+};
+
+test('preserves descriptions and origin links from exact manifest paths before trashing copies', async () => {
+  const { items, input, manifests, keeper, copy, pixiv } = illustrationDrive();
+  const seen = fixture(items, { manifests });
+  const first = await seen.drive.trash(input);
+  assert.equal(first.keeper.version, '11');
+  assert.equal(first.file.trashed, true);
+  assert.equal(seen.writes[0].patch, keeper.id);
+  assert.equal(seen.writes[1].patch, copy.id);
+  const second = await seen.drive.trash({ fileId: pixiv.id, version: pixiv.version,
+    duplicate: { ...input.duplicate, parent: pixiv.parents[0], keeperVersion: first.keeper.version } });
+  assert.equal(second.file.trashed, true);
+  assert.equal(second.keeper.version, '12');
+  const stored = seen.files.get(keeper.id).description;
+  assert.ok(stored.startsWith(keeper.description));
+  assert.equal(stored.split('Origens da ilustração (RHEA)').length, 2);
+  assert.deepEqual((await seen.drive.info(keeper.id)).originLinks, [
+    'https://artist.example/art/(a)', 'https://x.com/artist/status/2718',
+    'https://danbooru.donmai.us/posts/314', 'https://www.pixiv.net/artworks/151314',
+  ]);
+});
+
+test('keeps copies live if provenance cannot be persisted or a recipient changed', async () => {
+  const { items, input, manifests, copy, keeper } = illustrationDrive();
+  const seen = fixture(items, { manifests, rejectDescription: true });
+  await assert.rejects(() => seen.drive.trash(input), { status: 403 });
+  assert.equal(seen.files.get(copy.id).trashed, undefined);
+  const outside = fixture(items, { manifests });
+  outside.files.get(keeper.id).parents = ['danbooru'];
+  await assert.rejects(() => outside.drive.trash(input), { status: 409 });
+  assert.equal(outside.writes.length, 0);
+  const changed = fixture(items, { manifests });
+  changed.files.get(keeper.id).version = '15';
+  await assert.rejects(() => changed.drive.trash(input), { status: 409 });
+  assert.equal(changed.writes.length, 0);
 });

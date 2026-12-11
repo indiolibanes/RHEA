@@ -712,6 +712,15 @@ async function openDetail(file) {
         fact(facts, 'Proprietário', more.owner);
         fact(facts, 'Última edição por', more.modifiedBy);
         fact(facts, 'Descrição', more.description);
+        if (more.originLinks?.length) {
+          const origins = element('ul', '');
+          for (const url of more.originLinks) {
+            const item = element('li', '');
+            item.append(link(url, url));
+            origins.append(item);
+          }
+          fact(facts, 'Links de origem', origins);
+        }
       }
     } catch { /* Optional details. */ }
   }
@@ -884,15 +893,15 @@ async function reviewIllustrationDuplicates() {
     const callbacks = { signal: job.signal, onStep: recogStatus };
     const plan = await scanIllustrationDuplicates(client, callbacks);
     setRunning(false);
-    if (plan.missing || plan.empty) {
-      recogStatus(plan.missing ? 'Pasta ' + plan.missing + ' não encontrada no Drive conectado.'
-        : 'A pasta ' + plan.empty + ' ainda não contém ilustrações.');
+    if (plan.missingRoot) {
+      recogStatus('Coloque as coleções Shaft, Danbooru e Portfolio dentro de uma pasta Illusts.');
       return;
     }
-    const coverage = plan.total + ' imagens encontradas.' +
+    const coverage = plan.total + ' imagens encontradas em Illusts.' +
+      (plan.missing.length ? ' Sem ilustrações em ' + plan.missing.join(', ') + '.' : '') +
       (plan.skipped ? ' ' + plan.skipped + ' sem comparação visual, verificadas por checksum quando disponível.' : '');
     if (!plan.rows.length) {
-      recogStatus(coverage + ' Nenhuma duplicata encontrada entre Shaft e Danbooru.');
+      recogStatus(coverage + ' Nenhuma duplicata encontrada entre as coleções.');
       return;
     }
 
@@ -922,16 +931,18 @@ async function reviewIllustrationDuplicates() {
     }
     body.append(list);
     recogStatus(plan.rows.length + ' grupos encontrados.');
-    const confirmed = await ask({ title: 'Duplicatas entre Shaft e Danbooru', body, confirm: 'Enviar cópias selecionadas à lixeira', danger: true,
-      note: 'Nas possíveis cópias visuais, abra os arquivos antes de selecionar. O Drive permite restaurar as cópias enviadas à lixeira.' });
+    const confirmed = await ask({ title: 'Duplicatas em Illusts', body, confirm: 'Enviar cópias selecionadas à lixeira', danger: true,
+      note: 'Os links de origem ficam na descrição da cópia mantida. Confira os pares visuais antes de selecionar. O Drive permite restaurar as cópias enviadas à lixeira.' });
     if (!confirmed) return;
     const chosen = [...choices].filter(([check]) => check.checked && !check.disabled).map(([, row]) => row);
     if (!chosen.length) { recogStatus('Nenhuma cópia selecionada.'); return; }
     setRunning(true);
-    await trashIllustrationDuplicates(client, chosen, { ...callbacks, onResult: ({ file, error }) => {
+    const apply = () => trashIllustrationDuplicates(client, plan.rootId, chosen, { ...callbacks, onResult: ({ file, error }) => {
       if (error) errors.push(error);
       else trashed.push(file);
     } });
+    if (navigator.locks) await navigator.locks.request('rhea-illusts-' + plan.rootId, { signal: job.signal }, apply);
+    else await apply();
     recogStatus(trashed.length + ' cópias enviadas à lixeira.' +
       (errors.length ? ' ' + errors.length + ' falhas: ' + errors[0].message : ''));
     if (errors.some(error => error.status === 401)) failure(errors.find(error => error.status === 401));
