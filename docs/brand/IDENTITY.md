@@ -35,9 +35,27 @@ switch using that concept needs a visible, keyboard-accessible control and
 an immediate text swap when reduced motion is active. The workspace
 currently uses Brazilian Portuguese interface labels.
 
+## Íris mark
+
+Íris is the RHEA module that gathers gallery images and names the characters
+in them. Its mark is an iris diaphragm: six blades around a hexagonal pupil,
+inside a thin gradient ring on a deep violet disc. It reads as an eye, as a
+camera aperture and, through the blade colors, as the rainbow the name refers
+to. The blades step through a rose-to-mint spectrum, and a small white
+highlight in the pupil keeps it from reading as a plain shutter.
+
+- The disc, ring and gradient (`#ead7ff`, `#c4a2ff`, `#8debff`) stay on the
+  violet that the Íris navigation entry already uses.
+- Blade gaps are 2 units wide in the 48-unit grid so the blades still separate
+  at 24 px, the size used in navigation.
+- [`iris-mark.svg`](iris-mark.svg) is the canonical file. The served copy is
+  `apps/web/public/rhea-ui/brands/iris.svg` and the Android alpha uses a 96 px
+  render, `iris_original.png`. Regenerate both from the SVG.
+
 ## Exported marks
 
 - [Standalone mark](rhea-mark.svg) and [animated mark](rhea-mark-animated.svg)
 - [App icon](rhea-icon.svg) and [animated icon](rhea-icon-animated.svg)
+- [Íris mark](iris-mark.svg)
 - [Wordmark](rhea-wordmark.svg)
 - [Repository banner](rhea-banner.svg)
