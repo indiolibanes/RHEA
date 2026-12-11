@@ -96,13 +96,17 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
           <section id="iris-results" aria-labelledby="iris-source" hidden>
             <h2 id="iris-source" tabindex="-1"></h2>
             <div class="iris-actions">
-              <button type="button" class="editorial-action" id="iris-select">Selecionar até 500</button>
+              <button type="button" class="editorial-action" id="iris-select">Selecionar tudo (até 500)</button>
               <button type="button" class="editorial-action" id="iris-select-new" hidden>Selecionar novas</button>
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <p id="iris-history-status" class="meta" role="status" hidden></p>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
-            <p class="meta muted" id="iris-limits">Até 200 itens por consulta; os próximos resultados mantêm sua seleção. Limites: 500 imagens e 2 GiB por ZIP, 60 MB por imagem. Arquivos grandes exigem espaço e memória disponíveis no aparelho.</p>
+            <div class="iris-actions">
+              <button type="button" class="editorial-action" id="iris-next" hidden>Carregar mais resultados</button>
+              <button type="button" class="editorial-action" id="iris-page-cancel" hidden>Cancelar busca</button>
+            </div>
+            <p class="meta muted" id="iris-limits">No Danbooru, role para carregar mais ou use Selecionar tudo para buscar e marcar várias páginas. Cada ZIP aceita até 500 imagens e 2 GiB, com até 60 MB por imagem.</p>
             <details class="iris-names" open>
               <summary>Nomes automáticos</summary>
               <p class="meta">Ao preparar o ZIP, cada imagem sem nome recebe o título que o autor deu a ela. Sem título, a Íris procura a mesma arte no IQDB e no SauceNAO (via Danbooru) e depois compara a imagem com a sua pasta Shaft. O nome que você digitar em uma imagem sempre vale mais.</p>
@@ -136,7 +140,6 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               </label>
               <div class="iris-actions iris-footer">
                 <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
-                <button type="button" class="editorial-action" id="iris-next" hidden>Próximos resultados</button>
                 <button type="button" class="editorial-action" id="iris-pack-cancel" hidden>Cancelar ZIP</button>
               </div>
               <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>

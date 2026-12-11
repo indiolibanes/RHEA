@@ -66,6 +66,9 @@ jobs:
       - name: Exercise the mobile explorer and upload queue
         working-directory: apps/web
         run: python tests/rhea-mobile-smoke.py
+      - name: Exercise Iris scroll and cross-page selection
+        working-directory: apps/web
+        run: python tests/iris-pagination-smoke.py
       - name: Exercise the isolated published collection
         working-directory: apps/web
         run: |

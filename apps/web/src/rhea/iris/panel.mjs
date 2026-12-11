@@ -23,6 +23,7 @@ const status = find('status');
 const progress = find('progress');
 const cancel = find('cancel');
 const next = find('next');
+const pageCancel = find('page-cancel');
 const select = find('select');
 const selectNew = find('select-new');
 const favoriteSource = find('favorite-source');
@@ -63,9 +64,14 @@ const history = new Map();
 const historyBadges = new Map();
 const cards = new Map();
 let lastScanAt = 0;
+let autoPage = true;
+const maxPagesPerSelection = 20;
 const selected = new Set();
 const controls = new Map();
 const eligible = () => collection?.items.filter(item => item.token) ?? [];
+const moreDanbooru = () => collection?.platform === 'danbooru' && Boolean(collection.next);
+const shouldClearSelection = () => selected.size > 0 && (selected.size === maxZipItems ||
+  (!moreDanbooru() && selected.size === controls.size));
 
 function clearDownload() {
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -82,11 +88,12 @@ const analyzable = item => nameFields.has(item.token) && !nameFields.get(item.to
 function updateSelection() {
   const count = selected.size;
   find('selection').textContent = count === 1 ? '1 selecionado' : count + ' selecionados';
-  select.textContent = count && count === Math.min(controls.size, maxZipItems) ? 'Limpar seleção' : 'Selecionar até 500';
-  select.disabled = Boolean(active) || !controls.size;
+  select.textContent = shouldClearSelection() ? 'Limpar seleção' : 'Selecionar tudo (até 500)';
+  select.disabled = Boolean(active) || (!controls.size && !moreDanbooru());
   const candidates = eligible();
   selectNew.hidden = !candidates.some(item => history.get(item.historyKey)?.downloadAt);
-  selectNew.disabled = Boolean(active) || !candidates.some(item => !history.get(item.historyKey)?.downloadAt);
+  selectNew.disabled = Boolean(active) || (!moreDanbooru() &&
+    !candidates.some(item => !history.get(item.historyKey)?.downloadAt));
   pack.disabled = Boolean(active) || !count || !rights.checked;
   analyze.disabled = Boolean(active) || !eligible().some(item => selected.has(item.token) && analyzable(item));
 }
@@ -96,6 +103,7 @@ function updateControls() {
   field.disabled = scanButton.disabled = next.disabled = rights.disabled = favoriteSource.disabled = hideAdult.disabled = hideAi.disabled = busy;
   model.disabled = tags.disabled = hintsField.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
+  pageCancel.hidden = cancel.hidden || !collection?.next;
   packCancel.hidden = !busy || phase === 'scan';
   packCancel.textContent = phase === 'analyze' ? 'Cancelar análise' : 'Cancelar ZIP';
   for (const [token, row] of nameFields) {
@@ -152,7 +160,10 @@ function showCollection(value, append = false) {
       cards.get(key)?.remove();
       cards.delete(key);
       historyBadges.delete(key);
-      selected.delete(item.token);
+      if (selected.delete(item.token)) {
+        rights.checked = false;
+        clearDownload();
+      }
       controls.delete(item.token);
       nameFields.delete(item.token);
       candidates.delete(item.token);
@@ -185,9 +196,9 @@ function showCollection(value, append = false) {
     analyzeStatus.textContent = '';
     grid.replaceChildren();
     favoriteSource.checked = false;
+    rights.checked = false;
   }
   find('favorite-source-label').hidden = !value.canFavoriteAtSource;
-  rights.checked = false;
   for (const item of incoming) {
     const card = document.createElement('li');
     const title = item.title || item.name;
@@ -254,41 +265,70 @@ function showCollection(value, append = false) {
   heading.textContent = collection.label;
   next.hidden = !collection.next;
   find('results').hidden = !collection.items.length && !collection.next;
-  heading.focus();
+  if (!append) heading.focus();
 }
 
-async function scan(url, before) {
-  clearDownload();
+async function readScanPage(url, before, signal) {
+  const delay = lastScanAt + 1000 - Date.now();
+  if (delay > 0) await pause(delay, signal);
+  signal.throwIfAborted();
+  lastScanAt = Date.now();
+  const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked }, signal);
+  const value = await response.json();
+  try {
+    const keys = value.items.map(item => item.historyKey).filter(Boolean);
+    for (const [key, entry] of await readHistory(keys)) history.set(key, mergeHistory(history.get(key), entry));
+  } catch { storageUnavailable(); }
+  signal.throwIfAborted();
+  return value;
+}
+
+async function scan(url, before, selection = null) {
+  if (!before) clearDownload();
   const controller = new AbortController();
   active = controller;
   phase = 'scan';
   updateControls();
-  status.textContent = 'Consultando a fonte…';
   try {
-    const delay = lastScanAt + 1000 - Date.now();
-    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-    controller.signal.throwIfAborted();
-    lastScanAt = Date.now();
-    const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked }, controller.signal);
-    const value = await response.json();
-    try {
-      const keys = value.items.map(item => item.historyKey).filter(Boolean);
-      for (const [key, entry] of await readHistory(keys)) history.set(key, mergeHistory(history.get(key), entry));
-    } catch { storageUnavailable(); }
-    controller.signal.throwIfAborted();
-    showCollection(value, Boolean(before));
-    const changed = galleryKey(sourceUrl) !== galleryKey(url);
-    sourceUrl = url;
-    if (changed && !before) loadHints();
-    const count = value.items.length;
-    status.textContent = count ? count + (count === 1 ? ' mídia encontrada.' : ' mídias encontradas.')
+    let value;
+    let filtered = 0;
+    let skipped = false;
+    let pages = 0;
+    const cursors = new Set();
+    do {
+      status.textContent = selection ? 'Carregando seleção… ' + selected.size + ' de até ' + maxZipItems + ' imagens.'
+        : 'Consultando a fonte…';
+      cursors.add(before);
+      value = await readScanPage(url, before, controller.signal);
+      if (value.next && cursors.has(value.next)) {
+        throw new Error('A fonte repetiu uma página. A seleção já carregada foi mantida.');
+      }
+      const changed = galleryKey(sourceUrl) !== galleryKey(url);
+      showCollection(value, Boolean(before));
+      sourceUrl = url;
+      if (changed && !before) loadHints();
+      if (selection) applySelectionMode(selection);
+      updateControls();
+      before = value.next;
+      filtered += value.filtered ?? 0;
+      skipped ||= Boolean(value.skipped);
+      pages++;
+    } while (selection && before && selected.size < maxZipItems && pages < maxPagesPerSelection);
+
+    autoPage = true;
+    const total = collection.items.length;
+    status.textContent = total ? count(total, 'mídia encontrada', 'mídias encontradas') + '.'
       : 'Nenhuma imagem ou GIF identificável neste lote.';
-    if (value.next) status.textContent += ' Continue a busca para consultar outras páginas.';
+    if (selection && selected.size === maxZipItems) status.textContent += ' Limite de 500 imagens por ZIP atingido.';
+    else if (selection && value.next) status.textContent += ' Clique novamente para continuar a seleção.';
+    else if (value.next && moreDanbooru()) status.textContent += ' Role para carregar mais ou use a seleção em lote.';
+    else if (value.next) status.textContent += ' Continue a busca para consultar outras páginas.';
     if (value.limited) status.textContent += ' A busca atingiu um limite de páginas, links ou imagens.';
-    if (value.filtered) status.textContent += ' ' + count(value.filtered, 'imagem filtrada', 'imagens filtradas') + '.';
-    if (value.skipped) status.textContent += ' Alguns itens ou páginas da fonte estavam indisponíveis.';
-    if (!count && !value.next) field.focus();
+    if (filtered) status.textContent += ' ' + count(filtered, 'imagem filtrada', 'imagens filtradas') + '.';
+    if (skipped) status.textContent += ' Alguns itens ou páginas da fonte estavam indisponíveis.';
+    if (!total && !value.next) field.focus();
   } catch (error) {
+    autoPage = false;
     status.textContent = controller.signal.aborted ? 'Busca cancelada.' : error.message;
   } finally {
     active = null;
@@ -994,15 +1034,34 @@ for (const filter of [hideAdult, hideAi]) filter.addEventListener('change', () =
 next.addEventListener('click', () => {
   if (!active && collection?.next) scan(sourceUrl, collection.next);
 });
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && moreDanbooru() && autoPage && !active &&
+        selected.size < maxZipItems && !rights.checked && !downloadUrl) {
+      void scan(sourceUrl, collection.next);
+    }
+  }, { rootMargin: '0px 0px 200px 0px' });
+  observer.observe(next);
+  window.addEventListener('pagehide', () => observer.disconnect());
+}
 select.addEventListener('click', () => {
-  const choose = selected.size !== Math.min(controls.size, maxZipItems);
-  applySelection(() => choose);
-  if (choose && controls.size > maxZipItems) status.textContent = 'As primeiras 500 imagens foram selecionadas. Prepare outro ZIP para as demais.';
+  if (shouldClearSelection()) applySelection(() => false);
+  else selectPages('all');
 });
-selectNew.addEventListener('click', () => {
+selectNew.addEventListener('click', () => selectPages('new'));
+function selectPages(mode) {
+  applySelectionMode(mode);
+  if (moreDanbooru() && selected.size < maxZipItems) void scan(sourceUrl, collection.next, mode);
+  else if (selected.size === maxZipItems) status.textContent = 'Limite de 500 imagens por ZIP atingido.';
+}
+function applySelectionMode(mode) {
+  if (mode === 'all') {
+    applySelection(() => true);
+    return;
+  }
   const newTokens = new Set(eligible().filter(item => !history.get(item.historyKey)?.downloadAt).map(item => item.token));
   applySelection(token => newTokens.has(token));
-});
+}
 function applySelection(wanted) {
   selected.clear();
   for (const [token, control] of controls) {
@@ -1034,7 +1093,7 @@ analyze.addEventListener('click', () => { if (!active) void analyzeNames(); });
 pack.addEventListener('click', () => {
   if (!active && selected.size && rights.checked) prepareZip();
 });
-for (const button of [cancel, packCancel]) button.addEventListener('click', () => active?.abort());
+for (const button of [cancel, pageCancel, packCancel]) button.addEventListener('click', () => active?.abort());
 window.addEventListener('pagehide', () => {
   active?.abort();
   clearDownload();

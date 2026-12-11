@@ -189,6 +189,7 @@ async function scanBooru(url, before, signal, { hideAdult }, account, accountId)
   const lastId = posts[maxItems - 1]?.id;
   return {
     label: tag ? 'Danbooru · ' + tag : 'Danbooru · #' + postId,
+    platform: 'danbooru',
     items, next: !postId && posts.length === maxItems && validId(lastId) ? lastId : null,
   };
 }
