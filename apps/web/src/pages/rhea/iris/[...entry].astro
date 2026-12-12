@@ -114,6 +114,10 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <p id="iris-history-status" class="meta" role="status" hidden></p>
+            <details id="iris-omissions" class="iris-names" hidden>
+              <summary id="iris-omissions-count"></summary>
+              <ul id="iris-omissions-list"></ul>
+            </details>
             <ul class="iris-grid" id="iris-grid" aria-label="Mídias encontradas"></ul>
             <div class="iris-actions">
               <button type="button" class="editorial-action" id="iris-next" hidden>Carregar mais resultados</button>
@@ -149,7 +153,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
                 <input type="checkbox" id="iris-favorite-source"> Favoritar também na conta do Danbooru (pode registrar um voto)
               </label>
               <label id="iris-rights-label" class="iris-check">
-                <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados.
+                <input type="checkbox" id="iris-rights"> Tenho permissão para salvar os itens selecionados e repetir seus downloads.
               </label>
               <div class="iris-actions iris-footer">
                 <button type="button" class="iris-primary" id="iris-pack" disabled>Preparar ZIP</button>
@@ -157,8 +161,21 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               </div>
               <progress id="iris-progress" aria-label="Preparação do ZIP" hidden></progress>
               <p id="iris-pack-status" class="meta" role="status"></p>
-              <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
+              <div class="iris-actions">
+                <a class="iris-primary iris-download" id="iris-download" hidden>Baixar ZIP</a>
+                <a class="iris-primary iris-download" id="iris-download-missing" hidden>Baixar ZIP dos faltantes</a>
+                <a class="editorial-action" id="iris-download-details" href="#iris-batch" hidden>Ver resultado por arquivo</a>
+              </div>
             </div>
+            <section id="iris-batch" class="iris-names iris-batch" aria-labelledby="iris-batch-title" hidden>
+              <h3 id="iris-batch-title" tabindex="-1">Resultado por arquivo</h3>
+              <p id="iris-batch-status" class="meta" role="status"></p>
+              <div class="iris-actions">
+                <button type="button" class="editorial-action" id="iris-retry-all">Preparar novo ZIP com todos</button>
+                <button type="button" class="editorial-action" id="iris-retry-missing" hidden>Preparar ZIP só com os faltantes</button>
+              </div>
+              <ul id="iris-batch-list"></ul>
+            </section>
           </section>
           <noscript><p>Ative o JavaScript para usar a Íris.</p></noscript>
         </section>

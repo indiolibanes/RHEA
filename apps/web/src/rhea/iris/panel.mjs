@@ -34,6 +34,13 @@ const pack = find('pack');
 const packStatus = find('pack-status');
 const packCancel = find('pack-cancel');
 const download = find('download');
+const downloadMissing = find('download-missing');
+const batchPanel = find('batch');
+const batchStatus = find('batch-status');
+const batchList = find('batch-list');
+const downloadDetails = find('download-details');
+const retryAll = find('retry-all');
+const retryMissing = find('retry-missing');
 const model = find('model');
 const tags = find('tags');
 const hintsField = find('hints');
@@ -59,8 +66,8 @@ let storedModel = null;
 let sourceUrl = '';
 let collection = null;
 let active = null;
-let downloadUrl = '';
-let readyHistory = [];
+let batch = [];
+const archives = new Map();
 const history = new Map();
 const historyBadges = new Map();
 const cards = new Map();
@@ -84,13 +91,20 @@ const moreDanbooru = () => collection?.platform === 'danbooru' && Boolean(collec
 const shouldClearSelection = () => selected.size > 0 && (selected.size === maxZipItems ||
   (!moreDanbooru() && selected.size === controls.size));
 
-function clearDownload() {
-  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-  downloadUrl = '';
-  readyHistory = [];
-  download.hidden = true;
-  download.removeAttribute('href');
+function clearArchive(link) {
+  const archive = archives.get(link);
+  if (archive) URL.revokeObjectURL(archive.url);
+  archives.delete(link);
+  link.hidden = true;
+  link.removeAttribute('href');
+}
+
+function resetBatch() {
+  batch = [];
+  clearArchive(download);
+  clearArchive(downloadMissing);
   packStatus.textContent = '';
+  renderBatch();
 }
 
 // Only images with no name of their own (opaque file names, no title) go through recognition.
@@ -116,12 +130,14 @@ function updateControls() {
   cancel.hidden = !busy || phase !== 'scan';
   pageCancel.hidden = cancel.hidden || !collection?.next;
   packCancel.hidden = !busy || phase === 'scan';
-  packCancel.textContent = phase === 'analyze' ? 'Cancelar análise' : 'Cancelar ZIP';
+  packCancel.textContent = { analyze: 'Cancelar análise', file: 'Cancelar download' }[phase] ?? 'Cancelar ZIP';
   for (const [token, row] of nameFields) {
     row.input.disabled = row.teach.disabled = row.undo.disabled = busy;
     row.apply.disabled = busy || !candidates.has(token);
   }
   for (const control of controls.values()) control.disabled = busy;
+  retryAll.disabled = retryMissing.disabled = busy || !rights.checked;
+  for (const button of batchList.querySelectorAll('button')) button.disabled = busy || !rights.checked;
   following.syncControls();
   updateSelection();
 }
@@ -142,7 +158,7 @@ function updateHistoryBadge(key) {
   const entry = history.get(key);
   const marks = [];
   if (entry?.favoritedAt) marks.push(entry.sourceAt ? 'Favorito no Danbooru' : 'Favorito na Íris');
-  if (entry?.downloadAt) marks.push('ZIP iniciado em ' + when(entry.downloadAt));
+  if (entry?.downloadAt) marks.push('Download solicitado em ' + when(entry.downloadAt));
   badge.hidden = !marks.length;
   badge.textContent = marks.join(' · ');
 }
@@ -174,7 +190,7 @@ function showCollection(value, append = false) {
       historyBadges.delete(key);
       if (selected.delete(item.token)) {
         rights.checked = false;
-        clearDownload();
+        resetBatch();
       }
       controls.delete(item.token);
       nameFields.delete(item.token);
@@ -196,7 +212,10 @@ function showCollection(value, append = false) {
     });
     const follow = collection.follow?.url === value.follow?.url && collection.follow?.latestId > value.follow?.latestId
       ? collection.follow : value.follow;
-    collection = { ...value, follow, items: [...existing.values(), ...incoming] };
+    const omissions = new Map((collection.omissions ?? []).map(item => [item.postId, item]));
+    for (const item of value.omissions ?? []) omissions.set(item.postId, item);
+    for (const item of incoming) omissions.delete(item.postId);
+    collection = { ...value, follow, items: [...existing.values(), ...incoming], omissions: [...omissions.values()] };
   } else {
     collection = value;
     selected.clear();
@@ -239,7 +258,7 @@ function showCollection(value, append = false) {
         if (check.checked) selected.add(item.token);
         else selected.delete(item.token);
         rights.checked = false;
-        clearDownload();
+        resetBatch();
         updateSelection();
       });
       controls.set(item.token, check);
@@ -279,7 +298,8 @@ function showCollection(value, append = false) {
   heading.textContent = collection.label;
   following.setSource(collection.follow ?? null);
   next.hidden = !collection.next;
-  find('results').hidden = !collection.items.length && !collection.next;
+  const omissions = renderOmissions();
+  find('results').hidden = !collection.items.length && !collection.next && !omissions;
   if (!append) heading.focus();
 }
 
@@ -299,7 +319,7 @@ async function readScanPage(url, before, signal) {
 }
 
 async function scan(url, before, selection = null) {
-  if (!before) clearDownload();
+  if (!before) resetBatch();
   const controller = new AbortController();
   active = controller;
   phase = 'scan';
@@ -339,7 +359,9 @@ async function scan(url, before, selection = null) {
     else if (value.next && moreDanbooru()) status.textContent += ' Role para carregar mais ou use a seleção em lote.';
     else if (value.next) status.textContent += ' Continue a busca para consultar outras páginas.';
     if (value.limited) status.textContent += ' A busca atingiu um limite de páginas, links ou imagens.';
-    if (filtered) status.textContent += ' ' + count(filtered, 'imagem filtrada', 'imagens filtradas') + '.';
+    const excluded = find('omissions-list').childElementCount;
+    if (excluded) status.textContent += ' ' + count(excluded, 'publicação sem seleção', 'publicações sem seleção') + '.';
+    if (filtered && !collection.omissions?.length) status.textContent += ' ' + count(filtered, 'imagem filtrada', 'imagens filtradas') + '.';
     if (skipped) status.textContent += ' Alguns itens ou páginas da fonte estavam indisponíveis.';
     if (!total && !value.next) field.focus();
   } catch (error) {
@@ -384,7 +406,7 @@ async function teachRow(item, row, name, confirmed = false) {
       (visual ? '' : '. Sem o modelo visual, só esta mesma imagem será reconhecida.');
     row.apply.hidden = true;
     row.undo.hidden = false;
-    clearDownload();
+    resetBatch();
     analyzeStatus.textContent = 'Aprendido. Toque em “Analisar imagens selecionadas” para aplicar às outras imagens.';
     void showLearning();
   } catch (error) {
@@ -428,7 +450,7 @@ function addNameReview(card, item) {
     row.edited = true;
     row.undo.hidden = true;
     row.teach.hidden = imageNameStem(input.value).length < 2;
-    clearDownload();
+    resetBatch();
   });
   apply.addEventListener('click', () => {
     const suggestion = candidates.get(item.token);
@@ -436,7 +458,7 @@ function addNameReview(card, item) {
     row.accepted = suggestion;
     row.edited = false;
     input.value = suggestion.name;
-    clearDownload();
+    resetBatch();
     // Accepting a suggestion that came from the images (not the artist's title) confirms it: one more reference.
     if (!fromSource(suggestion)) void teachRow(item, row, suggestion.name, true);
   });
@@ -912,23 +934,137 @@ async function fetchImage(item, limit, signal) {
   }
 }
 
-function summarize(skipped) {
-  const counts = new Map();
-  for (const { motivo } of skipped) counts.set(motivo, (counts.get(motivo) ?? 0) + 1);
-  return [...counts].map(([motivo, count]) => count + ' × ' + motivo).join(' ');
+const omissionReasons = {
+  deleted: 'Publicação excluída na origem.',
+  restricted: 'Publicação restrita na origem.',
+  unknown_rating: 'Classificação desconhecida.',
+  missing_original: 'A fonte não disponibilizou o arquivo original.',
+  invalid_original: 'O endereço do original não é aceito pela Íris.',
+  unsupported_format: 'O formato do original não é suportado.',
+  adult_filter: 'Ocultada pelo filtro de conteúdo adulto ou sensível.',
+  ai_filter: 'Ocultada pelo filtro de conteúdo gerado por IA.',
+  file_limit: 'O original excede o limite de 60 MB por arquivo.',
+};
+
+function originLink(item, label) {
+  if (!item.page) return document.createTextNode(label);
+  const link = document.createElement('a');
+  link.href = item.page;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = label;
+  return link;
 }
 
-async function prepareZip() {
-  clearDownload();
+function renderOmissions() {
+  const unavailable = collection.items.filter(item => !item.token)
+    .map(item => ({ ...item, reason: 'file_limit' }));
+  const omissions = [...(collection.omissions ?? []), ...unavailable];
+  find('omissions').hidden = !omissions.length;
+  find('omissions-count').textContent = count(omissions.length, 'publicação sem seleção', 'publicações sem seleção');
+  find('omissions-list').replaceChildren(...omissions.map(item => {
+    const row = document.createElement('li');
+    row.append(originLink(item, item.postId ? '#' + item.postId : item.name), ' · ' + omissionReasons[item.reason]);
+    return row;
+  }));
+  return omissions.length;
+}
+
+const missingRows = () => batch.filter(row => !row.entry && !row.started);
+const downloadReason = error => error instanceof RangeError ? 'Limite de tamanho atingido.'
+  : error.message || 'Falha ao obter o arquivo.';
+
+function renderBatch() {
+  batchPanel.hidden = downloadDetails.hidden = !batch.length;
+  const missing = missingRows();
+  retryMissing.hidden = !missing.length;
+  batchStatus.textContent = batch.length
+    ? count(batch.filter(row => row.started).length, 'download solicitado', 'downloads solicitados') + ' · ' +
+      count(batch.filter(row => row.entry && !row.started).length, 'arquivo preparado', 'arquivos preparados') + ' · ' +
+      count(missing.length, 'arquivo faltante', 'arquivos faltantes')
+    : '';
+  const unresolved = new Set(missing);
+  const ordered = [...missing, ...batch.filter(row => !unresolved.has(row))];
+  const available = new Set([...archives.values()].flatMap(archive => archive.rows));
+  batchList.replaceChildren(...ordered.map(row => {
+    const { item } = row;
+    const li = document.createElement('li');
+    const label = item.title ? item.title + ' (' + item.name + ')' : item.name;
+    const note = document.createElement('p');
+    note.className = 'meta';
+    const prepared = available.has(row) ? 'Incluído em um ZIP disponível' : 'Incluído em um ZIP anterior';
+    note.textContent = [
+      row.started ? 'Download solicitado ao navegador.' : '',
+      row.entry ? prepared + ' · ' + row.entry + '.' : '',
+      row.reason || '',
+      row.individualError || '',
+    ].filter(Boolean).join(' ');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'editorial-action';
+    button.textContent = 'Baixar individualmente';
+    button.setAttribute('aria-label', button.textContent + ' · ' + item.name);
+    button.dataset.batchIndex = batch.indexOf(row);
+    button.addEventListener('click', () => void downloadIndividual(row));
+    li.append(originLink(item, label), note, button);
+    return li;
+  }));
+}
+
+function markDownload(rows) {
+  for (const row of rows) row.started = true;
+  void saveHistory(rows.map(row => row.item.historyKey), { downloadAt: Date.now() }).then(() => following.syncHistory());
+  renderBatch();
+  updateControls();
+}
+
+async function downloadIndividual(row) {
+  if (active || !rights.checked) return;
   const controller = new AbortController();
   const { signal } = controller;
-  const items = eligible().filter(item => selected.has(item.token));
-  if (items.length > maxZipItems) {
+  active = controller;
+  phase = 'file';
+  updateControls();
+  batchStatus.textContent = 'Preparando ' + row.item.name + '…';
+  try {
+    const { blob, mime } = await fetchImage(row.item, maxFileBytes, signal);
+    if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
+    signal.throwIfAborted();
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    const custom = imageNameStem(nameFields.get(row.item.token)?.input.value ?? '');
+    link.download = zipEntryName('', batch.indexOf(row) + 1, row.item, custom, mime).split('/').pop();
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    row.individualError = '';
+    row.reason = '';
+    markDownload([row]);
+  } catch (error) {
+    row.individualError = signal.aborted ? 'Download individual cancelado.' : downloadReason(error);
+  } finally {
+    active = null;
+    phase = '';
+    renderBatch();
+    updateControls();
+    batchList.querySelector('[data-batch-index="' + batch.indexOf(row) + '"]')?.focus();
+  }
+}
+
+async function prepareZip(rows, missingOnly = false) {
+  if (active || !rights.checked || !rows.length) return;
+  if (rows.length > maxZipItems) {
     packStatus.textContent = 'Selecione até 500 imagens por ZIP.';
     return;
   }
+  if (!missingOnly) batch = rows;
+  const controller = new AbortController();
+  const { signal } = controller;
   const files = [];
-  const completedKeys = [];
+  const included = new Map();
+  const reasons = new Map();
   const folderFor = archiveFolders();
   const skipped = [];
   const parts = [];
@@ -947,16 +1083,18 @@ async function prepareZip() {
   let sourceFailures = 0;
   let lastFavoriteAt = 0;
   let pausedByMediaChallenge = false;
+  let published = false;
   active = controller;
   phase = 'pack';
   progress.setAttribute('aria-label', 'Preparação do ZIP');
-  progress.max = items.length;
+  progress.max = rows.length;
   progress.value = 0;
   progress.hidden = false;
   updateControls();
   try {
-    for (const [index, item] of items.entries()) {
-      packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + items.length + '…';
+    for (const [index, row] of rows.entries()) {
+      const { item } = row;
+      packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + rows.length + '…';
       try {
         const remaining = maxBundleBytes - size;
         if (!remaining || item.size > remaining) throw new RangeError();
@@ -975,6 +1113,7 @@ async function prepareZip() {
           }
         }
         const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
+        if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
         const { custom, suggestion } = await chosenName(item, blob, engine, signal);
         if (!custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive) unnamed++;
         const name = zipEntryName(folderFor(item), index + 1, item, custom, mime);
@@ -983,7 +1122,7 @@ async function prepareZip() {
         addZipEntry(zip, name, bytes);
         if (zipError) throw zipError;
         size += bytes.byteLength;
-        if (item.historyKey) completedKeys.push(item.historyKey);
+        included.set(row, name);
         files.push({ arquivo: name, nome_original: item.name, identificacao: custom ? {
           nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
           vistas_concordantes: suggestion?.views ?? null,
@@ -993,12 +1132,16 @@ async function prepareZip() {
       } catch (error) {
         signal.throwIfAborted();
         if (zipError) throw zipError;
-        const reason = error instanceof RangeError ? 'Limite de tamanho atingido.' : error.message;
+        const reason = downloadReason(error);
+        reasons.set(row, reason);
         skipped.push({ nome: item.name, pagina: item.page, motivo: reason });
         pausedByMediaChallenge = error.code === 'danbooru_media_challenge';
         if (pausedByMediaChallenge || [401, 429].includes(error.status)) {
-          const pendingReason = pausedByMediaChallenge ? 'Não solicitado após o bloqueio do servidor de mídias.' : reason;
-          for (const rest of items.slice(index + 1)) skipped.push({ nome: rest.name, pagina: rest.page, motivo: pendingReason });
+          const pendingReason = 'Não solicitado. A tentativa foi interrompida pela resposta da fonte.';
+          for (const pending of rows.slice(index + 1)) {
+            reasons.set(pending, pendingReason);
+            skipped.push({ nome: pending.item.name, pagina: pending.item.page, motivo: pendingReason });
+          }
           break;
         }
       } finally {
@@ -1017,27 +1160,40 @@ async function prepareZip() {
     }, null, 2)));
     zip.end();
     if (zipError) throw zipError;
-    downloadUrl = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
-    readyHistory = completedKeys;
-    download.href = downloadUrl;
-    download.download = 'iris-' + safeName(collection.label).slice(0, 80) + '.zip';
-    download.hidden = false;
-    download.focus();
+    const url = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
+    const link = missingOnly ? downloadMissing : download;
+    clearArchive(link);
+    archives.set(link, { url, rows: [...included.keys()] });
+    link.href = url;
+    link.download = 'iris-' + safeName(collection.label).slice(0, 80) + (missingOnly ? '-faltantes' : '') + '.zip';
+    link.hidden = false;
+    link.focus();
+    published = true;
     packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
       + (sourceFailures ? ' Alguns favoritos ficaram apenas na Íris.' : '')
-      + (skipped.length ? ' ' + skipped.length + ' sem cópia: ' + summarize(skipped) + ' Detalhes em origens.json.' : '')
+      + (skipped.length ? ' ' + count(skipped.length, 'arquivo faltante', 'arquivos faltantes') + '.' : '')
       + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
         : ' (sem correspondência online nem na Shaft' + (modelFiles() ? ' e no modelo).' : ').')) : '');
   } catch (error) {
     packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
   } finally {
+    for (const row of rows) {
+      if (published && included.has(row)) {
+        row.entry = included.get(row);
+        row.reason = '';
+      } else {
+        row.reason = reasons.get(row) || (signal.aborted ? 'Preparação cancelada.' : 'Arquivo não incluído nesta tentativa.');
+      }
+      row.individualError = '';
+    }
     zip.terminate();
     await tagger.release();
     active = null;
     phase = '';
     progress.hidden = true;
+    renderBatch();
     updateControls();
-    if (signal.aborted) pack.focus();
+    if (!published) find('batch-title').focus();
   }
 }
 
@@ -1058,7 +1214,7 @@ next.addEventListener('click', () => {
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting) && moreDanbooru() && autoPage && !active &&
-        selected.size < maxZipItems && !rights.checked && !downloadUrl) {
+        selected.size < maxZipItems && !rights.checked && !archives.size) {
       void scan(sourceUrl, collection.next);
     }
   }, { rootMargin: '0px 0px 200px 0px' });
@@ -1090,17 +1246,20 @@ function applySelection(wanted) {
     if (control.checked) selected.add(token);
   }
   rights.checked = false;
-  clearDownload();
+  resetBatch();
   updateSelection();
 }
-download.addEventListener('click', () => {
-  if (download.hidden || !downloadUrl || !readyHistory.length) return;
-  void saveHistory(readyHistory, { downloadAt: Date.now() }).then(() => following.syncHistory());
-  updateSelection();
-});
+for (const link of [download, downloadMissing]) {
+  link.addEventListener('click', event => {
+    const archive = archives.get(link);
+    if (!rights.checked || !archive) event.preventDefault();
+    else markDownload(archive.rows);
+  });
+}
+downloadDetails.addEventListener('click', () => find('batch-title').focus());
 rights.addEventListener('change', () => {
-  if (!rights.checked) clearDownload();
-  updateSelection();
+  for (const link of archives.keys()) link.hidden = !rights.checked;
+  updateControls();
 });
 for (const input of [model, tags]) input.addEventListener('change', updateSelection);
 for (const input of [model, tags]) input.addEventListener('change', () => void rememberModel());
@@ -1112,12 +1271,17 @@ modelForget.addEventListener('click', async () => {
 });
 analyze.addEventListener('click', () => { if (!active) void analyzeNames(); });
 pack.addEventListener('click', () => {
-  if (!active && selected.size && rights.checked) prepareZip();
+  if (!active && selected.size && rights.checked) {
+    resetBatch();
+    void prepareZip(eligible().filter(item => selected.has(item.token)).map(item => ({ item })));
+  }
 });
+retryAll.addEventListener('click', () => void prepareZip(batch));
+retryMissing.addEventListener('click', () => void prepareZip(missingRows(), true));
 for (const button of [cancel, pageCancel, packCancel]) button.addEventListener('click', () => active?.abort());
 window.addEventListener('pagehide', () => {
   active?.abort();
-  clearDownload();
+  resetBatch();
 });
 updateControls();
 loadModel().then(files => { storedModel = files ?? null; }).catch(() => {}).finally(showModel);
