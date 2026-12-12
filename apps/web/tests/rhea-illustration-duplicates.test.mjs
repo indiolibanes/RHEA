@@ -73,6 +73,21 @@ test('ignores the inner Shaft/Illusts folder as a root and compares available co
   }, callbacks), /mais de uma pasta Portfolio/);
 });
 
+test('finds cross-source copies inside a Pixiv ZIP imported into Danbooru', async () => {
+  const pixiv = folder('pixiv-archive', 'Pixiv', danbooru.id);
+  const artist = folder('teine', 'ていね (120812414)', pixiv.id);
+  const list = async ({ search, folder }) => {
+    if (search) return { files: [root] };
+    if (folder === root.id) return { files: [danbooru] };
+    if (folder === danbooru.id) return { files: [pixiv, image('booru-copy', danbooru.id, { md5 })] };
+    if (folder === pixiv.id) return { files: [artist] };
+    return { files: [image('pixiv-original', artist.id, { md5, name: 'danbooru-12732210 153057446_p0.jpg' })] };
+  };
+  const plan = await scanIllustrationDuplicates({ list }, { ...callbacks, fingerprint: async () => patternedImage() });
+  assert.equal(plan.rows[0].keeper.source, 'Pixiv');
+  assert.equal(plan.rows[0].copies[0].source, 'Danbooru');
+});
+
 test('rejects an incomplete listing before producing a cleanup plan', async () => {
   await assert.rejects(scanIllustrationDuplicates({
     list: async ({ search, folder }) => search ? { files: [root] } : folder === root.id

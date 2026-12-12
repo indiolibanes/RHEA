@@ -50,12 +50,33 @@ recoverable = set()
 large_calls = []
 pause_at_151 = True
 png = bytes.fromhex("89504e470d0a1a0a")
+pixiv_page = "https://www.pixiv.net/artworks/153057446"
+pixiv_lookup_calls = []
+pixiv_bookmark_requests = []
+pixiv_fixture = {
+    "name": "153057446_p0.png", "token": "teine-pixiv", "platform": "pixiv", "page": pixiv_page,
+    "pixiv": {"work": "153057446", "key": "pixiv-curation-fixture", "page": pixiv_page},
+    "artists": [{"name": "ていね", "id": "120812414"}], "credit": "ていね", "title": "Shorekeeper",
+    "width": 2480, "height": 3508, "tags": ["ショアキーパー"], "adult": False,
+}
 
 
 def mock_iris(route):
     data = route.request.post_data_json
     if data["mode"] == "archive-check":
         route.fulfill(json={"ready": True})
+        return
+    if data["mode"] == "pixiv-candidates":
+        token = data["token"]
+        pixiv_lookup_calls.append(token)
+        if token in ["teine-12731369", "teine-12732210"]:
+            route.fulfill(json={"proof": "related_post", "candidates": [pixiv_fixture]})
+        else:
+            route.fulfill(status=404, json={"error": "Original indisponível no Pixiv"})
+        return
+    if data["mode"] == "file" and data["token"].startswith("teine-"):
+        body = png + (b"fallback" if data["token"] == "teine-12683413" else b"same")
+        route.fulfill(content_type="image/png", body=body)
         return
     if data["mode"] == "file" and data["token"].startswith("large-"):
         index = int(data["token"].split("-")[1])
@@ -79,6 +100,16 @@ def mock_iris(route):
         return
     assert data["mode"] == "scan"
     query = data["url"].split("tags=")[-1]
+    if query == "lyc0ris_radiat4":
+        entries = []
+        for index, src in [(12731369, "https://x.com/cl4zziq/status/2130731935895093655"),
+                           (12732210, pixiv_page), (12683413, "https://x.com/cl4zziq/status/2128170372688478531")]:
+            entry = items(index, index + 1)[0]
+            entry.update({"token": f"teine-{index}", "name": f"danbooru-{index}.png",
+                          "title": "Shorekeeper", "platform": "danbooru", "source": src})
+            entries.append(entry)
+        route.fulfill(json={"platform": "danbooru", "label": "Danbooru · lyc0ris_radiat4", "items": entries, "next": None})
+        return
     if query == "review":
         entry = items(201, 202)[0]
         entry.update({"token": "recovery-201", "ai": True, "sourceDeleted": True})
@@ -243,6 +274,51 @@ with sync_playwright() as playwright:
         assert entry["excluida_na_origem"] is True
         assert entry["ia"] is True
         assert archive.read(entry["arquivo"]) == png
+
+    page.context.route(pixiv_page, lambda route: route.fulfill(
+        content_type="text/html; charset=utf-8", body="<title>Pixiv fixture — ていね</title>"))
+    page.context.on("request", lambda request: pixiv_bookmark_requests.append(request.url)
+                    if "pixiv.net" in request.url and request.method == "POST" else None)
+    page.locator("#iris-url").fill("https://danbooru.donmai.us/posts?tags=lyc0ris_radiat4")
+    page.locator("#iris-scan").click()
+    expect(grid.locator("li")).to_have_count(3)
+    expect(page.locator("#iris-prefer-pixiv")).to_be_checked()
+    page.locator("#iris-select").click()
+    page.locator("#iris-rights").check()
+    page.locator("#iris-pack").click()
+    expect(page.locator("#iris-pack-status")).to_contain_text("ZIP pronto com 2 arquivos", timeout=20_000)
+    expect(page.locator("#iris-pixiv-curation")).to_be_hidden()
+    with page.expect_download() as download:
+        page.locator("#iris-download").click()
+    with ZipFile(download.value.path()) as archive:
+        manifest = json.loads(archive.read("origens.json"))
+        originals = {entry["provedor_download"]: entry for entry in manifest["arquivos"]}
+        preferred = originals["pixiv"]
+        assert preferred["arquivo"].startswith("Pixiv/ていね (120812414)/")
+        assert preferred["arquivo_pixiv"] == "153057446_p0.png"
+        assert preferred["correspondencia_pixiv"] == "bytes_identicos"
+        assert preferred["outras_origens"] == [pixiv_page, "https://danbooru.donmai.us/posts/12732210"]
+        assert [preferred["largura"], preferred["altura"]] == [2480, 3508]
+        assert archive.read(preferred["arquivo"]) == png + b"same"
+        assert originals["danbooru"]["tentativa_pixiv"] == "pixiv_indisponivel"
+        assert archive.read(originals["danbooru"]["arquivo"]) == png + b"fallback"
+        assert archive.testzip() is None
+    assert pixiv_lookup_calls == ["teine-12731369", "teine-12732210", "teine-12683413"]
+    expect(page.locator("#iris-pixiv-curation-list > li")).to_have_count(1)
+    expect(page.get_by_role("link", name="Abrir obra no Pixiv")).to_have_count(0)
+    page.get_by_role("button", name="Confirmar curadoria").click()
+    expect(page.get_by_role("button", name="Confirmei o coração privado")).to_be_disabled()
+    with page.expect_popup() as work_page:
+        page.get_by_role("link", name="Abrir obra no Pixiv").click()
+    expect(work_page.value).to_have_title("Pixiv fixture — ていね")
+    work_page.value.close()
+    page.get_by_role("button", name="Confirmei o coração privado").click()
+    expect(page.locator("#iris-pixiv-curation")).to_contain_text("Coração privado confirmado por você")
+    assert not pixiv_bookmark_requests
+    page.reload()
+    page.locator("#iris-resume-zip").click()
+    expect(page.locator("#iris-pixiv-curation")).to_contain_text("Coração privado confirmado por você")
+    assert len(pixiv_lookup_calls) == 3, pixiv_lookup_calls
 
     # A separate browser session interrupts preparation just after 150 durable checkpoints.
     context = browser.new_context(viewport={"width": 390, "height": 844})

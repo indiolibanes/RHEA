@@ -72,10 +72,12 @@ async function listImages(client, roots, scan, onStep) {
       for (const file of files) {
         if (file.parent !== folder.id) continue;
         if (file.mimeType === folderType) {
-          queue.push({ ...file, source: folder.source, path: folder.path + '/' + file.name });
+          const pixivArchive = folder.pixivArchive || illustrationCollection(file.name) === 'Pixiv';
+          queue.push({ ...file, source: folder.source, pixivArchive, path: folder.path + '/' + file.name });
         } else if (file.image && !images.has(file.id)) {
           if (images.size >= maxImages) throw new Error('A coleção passou de 20.000 imagens. Nenhum arquivo foi alterado.');
-          images.set(file.id, { ...file, source: folder.source, path: folder.path });
+          const fromPixivZip = folder.pixivArchive && /^danbooru-[1-9]\d* .+[\s_]p\d+\.[a-z0-9]+$/i.test(file.name);
+          images.set(file.id, { ...file, source: fromPixivZip ? 'Pixiv' : folder.source, path: folder.path });
         }
       }
     }
@@ -155,7 +157,7 @@ export async function scanIllustrationDuplicates(client, { signal, onStep, finge
   if (!library) return { missingRoot: true, rows: [], total: 0, skipped: 0 };
   const images = await listImages(client, library.children.values(), scan, onStep);
   const populated = new Set(images.map(file => file.source));
-  const missing = illustrationCollections.filter(source => !populated.has(source));
+  const missing = illustrationCollections.filter(source => source !== 'Pixiv' && !populated.has(source));
   const summary = { rootId: library.root.id, total: images.length, missing };
   if (populated.size < 2) return { ...summary, rows: [], skipped: 0 };
 

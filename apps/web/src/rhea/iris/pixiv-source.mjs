@@ -136,7 +136,11 @@ export async function scanPixiv(source, cursor, filters, read) {
       if (!file) { skipped++; continue; }
       if (source.original && file.href !== source.original) continue;
       const name = file.pathname.split('/').at(-1);
-      items.push({ ...metadata, mediaKey: 'pixiv:' + name.replace(/\.[a-z]+$/i, ''), file: file.href, name });
+      const width = entry.width ?? record.width;
+      const height = entry.height ?? record.height;
+      items.push({ ...metadata, mediaKey: 'pixiv:' + name.replace(/\.[a-z]+$/i, ''), file: file.href, name,
+        width: Number.isSafeInteger(width) && width > 0 ? width : null,
+        height: Number.isSafeInteger(height) && height > 0 ? height : null });
     }
   }
   return { label, items, skipped, filtered, cursor: nextState };
