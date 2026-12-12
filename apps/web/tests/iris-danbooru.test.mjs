@@ -31,17 +31,51 @@ test('Danbooru filters apply to list and single posts, preserving source tags', 
     assert.equal(response.status, 200);
     let body = await response.json();
     assert.deepEqual(body.items.map(x => x.rating), ['g', 'g']);
-    assert.match(new URL(seen[0]).searchParams.get('tags'), /rating:g/);
+    assert.equal(new URL(seen[0]).searchParams.get('tags'), 'test_artist');
+    assert.deepEqual(body.omissions.map(({ postId, reason }) => [postId, reason]),
+      [[2, 'adult_filter'], [1, 'adult_filter']]);
+    assert.equal(body.omissions[0].preview, undefined);
+    assert.equal(body.omissions[0].token, undefined);
     assert.deepEqual(body.items[0].tags, ['test_character']);
     assert.ok(body.items[0].token);
     response = await scan({ hideAdult: false, hideAi: true });
     body = await response.json();
     assert.deepEqual(body.items.map(x => x.rating), ['g', 'q']);
     assert.doesNotMatch(new URL(seen.at(-1)).searchParams.get('tags'), /rating:g/);
+    assert.deepEqual(body.omissions.map(({ postId, reason }) => [postId, reason]), [[3, 'ai_filter'], [1, 'ai_filter']]);
+    await scan({ hideAdult: false }, 'https://danbooru.donmai.us/posts?tags=test_artist+rating%3Ag');
+    assert.equal(new URL(seen.at(-1)).searchParams.get('tags'), 'test_artist rating:g');
     response = await scan({ hideAdult: true }, 'https://danbooru.donmai.us/posts/1');
     assert.deepEqual((await response.json()).items, []);
     response = await scan({ hideAdult: false, hideAi: true }, 'https://danbooru.donmai.us/posts/1');
     assert.deepEqual((await response.json()).items, []);
+  } finally { globalThis.fetch = old; }
+});
+
+test('Danbooru accounts for the exact missing post when 44 of 45 originals are selectable', async () => {
+  const old = globalThis.fetch;
+  const fixture = Array.from({ length: 45 }, (_, index) => makePost(index + 1, 'g'));
+  delete fixture[24].file_url;
+  globalThis.fetch = async () => Response.json(fixture);
+  try {
+    const body = await (await scan()).json();
+    assert.equal(body.items.length, 44);
+    assert.ok(body.items.every(item => item.token && item.postId !== 25));
+    assert.deepEqual(body.omissions, [{
+      postId: 25, page: 'https://danbooru.donmai.us/posts/25', reason: 'missing_original',
+    }]);
+
+    fixture[0].is_deleted = true;
+    fixture[1].is_banned = true;
+    fixture[2].file_url = 'https://cdn.donmai.us/original/aa/bb/3.webm';
+    fixture[3].file_url = 'https://other.example/4.jpg';
+    fixture[4].rating = 'unknown';
+    const restricted = await (await scan()).json();
+    assert.equal(restricted.items.length, 39);
+    assert.deepEqual(Object.fromEntries(restricted.omissions.map(({ postId, reason }) => [postId, reason])), {
+      1: 'deleted', 2: 'restricted', 3: 'unsupported_format', 4: 'invalid_original',
+      5: 'unknown_rating', 25: 'missing_original',
+    });
   } finally { globalThis.fetch = old; }
 });
 

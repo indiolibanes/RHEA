@@ -134,16 +134,18 @@ function booruTitle(post) {
   return null;
 }
 
-async function scanBooru(url, before, signal, { hideAdult }, account, accountId, after = null) {
+async function scanBooru(url, before, signal, filters, account, accountId, after = null) {
   const headers = url.origin === danbooru && account ? danbooruAuth(account) : undefined;
   if (headers) headers['User-Agent'] = danbooruAgent(accountId);
   const read = path => providerJson(url.origin + path, signal, undefined, headers);
   const postId = /^\/posts\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const artistId = /^\/artists\/(\d+)\/?$/.exec(url.pathname)?.[1];
   const userId = /^\/users\/(\d+)\/?$/.exec(url.pathname)?.[1];
-  const query = (url.searchParams.get('tags') ?? '').trim().split(/\s+/).filter(tag => tag && tag !== 'rating:g');
+  const query = (url.searchParams.get('tags') ?? '').trim().split(/\s+/).filter(Boolean);
+  const generalOnly = query.includes('rating:g') || (filters.hideAdult && after !== null);
+  const search = query.filter(tag => tag !== 'rating:g');
   if (after !== null && (postId || artistId || userId)) throw new IrisError(400, 'Use uma busca salva do Danbooru.');
-  let tag = query[0];
+  let tag = search[0];
   let posts;
   if (postId) {
     posts = [await read('/posts/' + postId + '.json')];
@@ -157,11 +159,11 @@ async function scanBooru(url, before, signal, { hideAdult }, account, accountId,
       tag = userId ? 'user:' + name : name;
       // The API recommends approximately one read per second for sustained use.
       await new Promise(resolve => setTimeout(resolve, 1000));
-    } else if (!/^\/(?:posts\/?)?$/.test(url.pathname) || query.length !== 1) {
+    } else if (!/^\/(?:posts\/?)?$/.test(url.pathname) || search.length !== 1) {
       throw new IrisError(400, 'Cole um post, perfil de artista, perfil de usuário ou uma busca com uma etiqueta do Danbooru.');
     }
     if (!tagPattern.test(tag)) throw new IrisError(400, 'Use uma etiqueta ou nome de usuário válido do Danbooru.');
-    const params = new URLSearchParams({ tags: tag + (hideAdult ? ' rating:g' : ''), limit: String(maxItems) });
+    const params = new URLSearchParams({ tags: tag + (generalOnly ? ' rating:g' : ''), limit: String(maxItems) });
     if (after !== null) params.set('page', 'a' + after);
     else if (validId(before)) params.set('page', 'b' + before);
     posts = await read('/posts.json?' + params);
@@ -171,22 +173,38 @@ async function scanBooru(url, before, signal, { hideAdult }, account, accountId,
   const pagePosts = posts.slice(0, maxItems).filter(post => validId(post?.id) && (after === null || post.id > after));
   const latestId = Math.max(after ?? 0, ...pagePosts.map(post => post.id));
   const items = [];
+  const omissions = [];
   for (const post of pagePosts) {
-    if (!['g', 's', 'q', 'e'].includes(post.rating) || post.is_deleted || post.is_banned) continue;
+    const page = url.origin + '/posts/' + post.id;
+    const omit = reason => omissions.push({ postId: post.id, page, reason });
+    if (post.is_deleted || post.is_banned) {
+      omit(post.is_deleted ? 'deleted' : 'restricted');
+      continue;
+    }
+    if (!['g', 's', 'q', 'e'].includes(post.rating)) {
+      omit('unknown_rating');
+      continue;
+    }
     const tags = typeof post.tag_string === 'string' ? post.tag_string.trim().split(/\s+/).filter(Boolean).slice(0, 1000) : [];
     const meta = contentMetadata({ tags: tagList(post.tag_string_meta) });
     const content = mergeContent(contentMetadata({
       rating: post.rating, adult: post.rating !== 'g', tags, characters: tagList(post.tag_string_character),
     }), meta);
-    const artists = artistCredits(tagList(post.tag_string_artist).filter(tag => !/^(?:unknown|unknown_artist|anonymous)$/i.test(tag)));
     const file = mediaUrl(post.file_url);
-    if (!file) continue;
+    const mediaKey = 'danbooru:' + post.id;
+    if (!file) {
+      const unavailable = !post.file_url ? 'missing_original'
+        : imageExt.test(webUrl(post.file_url)?.pathname ?? '') ? 'invalid_original' : 'unsupported_format';
+      items.push({ postId: post.id, page, mediaKey, unavailable, ...content });
+      continue;
+    }
+    const artists = artistCredits(tagList(post.tag_string_artist).filter(tag => !/^(?:unknown|unknown_artist|anonymous)$/i.test(tag)));
     items.push({
       file: file.href, name: 'danbooru-' + post.id + '.' + file.pathname.split('.').pop(),
       title: danbooruTitle(post) || booruTitle(post),
-      platform: 'danbooru', mediaKey: 'danbooru:' + post.id, artists, ...content,
+      platform: 'danbooru', mediaKey, artists, ...content,
       postId: post.id, postedAt: Date.parse(post.created_at) || null,
-      page: url.origin + '/posts/' + post.id,
+      page,
       source: webUrl(post.source)?.href ?? null,
       credit: artists.map(artist => artist.name).join(', '),
       preview: mediaUrl(post.preview_file_url)?.href ?? null,
@@ -198,7 +216,7 @@ async function scanBooru(url, before, signal, { hideAdult }, account, accountId,
     label: tag ? 'Danbooru · ' + tag : 'Danbooru · #' + postId,
     platform: 'danbooru',
     follow: !postId ? { tag, url: url.origin + '/posts?' + new URLSearchParams({ tags: tag }), latestId } : null,
-    items, next: after === null && !postId && posts.length === maxItems && validId(lastId) ? lastId : null,
+    items, omissions, next: after === null && !postId && posts.length === maxItems && validId(lastId) ? lastId : null,
   };
 }
 
@@ -519,10 +537,16 @@ export async function irisRequest(request, {
         : await scanBooru(page, data.before, request.signal, filters, danbooruAccount(danbooruRead, sub), danbooruUserId, after);
     }
     const entries = await Promise.all(result.items.map(async item => {
-      const { file, mediaKey, ...metadata } = item;
+      const { file, mediaKey, unavailable, ...metadata } = item;
       const historyKey = encode(new Uint8Array(await crypto.subtle.digest('SHA-256',
         encoder.encode(JSON.stringify([sub, mediaKey ?? file])))));
-      if (!visibleContent(item, filters)) return { historyKey, hidden: true };
+      if (!visibleContent(item, filters)) {
+        const omission = boorus.has(page.origin) && !gallery
+          ? { postId: item.postId, page: item.page, reason: filters.hideAdult && item.adult === true ? 'adult_filter' : 'ai_filter' }
+          : null;
+        return { historyKey, hidden: true, omission };
+      }
+      if (unavailable) return { omission: { postId: item.postId, page: item.page, reason: unavailable } };
       if (after !== null) {
         const { postId, postedAt, page, title, rating, adult, ai, preview } = metadata;
         return { historyKey, postId, postedAt, page, title, rating, adult, ai, preview };
@@ -532,9 +556,12 @@ export async function irisRequest(request, {
       });
       return { adult: null, ai: null, ...metadata, token, historyKey };
     }));
-    const items = entries.filter(item => !item.hidden);
+    const items = entries.filter(item => !item.hidden && !item.omission);
     const hiddenKeys = entries.filter(item => item.hidden).map(item => item.historyKey);
-    return json({ ...result, items, hiddenKeys, filtered: (result.filtered ?? 0) + hiddenKeys.length,
+    const omissions = after === null && result.omissions
+      ? [...result.omissions, ...entries.flatMap(item => item.omission ? [item.omission] : [])]
+      : undefined;
+    return json({ ...result, items, omissions, hiddenKeys, filtered: (result.filtered ?? 0) + hiddenKeys.length,
       canFavoriteAtSource: Boolean(account && page.origin === danbooru && !gallery) });
   } catch (error) {
     if (error instanceof IrisError) return json({ error: error.message, code: error.code }, error.status);
