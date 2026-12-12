@@ -1,6 +1,7 @@
 import { host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, maxZipItems, readBytes } from './limits.mjs';
 import { archiveFolders, safeName, zipEntryName } from './archive.mjs';
+import { preferredMedia } from './pixiv-media.mjs';
 import { blobCrc, storedZip } from './zip-blob.mjs';
 import { discardZipJob, loadZipJob, readZipJob, saveZipStep, startZipJob, withZipLock } from './zip-checkpoint.mjs';
 import { mergeHistory, readHistory, recordHistory } from './history.mjs';
@@ -33,6 +34,10 @@ const selectDeleted = find('select-deleted');
 const favoriteSource = find('favorite-source');
 const historyStatus = find('history-status');
 const rights = find('rights');
+const preferPixiv = find('prefer-pixiv');
+const pixivCuration = find('pixiv-curation');
+const pixivCurationList = find('pixiv-curation-list');
+const openedPixiv = new Set();
 const pack = find('pack');
 const packStatus = find('pack-status');
 const packCancel = find('pack-cancel');
@@ -147,6 +152,9 @@ function updateControls() {
   }
   for (const control of controls.values()) control.disabled = busy;
   retryAll.disabled = retryMissing.disabled = busy || !rights.checked;
+  preferPixiv.disabled = busy;
+  for (const button of pixivCurationList.querySelectorAll('button')) button.disabled = busy ||
+    (button.dataset.openWork && !openedPixiv.has(button.dataset.openWork));
   resumeZip.disabled = discardZip.disabled = busy;
   for (const button of batchList.querySelectorAll('button')) button.disabled = busy || !rights.checked;
   following.syncControls();
@@ -243,6 +251,7 @@ function showCollection(value, append = false) {
     rights.checked = false;
   }
   find('favorite-source-label').hidden = !value.canFavoriteAtSource;
+  find('prefer-pixiv-label').hidden = collection.platform !== 'danbooru';
   for (const item of incoming) {
     const card = document.createElement('li');
     const title = item.title || item.name;
@@ -991,8 +1000,86 @@ const missingRows = () => batch.filter(row => !row.entry && !row.started);
 const downloadReason = error => error instanceof RangeError ? 'Limite de tamanho atingido.'
   : error.message || 'Falha ao obter o arquivo.';
 
+const pixivReasons = {
+  sem_obra_pixiv: 'Obra não localizada no Pixiv.',
+  sem_original_pixiv: 'Pixiv sem original disponível.',
+  paginas_sem_confirmacao: 'Páginas do Pixiv sem confirmação suficiente.',
+  filtro_pixiv: 'A obra do Pixiv está oculta pelos filtros ativos.',
+  pixiv_indisponivel: 'Pixiv indisponível nesta tentativa.',
+  busca_pixiv_em_pausa: 'Consulta ao Pixiv em pausa.',
+  paginas_ambiguas: 'Correspondência entre páginas do Pixiv ficou ambígua.',
+  correspondencia_pixiv_incerta: 'Correspondência visual com o Pixiv ficou incerta.',
+  original_pixiv_indisponivel: 'Original do Pixiv indisponível nesta tentativa.',
+};
+
+function renderPixivCuration() {
+  const works = new Map();
+  for (const row of batch) if (row.started && row.pixiv) works.set(row.pixiv.key, row.pixiv);
+  pixivCuration.hidden = !works.size;
+  pixivCurationList.replaceChildren(...[...works.values()].map(work => {
+    const state = history.get(work.key) ?? {};
+    const li = document.createElement('li');
+    const text = document.createElement('p');
+    text.className = 'meta';
+    text.textContent = (work.title || 'Obra #' + work.work) + ' · ' + (state.sourceAt ? 'Coração privado confirmado por você'
+      : state.favoritedAt ? 'Curadoria confirmada · coração privado pendente' : 'Curadoria pendente');
+    li.append(text);
+    if (state.favoritedAt && !state.sourceAt) {
+      const link = originLink(work, 'Abrir obra no Pixiv');
+      link.addEventListener('click', () => {
+        openedPixiv.add(work.key);
+        updateControls();
+      });
+      li.append(link);
+    }
+    if (!state.sourceAt) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'editorial-action';
+      if (state.favoritedAt) button.dataset.openWork = work.key;
+      button.disabled = Boolean(active) || (state.favoritedAt && !openedPixiv.has(work.key));
+      button.textContent = state.favoritedAt ? 'Confirmei o coração privado' : 'Confirmar curadoria';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        await saveHistory([work.key], state.favoritedAt ? { sourceAt: Date.now() } : { favoritedAt: Date.now() });
+        renderPixivCuration();
+      });
+      li.append(button);
+    }
+    return li;
+  }));
+}
+
+function pixivResolution(signal) {
+  let next = 0;
+  let paused = false;
+  const resolve = async item => {
+    if (paused) return { candidates: [], reason: 'busca_pixiv_em_pausa' };
+    const delay = next - Date.now();
+    if (delay > 0) await pause(delay, signal);
+    signal.throwIfAborted();
+    next = Date.now() + 1000;
+    try {
+      const response = await api({ mode: 'pixiv-candidates', token: item.token, search: true }, signal);
+      return await response.json();
+    } catch (error) {
+      if (error.status === 429) paused = true;
+      throw error;
+    }
+  };
+  resolve.pause = () => { paused = true; };
+  return resolve;
+}
+
+function pixivContext(media) {
+  const pixiv = media.item.pixiv;
+  if (!pixiv) return null;
+  return { ...pixiv, title: media.item.title || null };
+}
+
 function renderBatch() {
   batchPanel.hidden = downloadDetails.hidden = !batch.length;
+  renderPixivCuration();
   const missing = missingRows();
   retryMissing.hidden = !missing.length;
   batchStatus.textContent = batch.length
@@ -1014,6 +1101,7 @@ function renderBatch() {
       row.started ? 'Download solicitado ao navegador.' : '',
       row.entry ? prepared + ' · ' + row.entry + '.' : '',
       row.reason || '',
+      row.pixivReason ? 'Usado o Danbooru. ' + (pixivReasons[row.pixivReason] ?? '') : '',
       row.individualError || '',
     ].filter(Boolean).join(' ');
     const button = document.createElement('button');
@@ -1044,20 +1132,27 @@ async function downloadIndividual(row) {
   updateControls();
   batchStatus.textContent = 'Preparando ' + row.item.name + '…';
   try {
-    const { blob, mime } = await fetchImage(row.item, maxFileBytes, signal, true);
+    const original = await fetchImage(row.item, maxFileBytes, signal, true);
+    const media = preferPixiv.checked ? await preferredMedia(row.item, original, {
+      resolve: pixivResolution(signal), download: fetchImage, limit: maxFileBytes, signal,
+    }) : { ...original, item: row.item };
+    const { blob, mime, item } = media;
     if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
     signal.throwIfAborted();
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     link.href = url;
     const custom = imageNameStem(nameFields.get(row.item.token)?.input.value ?? '');
-    link.download = zipEntryName('', batch.indexOf(row) + 1, row.item, custom, mime).split('/').pop();
+    link.download = zipEntryName('', batch.indexOf(row) + 1, item, custom, mime).split('/').pop();
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     row.individualError = '';
     row.reason = '';
+    row.pixiv = pixivContext(media);
+    row.pixivReason = media.reason;
+    await loadCuration([row]);
     markDownload([row]);
   } catch (error) {
     row.individualError = signal.aborted ? 'Download individual cancelado.' : downloadReason(error);
@@ -1086,11 +1181,12 @@ function makeZipJob(rows, missingOnly) {
     id: crypto.randomUUID(), createdAt: Date.now(), next: 0, missingOnly,
     url: sourceUrl, label: collection.label, platform: collection.platform,
     filters: { adult: hideAdult.checked, ai: hideAi.checked, deleted: includeDeleted.checked },
-    hints: hintsField.value, canFavorite: collection.canFavoriteAtSource,
+    hints: hintsField.value, canFavorite: collection.canFavoriteAtSource, preferPixiv: preferPixiv.checked,
     favorite: favoriteSource.checked && collection.canFavoriteAtSource,
     rows: batch.map(row => {
       const naming = nameFields.get(row.item.token);
-      return { item: row.item, started: row.started, entry: row.entry, reason: row.reason,
+      return { item: row.item, started: row.started, entry: row.entry, reason: row.reason, pixiv: row.pixiv,
+        pixivReason: row.pixivReason,
         name: naming && { text: naming.input.value, edited: naming.edited, accepted: naming.accepted } };
     }),
     indices: rows.map(row => batch.indexOf(row)),
@@ -1119,6 +1215,7 @@ async function restoreZipJob(job, signal) {
   });
   hintsField.value = job.hints;
   favoriteSource.checked = Boolean(job.favorite);
+  preferPixiv.checked = job.preferPixiv !== false;
   rights.checked = true;
   const keys = items.map(item => item.historyKey).filter(Boolean);
   for (const [key, entry] of await readHistory(keys).catch(() => new Map())) {
@@ -1128,8 +1225,40 @@ async function restoreZipJob(job, signal) {
   for (const row of batch) row.started ||= (history.get(row.item.historyKey)?.downloadAt ?? 0) >= job.createdAt;
 }
 
+async function loadCuration(rows) {
+  const keys = [...new Set(rows.flatMap(row => row.pixiv ? [row.pixiv.key] : []))];
+  try {
+    for (const [key, entry] of await readHistory(keys)) history.set(key, mergeHistory(entry, history.get(key)));
+  } catch { storageUnavailable(); }
+}
+
+function groupArchiveFiles(entries) {
+  const files = [];
+  const byPixivPage = new Map();
+  const names = new Map();
+  for (const entry of entries) {
+    if (!entry.blob) continue;
+    const { name, metadata, index, crc } = entry;
+    const key = entry.pixiv && JSON.stringify([name.slice(0, name.lastIndexOf('/')), metadata.arquivo_pixiv, crc, entry.blob.size]);
+    const prior = key && byPixivPage.get(key);
+    if (prior) {
+      prior.indices.push(index);
+      prior.metadata.outras_origens = [...new Set([
+        ...(prior.metadata.outras_origens ?? []), metadata.pagina, metadata.fonte, ...(metadata.outras_origens ?? []),
+      ].filter(Boolean))];
+      names.set(index, prior.name);
+    } else {
+      const file = { ...entry, metadata: { ...metadata }, indices: [index] };
+      files.push(file);
+      names.set(index, name);
+      if (key) byPixivPage.set(key, file);
+    }
+  }
+  return { files, names };
+}
+
 async function finishZip(job, rows, entries, signal) {
-  const files = entries.filter(entry => entry.blob);
+  const { files, names } = groupArchiveFiles(entries);
   const skipped = entries.filter(entry => entry.failure).map(entry => entry.failure);
   if (job.blocked) {
     const reason = 'Não solicitado. A tentativa foi interrompida pela resposta da fonte.';
@@ -1148,7 +1277,7 @@ async function finishZip(job, rows, entries, signal) {
     const url = URL.createObjectURL(storedZip([...files, { name: 'origens.json', blob: manifest, crc }], job.createdAt));
     const link = job.missingOnly ? downloadMissing : download;
     clearArchive(link);
-    archives.set(link, { url, rows: files.map(entry => rows[entry.index]) });
+    archives.set(link, { url, rows: files.flatMap(entry => entry.indices.map(index => rows[index])) });
     link.href = url;
     link.download = 'iris-' + safeName(job.label).slice(0, 80) + (job.missingOnly ? '-faltantes' : '') + '.zip';
     link.hidden = false;
@@ -1163,13 +1292,16 @@ async function finishZip(job, rows, entries, signal) {
   for (const [index, row] of rows.entries()) {
     const entry = entries[index];
     if (entry?.blob) {
-      row.entry = entry.name;
+      row.entry = names.get(index);
       row.reason = '';
+      row.pixiv = entry.pixiv;
+      row.pixivReason = entry.pixivReason;
     } else {
       row.reason = entry?.failure?.motivo || 'Não solicitado após a interrupção da fonte.';
     }
     row.individualError = '';
   }
+  await loadCuration(rows);
 }
 
 async function prepareZip(rows, missingOnly = false, resumeId = null) {
@@ -1211,6 +1343,7 @@ async function prepareZip(rows, missingOnly = false, resumeId = null) {
       const folders = rows.map(row => folderFor(row.item));
       const tagger = taggerSession(signal);
       const engine = recognition({ signal, hints: parseHints(job.hints), loadTagger: tagger.load });
+      const resolvePixiv = pixivResolution(signal);
       let size = job.bytes ?? 0;
       let sourceFavorites = job.favorite && !job.sourceFavoritesPaused;
       let sourceFailures = job.sourceFailures ?? 0;
@@ -1239,19 +1372,31 @@ async function prepareZip(rows, missingOnly = false, resumeId = null) {
                 if ([401, 403, 429].includes(error.status)) sourceFavorites = false;
               }
             }
-            const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal, true);
+            const limit = Math.min(remaining, maxFileBytes);
+            const original = await fetchImage(item, limit, signal, true);
+            const media = job.preferPixiv === true ? await preferredMedia(item, original, {
+              resolve: resolvePixiv, download: fetchImage, limit, signal,
+            }) : { ...original, item };
+            if (media.reason === 'busca_pixiv_em_pausa') resolvePixiv.pause();
+            const { mime, blob, item: archived } = media;
             if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
             const { custom, suggestion } = await chosenName(item, blob, engine, signal);
-            const name = zipEntryName(folders[index], index + 1, item, custom, mime);
+            const name = zipEntryName(archived.fromDanbooru ? folderFor(archived) : folders[index], index + 1, archived, custom, mime);
+            const pixiv = pixivContext(media);
             const crc = await blobCrc(blob, signal);
             const metadata = { arquivo: name, nome_original: item.name, identificacao: custom ? {
               nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
               vistas_concordantes: suggestion?.views ?? null,
-            } : null, autoria: item.credit || null, artistas: item.artists ?? [], personagens: item.characters ?? [],
-            pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
-            classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null,
-            ...(item.sourceDeleted ? { excluida_na_origem: true } : {}), bytes: blob.size };
-            entry = { index, name, blob, crc, metadata,
+            } : null, autoria: archived.credit || null, artistas: archived.artists ?? [], personagens: archived.characters ?? [],
+            pagina: item.page, fonte: item.source, etiquetas: archived.tags ?? [],
+            classificacao: archived.rating ?? null, adulto_ou_sensivel: archived.adult ?? null, ia: archived.ai ?? null,
+            ...(item.sourceDeleted ? { excluida_na_origem: true } : {}),
+            provedor_download: archived.platform ?? job.platform ?? null, largura: archived.width ?? null,
+            altura: archived.height ?? null, bytes: blob.size,
+            ...(pixiv ? { obra_pixiv: pixiv.work, arquivo_pixiv: archived.name,
+              outras_origens: [archived.page], correspondencia_pixiv: media.proof ?? 'link_pixiv' } : {}),
+            ...(media.reason ? { tentativa_pixiv: media.reason } : {}) };
+            entry = { index, name, blob, crc, metadata, pixiv, pixivReason: media.reason,
               unnamed: !custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive };
           } catch (error) {
             signal.throwIfAborted();

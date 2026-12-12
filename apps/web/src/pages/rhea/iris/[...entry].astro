@@ -158,6 +158,9 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               </details>
             </details>
             <div class="iris-dock">
+              <label class="iris-check" id="iris-prefer-pixiv-label" hidden>
+                <input type="checkbox" id="iris-prefer-pixiv" checked> Priorizar o original confirmado do Pixiv
+              </label>
               <label id="iris-favorite-source-label" class="iris-check" hidden>
                 <input type="checkbox" id="iris-favorite-source"> Favoritar também na conta do Danbooru (pode registrar um voto)
               </label>
@@ -183,6 +186,11 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
                 <button type="button" class="editorial-action" id="iris-retry-all">Preparar novo ZIP com todos</button>
                 <button type="button" class="editorial-action" id="iris-retry-missing" hidden>Preparar ZIP só com os faltantes</button>
               </div>
+              <section id="iris-pixiv-curation" aria-labelledby="iris-pixiv-curation-title" hidden>
+                <h4 id="iris-pixiv-curation-title">Curadoria no Pixiv</h4>
+                <p class="meta">Na obra, abra o menu ⋯ e escolha o coração privado. Depois confirme aqui.</p>
+                <ul id="iris-pixiv-curation-list"></ul>
+              </section>
               <ul id="iris-batch-list"></ul>
             </section>
           </section>

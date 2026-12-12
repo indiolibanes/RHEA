@@ -4,6 +4,7 @@ import { discoverPublic, pageEvidence } from './discovery.mjs';
 import { danbooruTitle, identifyOnline, otherNames, tagList } from './identify.mjs';
 import { artistCredits, contentMetadata, imageContent, mergeContent, visibleContent } from './content.mjs';
 import { pixivOriginal, pixivSource, scanPixiv } from './pixiv-source.mjs';
+import { pixivId } from '../pixiv.mjs';
 
 const danbooru = 'https://danbooru.donmai.us';
 const boorus = new Set([danbooru, 'https://safebooru.donmai.us']);
@@ -218,6 +219,9 @@ async function scanBooru(url, before, signal, filters, account, accountId, after
       credit: artists.map(artist => artist.name).join(', '),
       preview: mediaUrl(post.preview_file_url)?.href ?? null,
       size: validId(post.file_size) ? post.file_size : null,
+      width: validId(post.image_width) ? post.image_width : null,
+      height: validId(post.image_height) ? post.image_height : null,
+      parentId: validId(post.parent_id) ? post.parent_id : null,
     });
   }
   const lastId = posts[maxItems - 1]?.id;
@@ -436,6 +440,55 @@ async function saveBooruFavorite(account, postId, signal) {
 }
 
 // Hosts supply a verified Access subject and their existing private cookie key.
+const pixivWork = href => {
+  const url = webUrl(href);
+  const source = url && pixivSource(url);
+  return source?.work ? source : null;
+};
+
+async function lookupPixiv(item, { filters, search, signal, account, accountId, sauceKey }) {
+  let source = pixivWork(item.source);
+  let proof = source?.original ? 'original_link' : 'work_link';
+  if (!source && item.parentId) {
+    try {
+      const headers = account ? { ...danbooruAuth(account), 'User-Agent': danbooruAgent(accountId) } : undefined;
+      const parent = await providerJson(danbooru + '/posts/' + item.parentId + '.json', signal, undefined, headers);
+      const commonArtist = tagList(parent?.tag_string_artist).some(artist => item.artistTags?.includes(artist));
+      if (parent?.id === item.parentId && !parent.is_banned && commonArtist) source = pixivWork(parent.source);
+      proof = 'related_post';
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.status === 429) throw error;
+    }
+  }
+  if (!source && search && sauceKey) {
+    const args = new URLSearchParams({ output_type: '2', api_key: sauceKey, db: '5', numres: '3', url: item.file });
+    const response = await providerJson('https://saucenao.com/search.php?' + args, signal);
+    if (Number(response?.header?.status) < 0) {
+      throw new IrisError(429, 'A busca reversa no Pixiv pediu uma pausa.');
+    }
+    const candidates = new Set((response?.results ?? []).filter(result => Number(result.header?.similarity) >= 90)
+      .map(result => String(result.data?.pixiv_id ?? '')).filter(id => pixivId.test(id)));
+    if (candidates.size === 1) source = { work: [...candidates][0] };
+    proof = 'reverse_search';
+  }
+  if (!source) return { candidates: [], reason: 'sem_obra_pixiv' };
+  const result = await scanPixiv(source, null, filters,
+    (path, referer) => providerJson('https://www.pixiv.net' + path, signal, undefined, { Referer: referer }));
+  if (result.cursor || result.items.length > 8 || result.skipped) return { candidates: [], reason: 'paginas_sem_confirmacao' };
+  return { candidates: result.items, proof, reason: result.filtered ? 'filtro_pixiv' : 'sem_original_pixiv' };
+}
+
+function accountKey(sub, kind, id) {
+  return crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([sub, kind, id])))
+    .then(bytes => encode(new Uint8Array(bytes)));
+}
+
+async function pixivItem(sub, item) {
+  const work = pixivWork(item.page)?.work;
+  return { work, page: item.page, key: await accountKey(sub, 'pixiv-curation', work) };
+}
+
 export async function irisRequest(request, {
   sub, secret, galleries, protectedDomains = '', sauceKey = '', danbooruRead, danbooruUserId = '', danbooruFavorites,
 } = {}) {
@@ -479,6 +532,22 @@ export async function irisRequest(request, {
       }
       await saveBooruFavorite(account, post[1], request.signal);
       return json({ saved: true });
+    }
+    if (data?.mode === 'pixiv-candidates') {
+      const item = await verify(key, sub, data.token, 'rhea-iris', true);
+      const page = webUrl(item?.page);
+      if (!item?.danbooru || !page || !boorus.has(page.origin) || !mediaUrl(item.file)) {
+        throw new IrisError(403, 'A seleção do Danbooru expirou.');
+      }
+      const result = await lookupPixiv(item, {
+        filters: { hideAdult: item.hideAdult, hideAi: item.hideAi }, search: data.search === true,
+        signal: request.signal, account: danbooruAccount(danbooruRead, sub), accountId: danbooruUserId, sauceKey,
+      });
+      const candidates = await Promise.all(result.candidates.map(async ({ file, mediaKey, ...metadata }) => ({
+        ...metadata, mediaKey, pixiv: await pixivItem(sub, metadata),
+        token: await sign(key, sub, { file, page: metadata.page, pixiv: true, archiveUntil: Date.now() + archiveLifetime }),
+      })));
+      return json({ ...result, candidates });
     }
     if (data?.mode === 'archive-check') {
       const item = await verify(key, sub, data.token, 'rhea-iris', true);
@@ -570,10 +639,13 @@ export async function irisRequest(request, {
         return { historyKey, postId, postedAt, page, title, rating, adult, ai, preview };
       }
       const token = item.size > maxFileBytes ? null : await sign(key, sub, {
-        file, page: item.page, archiveUntil: Date.now() + archiveLifetime,
+        file, page: item.page, ...(item.platform === 'danbooru' ? { danbooru: true, source: item.source,
+          parentId: item.parentId, artistTags: item.artists.slice(0, 6).map(artist => artist.name), ...filters } : {}),
+        archiveUntil: Date.now() + archiveLifetime,
         ...(item.sourceDeleted ? { sourceDeleted: true } : {}), ...(general ? { public: true } : {}), ...(pixiv ? { pixiv: true } : {}),
       });
-      return { adult: null, ai: null, ...metadata, token, historyKey };
+      return { adult: null, ai: null, ...metadata, token, historyKey,
+        ...(pixiv ? { pixiv: await pixivItem(sub, metadata) } : {}) };
     }));
     const items = entries.filter(item => !item.hidden && !item.omission);
     const hiddenKeys = entries.filter(item => item.hidden).map(item => item.historyKey);

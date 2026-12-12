@@ -1,7 +1,7 @@
 import { artworkId, artworkLink, artistId } from './pixiv.mjs';
 
 export const illustrationRootName = 'Illusts';
-export const illustrationCollections = ['Portfolio', 'Shaft', 'Danbooru'];
+export const illustrationCollections = ['Portfolio', 'Pixiv', 'Shaft', 'Danbooru'];
 export const normalizedFolderName = name => name.trim().toLowerCase();
 export const illustrationCollection = name => illustrationCollections.find(collection =>
   normalizedFolderName(collection) === normalizedFolderName(name));
@@ -31,11 +31,12 @@ export function manifestSources(manifest, path) {
     throw new Error('O manifesto de origens da Íris é inválido.');
   }
   return manifest.arquivos.filter(entry => typeof entry?.arquivo === 'string' && entry.arquivo.normalize('NFC') === path.normalize('NFC'))
-    .flatMap(entry => [sourceUrl(entry.pagina), sourceUrl(entry.fonte)].filter(Boolean));
+    .flatMap(entry => [entry.pagina, entry.fonte, ...(Array.isArray(entry.outras_origens) ? entry.outras_origens.slice(0, 500) : [])]
+      .map(sourceUrl).filter(Boolean));
 }
 
 export function filenameSource(name, collection, parentName) {
-  if (collection === 'Shaft' && (artistId(parentName) || /_p[0-9]+\.[^.]+$/i.test(name))) {
+  if (collection === 'Pixiv' || (collection === 'Shaft' && (artistId(parentName) || /_p[0-9]+\.[^.]+$/i.test(name)))) {
     return artworkLink(artworkId(name));
   }
   const post = collection === 'Danbooru' && /(?:^|[ _-])danbooru-([1-9][0-9]{0,19})\.[a-z0-9]+$/i.exec(name);

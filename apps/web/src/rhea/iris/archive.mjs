@@ -1,7 +1,7 @@
 import { artistFolder } from '../pixiv.mjs';
 import { artistCredits } from './content.mjs';
 
-const reserved = /^(?:R18|AI|Para revisar|origens\.json|Artista não identificado|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:$|\.)/i;
+const reserved = /^(?:R18|AI|Pixiv|Para revisar|origens\.json|Artista não identificado|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:$|\.)/i;
 
 const encoder = new TextEncoder();
 
@@ -23,7 +23,7 @@ export function archiveFolders() {
   const folders = new Map();
   const names = new Set();
   return item => {
-    const category = [item.sourceDeleted === true && 'Para revisar', item.adult === true && 'R18', item.ai === true && 'AI'].filter(Boolean);
+    const category = [item.fromDanbooru && 'Pixiv', item.sourceDeleted === true && 'Para revisar', item.adult === true && 'R18', item.ai === true && 'AI'].filter(Boolean);
     let folder = 'Artista não identificado';
     const artists = artistCredits(item.artists?.length ? item.artists : item.credit)
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || (a.id ?? '').localeCompare(b.id ?? ''));
@@ -50,8 +50,9 @@ const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif'
 export function zipEntryName(folder, index, item, title, mime) {
   const original = item.name.replace(/\.[a-z0-9]+$/i, '');
   if (item.platform === 'pixiv') {
-    const stem = title ? safeName(title, 110, 182) + ' ' + original : original;
-    return folder + '/' + stem + '.' + extensions[mime];
+    const stem = title ? safeName(title, 110, item.fromDanbooru ? 155 : 182) + ' ' + original : original;
+    const prefix = item.fromDanbooru ? 'danbooru-' + item.fromDanbooru + ' ' : '';
+    return folder + '/' + prefix + stem + '.' + extensions[mime];
   }
   return folder + '/' + String(index).padStart(3, '0') + '-' + safeName(title || original) + '.' + extensions[mime];
 }
