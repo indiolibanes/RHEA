@@ -276,6 +276,7 @@ const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-')
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
 const signingKey = secret => crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 const lifetime = 60 * 60 * 1000;
+const archiveLifetime = 7 * 24 * lifetime;
 const binding = (sub, token, purpose) => encoder.encode(JSON.stringify([purpose, sub, token]));
 
 async function sign(key, sub, data, purpose = 'rhea-iris') {
@@ -284,13 +285,13 @@ async function sign(key, sub, data, purpose = 'rhea-iris') {
   return token + '.' + encode(new Uint8Array(signature));
 }
 
-async function verify(key, sub, value, purpose = 'rhea-iris') {
+async function verify(key, sub, value, purpose = 'rhea-iris', allowArchive = false) {
   if (typeof value !== 'string' || value.length > 6500 || !/^[\w-]+\.[\w-]{43}$/.test(value)) return null;
   const [token, signature] = value.split('.');
   try {
     if (!await crypto.subtle.verify('HMAC', key, decode(signature), binding(sub, token, purpose))) return null;
     const item = JSON.parse(decoder.decode(decode(token)));
-    return item.exp > Date.now() ? item : null;
+    return item.exp > Date.now() || (allowArchive && item.archiveUntil > Date.now()) ? item : null;
   } catch {
     return null;
   }
@@ -470,8 +471,15 @@ export async function irisRequest(request, {
       await saveBooruFavorite(account, post[1], request.signal);
       return json({ saved: true });
     }
+    if (data?.mode === 'archive-check') {
+      const item = await verify(key, sub, data.token, 'rhea-iris', true);
+      if (!item?.file || !(item.archiveUntil > Date.now())) {
+        throw new IrisError(403, 'O ZIP guardado expirou ou pertence a outra conta.');
+      }
+      return json({ ready: true });
+    }
     if (data?.mode === 'file') {
-      const item = await verify(key, sub, data.token);
+      const item = await verify(key, sub, data.token, 'rhea-iris', data.resume === true);
       if (item?.public === true) {
         const network = publicNetwork(new URL(request.url).hostname, fetch, protectedDomains);
         const file = network.url(item.file);
@@ -552,7 +560,7 @@ export async function irisRequest(request, {
         return { historyKey, postId, postedAt, page, title, rating, adult, ai, preview };
       }
       const token = item.size > maxFileBytes ? null : await sign(key, sub, {
-        file, page: item.page, ...(general ? { public: true } : {}), ...(pixiv ? { pixiv: true } : {}),
+        file, page: item.page, archiveUntil: Date.now() + archiveLifetime, ...(general ? { public: true } : {}), ...(pixiv ? { pixiv: true } : {}),
       });
       return { adult: null, ai: null, ...metadata, token, historyKey };
     }));
