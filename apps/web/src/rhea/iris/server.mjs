@@ -177,9 +177,19 @@ async function scanBooru(url, before, signal, filters, account, accountId, after
   for (const post of pagePosts) {
     const page = url.origin + '/posts/' + post.id;
     const omit = reason => omissions.push({ postId: post.id, page, reason });
-    if (post.is_deleted || post.is_banned) {
-      omit(post.is_deleted ? 'deleted' : 'restricted');
+    if (post.is_banned) {
+      omit('restricted');
       continue;
+    }
+    const file = mediaUrl(post.file_url);
+    const sourceDeleted = post.is_deleted === true;
+    if (sourceDeleted) {
+      // A moderation flag and the visibility of the original are independent. Only use an original returned to this account.
+      const hasOriginal = file?.pathname.startsWith('/original/');
+      if (!hasOriginal || !filters.includeDeleted || after !== null) {
+        omit(hasOriginal ? 'deleted_available' : 'deleted');
+        continue;
+      }
     }
     if (!['g', 's', 'q', 'e'].includes(post.rating)) {
       omit('unknown_rating');
@@ -190,7 +200,6 @@ async function scanBooru(url, before, signal, filters, account, accountId, after
     const content = mergeContent(contentMetadata({
       rating: post.rating, adult: post.rating !== 'g', tags, characters: tagList(post.tag_string_character),
     }), meta);
-    const file = mediaUrl(post.file_url);
     const mediaKey = 'danbooru:' + post.id;
     if (!file) {
       const unavailable = !post.file_url ? 'missing_original'
@@ -202,7 +211,7 @@ async function scanBooru(url, before, signal, filters, account, accountId, after
     items.push({
       file: file.href, name: 'danbooru-' + post.id + '.' + file.pathname.split('.').pop(),
       title: danbooruTitle(post) || booruTitle(post),
-      platform: 'danbooru', mediaKey, artists, ...content,
+      platform: 'danbooru', mediaKey, artists, ...content, ...(sourceDeleted ? { sourceDeleted } : {}),
       postId: post.id, postedAt: Date.parse(post.created_at) || null,
       page,
       source: webUrl(post.source)?.href ?? null,
@@ -465,7 +474,7 @@ export async function irisRequest(request, {
       const item = await verify(key, sub, data.token);
       const page = webUrl(item?.page);
       const post = page?.origin === danbooru && /^\/posts\/([1-9]\d*)$/.exec(page.pathname);
-      if (!account || !item?.file || item.public || !post || !mediaUrl(item.file)) {
+      if (!account || !item?.file || item.public || item.sourceDeleted || !post || !mediaUrl(item.file)) {
         throw new IrisError(403, 'Favorito na origem indisponível para esta seleção.');
       }
       await saveBooruFavorite(account, post[1], request.signal);
@@ -542,7 +551,8 @@ export async function irisRequest(request, {
       result = { ...collection, next };
     } else {
       result = gallery ? await scanGallery(gallery, data.before, request.signal)
-        : await scanBooru(page, data.before, request.signal, filters, danbooruAccount(danbooruRead, sub), danbooruUserId, after);
+        : await scanBooru(page, data.before, request.signal, { ...filters, includeDeleted: data.includeDeleted === true },
+          danbooruAccount(danbooruRead, sub), danbooruUserId, after);
     }
     const entries = await Promise.all(result.items.map(async item => {
       const { file, mediaKey, unavailable, ...metadata } = item;
@@ -560,7 +570,8 @@ export async function irisRequest(request, {
         return { historyKey, postId, postedAt, page, title, rating, adult, ai, preview };
       }
       const token = item.size > maxFileBytes ? null : await sign(key, sub, {
-        file, page: item.page, archiveUntil: Date.now() + archiveLifetime, ...(general ? { public: true } : {}), ...(pixiv ? { pixiv: true } : {}),
+        file, page: item.page, archiveUntil: Date.now() + archiveLifetime,
+        ...(item.sourceDeleted ? { sourceDeleted: true } : {}), ...(general ? { public: true } : {}), ...(pixiv ? { pixiv: true } : {}),
       });
       return { adult: null, ai: null, ...metadata, token, historyKey };
     }));

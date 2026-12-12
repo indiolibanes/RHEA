@@ -73,9 +73,54 @@ test('Danbooru accounts for the exact missing post when 44 of 45 originals are s
     const restricted = await (await scan()).json();
     assert.equal(restricted.items.length, 39);
     assert.deepEqual(Object.fromEntries(restricted.omissions.map(({ postId, reason }) => [postId, reason])), {
-      1: 'deleted', 2: 'restricted', 3: 'unsupported_format', 4: 'invalid_original',
+      1: 'deleted_available', 2: 'restricted', 3: 'unsupported_format', 4: 'invalid_original',
       5: 'unknown_rating', 25: 'missing_original',
     });
+  } finally { globalThis.fetch = old; }
+});
+
+test('deleted posts can enter an opted-in ZIP only with an exposed original and the current filters', async () => {
+  const old = globalThis.fetch;
+  const marked = { ...makePost(9, 'g', 'ai_assisted'), is_deleted: true };
+  const sensitive = { ...makePost(8, 'q'), is_deleted: true };
+  const restricted = { ...makePost(7, 'g'), is_deleted: true, is_banned: true };
+  const originalMissing = { ...makePost(6, 'g'), is_deleted: true, file_url: null };
+  const previewOnly = { ...makePost(5, 'g'), is_deleted: true,
+    file_url: 'https://cdn.donmai.us/sample/aa/bb/5.jpg' };
+  const fixture = [marked, sensitive, restricted, originalMissing, previewOnly, makePost(4, 'g')];
+  const requested = [];
+  globalThis.fetch = async href => {
+    const path = new URL(href);
+    if (path.hostname === 'cdn.donmai.us') {
+      requested.push(path.href);
+      return new Response(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9), { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    return Response.json(path.pathname === '/posts/9.json' ? marked : fixture);
+  };
+  const settings = { danbooruFavorites: JSON.stringify({ sub: 'owner', username: 'fixture', apiKey: 'test-key-1234567890' }) };
+  try {
+    const baseline = await (await scan()).json();
+    assert.deepEqual(baseline.items.map(item => item.postId), [4]);
+    assert.deepEqual(baseline.omissions.map(({ postId, reason }) => [postId, reason]), [
+      [9, 'deleted_available'], [8, 'deleted_available'], [7, 'restricted'], [6, 'deleted'], [5, 'deleted'],
+    ]);
+    const optedIn = await (await scan({ includeDeleted: true })).json();
+    assert.deepEqual(optedIn.items.map(item => item.postId), [9, 4]);
+    assert.equal(optedIn.items[0].sourceDeleted, true);
+    assert.equal(optedIn.items[0].ai, true);
+    const media = await request({ mode: 'file', token: optedIn.items[0].token });
+    assert.equal(media.status, 200);
+    await media.arrayBuffer();
+    assert.deepEqual(requested, [marked.file_url]);
+    assert.equal((await request({ mode: 'favorite', token: optedIn.items[0].token }, settings)).status, 403);
+    const filtered = await (await scan({ includeDeleted: true, hideAi: true })).json();
+    assert.deepEqual(filtered.items.map(item => item.postId), [4]);
+    assert.equal(filtered.omissions.find(item => item.postId === 9).reason, 'ai_filter');
+    assert.equal(filtered.omissions.find(item => item.postId === 8).reason, 'adult_filter');
+    const watched = await (await scan({ after: 1, includeDeleted: true })).json();
+    assert.deepEqual(watched.items.map(item => item.postId), [4]);
+    const direct = await (await scan({ includeDeleted: true }, 'https://danbooru.donmai.us/posts/9')).json();
+    assert.ok(direct.items[0].token);
   } finally { globalThis.fetch = old; }
 });
 
