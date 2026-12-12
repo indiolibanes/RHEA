@@ -76,7 +76,8 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <legend>Filtros de conteúdo</legend>
               <label class="iris-check"><input type="checkbox" id="iris-hide-adult" checked> Ocultar conteúdo +18 e sensível</label>
               <label class="iris-check"><input type="checkbox" id="iris-hide-ai"> Ocultar imagens marcadas como geradas ou assistidas por IA</label>
-              <p class="meta muted">Os filtros leem as marcações publicadas pela fonte. Imagens sem marcação continuam visíveis. Quando incluídas, as imagens marcadas vão para as pastas R18 e AI.</p>
+              <label class="iris-check"><input type="checkbox" id="iris-include-deleted"> Incluir publicações excluídas com original disponível no Danbooru</label>
+              <p class="meta muted">As etiquetas vêm da fonte. O ZIP organiza as imagens marcadas nas pastas R18 e AI e guarda as publicações excluídas que puderem ser baixadas em Para revisar.</p>
             </fieldset>
           </form>
           <p id="iris-status" class="meta" role="status"></p>
@@ -118,6 +119,7 @@ Astro.csp?.insertDirective(`connect-src 'self' ${modelUrl}`);
               <button type="button" class="editorial-action" id="iris-follow" hidden>Acompanhar esta tag</button>
               <button type="button" class="editorial-action" id="iris-select">Selecionar tudo (até 500)</button>
               <button type="button" class="editorial-action" id="iris-select-new" hidden>Selecionar novas</button>
+              <button type="button" class="editorial-action" id="iris-select-deleted" hidden>Selecionar só as excluídas</button>
               <span class="meta" id="iris-selection" role="status"></span>
             </div>
             <p id="iris-history-status" class="meta" role="status" hidden></p>

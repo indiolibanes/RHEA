@@ -79,6 +79,16 @@ def mock_iris(route):
         return
     assert data["mode"] == "scan"
     query = data["url"].split("tags=")[-1]
+    if query == "review":
+        entry = items(201, 202)[0]
+        entry.update({"token": "recovery-201", "ai": True, "sourceDeleted": True})
+        included = data.get("includeDeleted") and not data.get("hideAi")
+        unaffected = items(202, 203)
+        route.fulfill(json={"platform": "danbooru", "label": "Danbooru · review", "next": None,
+                            "items": unaffected + ([entry] if included else []),
+                            "omissions": [] if included else [{"postId": 201, "page": entry["page"],
+                                "reason": "ai_filter" if data.get("hideAi") else "deleted_available"}]})
+        return
     if query == "large":
         large = items(1, 161)
         for item in large:
@@ -208,6 +218,32 @@ with sync_playwright() as playwright:
     with ZipFile(download.value.path()) as archive:
         assert len(json.loads(archive.read("origens.json"))["arquivos"]) == 3
     expect(page.locator("#iris-batch-status")).to_contain_text("3 downloads solicitados")
+    page.locator("#iris-url").fill("https://danbooru.donmai.us/posts?tags=review")
+    page.locator("#iris-scan").click()
+    expect(page.locator("#iris-omissions summary")).to_contain_text("1 publicação sem seleção")
+    page.locator("#iris-include-deleted").check()
+    expect(grid.locator("li")).to_have_count(2)
+    expect(grid).to_contain_text("Ilustração marcada como IA na origem")
+    page.locator("#iris-hide-ai").check()
+    expect(grid.locator("li")).to_have_count(1)
+    expect(page.locator("#iris-omissions summary")).to_contain_text("1 publicação sem seleção")
+    page.locator("#iris-hide-ai").uncheck()
+    expect(grid.locator("li")).to_have_count(2)
+    page.locator("#iris-select-deleted").click()
+    expect(grid.locator("input:checked")).to_have_count(1)
+    page.locator("#iris-rights").check()
+    recoverable.add("recovery-201")
+    page.locator("#iris-pack").click()
+    expect(page.locator("#iris-pack-status")).to_contain_text("ZIP pronto com 1 arquivo")
+    with page.expect_download() as download:
+        page.locator("#iris-download").click()
+    with ZipFile(download.value.path()) as archive:
+        entry = json.loads(archive.read("origens.json"))["arquivos"][0]
+        assert entry["arquivo"].startswith("Para revisar/AI/")
+        assert entry["excluida_na_origem"] is True
+        assert entry["ia"] is True
+        assert archive.read(entry["arquivo"]) == png
+
     # A separate browser session interrupts preparation just after 150 durable checkpoints.
     context = browser.new_context(viewport={"width": 390, "height": 844})
     large_page = context.new_page()

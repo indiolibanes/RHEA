@@ -13,6 +13,8 @@ test('archive folders keep artist attribution across classifications without usi
   assert.equal(folder({ ...item, adult: true }), 'R18/夜明け (124)');
   assert.equal(folder({ ...item, ai: true }), 'AI/夜明け (124)');
   assert.equal(folder({ ...item, adult: true, ai: true }), 'R18/AI/夜明け (124)');
+  assert.equal(folder({ ...item, ai: true, sourceDeleted: true }), 'Para revisar/AI/夜明け (124)');
+  assert.equal(folder({ artists: [{ name: 'Para revisar' }] }), '_Para revisar');
   assert.equal(folder({ artists: [], adult: true }), 'R18/Artista não identificado');
   assert.equal(folder({ artists: [{ name: 'AI' }] }), '_AI');
   assert.equal(folder({ artists: [{ name: 'A/B' }] }), 'A_B');

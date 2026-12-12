@@ -19,6 +19,7 @@ const form = find('form');
 const field = find('url');
 const hideAdult = find('hide-adult');
 const hideAi = find('hide-ai');
+const includeDeleted = find('include-deleted');
 const scanButton = find('scan');
 const grid = find('grid');
 const status = find('status');
@@ -28,6 +29,7 @@ const next = find('next');
 const pageCancel = find('page-cancel');
 const select = find('select');
 const selectNew = find('select-new');
+const selectDeleted = find('select-deleted');
 const favoriteSource = find('favorite-source');
 const historyStatus = find('history-status');
 const rights = find('rights');
@@ -125,13 +127,15 @@ function updateSelection() {
   selectNew.hidden = !candidates.some(item => history.get(item.historyKey)?.downloadAt);
   selectNew.disabled = Boolean(active) || (!moreDanbooru() &&
     !candidates.some(item => !history.get(item.historyKey)?.downloadAt));
+  selectDeleted.hidden = !includeDeleted.checked || (!moreDanbooru() && !candidates.some(item => item.sourceDeleted));
+  selectDeleted.disabled = Boolean(active);
   pack.disabled = Boolean(active) || !count || !rights.checked;
   analyze.disabled = Boolean(active) || !eligible().some(item => selected.has(item.token) && analyzable(item));
 }
 
 function updateControls() {
   const busy = Boolean(active);
-  field.disabled = scanButton.disabled = next.disabled = rights.disabled = favoriteSource.disabled = hideAdult.disabled = hideAi.disabled = busy;
+  field.disabled = scanButton.disabled = next.disabled = rights.disabled = favoriteSource.disabled = hideAdult.disabled = hideAi.disabled = includeDeleted.disabled = busy;
   model.disabled = tags.disabled = hintsField.disabled = modelForget.disabled = busy;
   cancel.hidden = !busy || phase !== 'scan';
   pageCancel.hidden = cancel.hidden || !collection?.next;
@@ -284,6 +288,16 @@ function showCollection(value, append = false) {
     origin.rel = 'noopener noreferrer';
     origin.textContent = item.credit ? 'Origem · ' + item.credit : 'Abrir origem';
     card.append(origin);
+    const labels = [
+      item.sourceDeleted && 'Publicação marcada como excluída na origem',
+      item.ai === true && 'Ilustração marcada como IA na origem',
+    ].filter(Boolean);
+    if (labels.length) {
+      const note = document.createElement('p');
+      note.className = 'meta';
+      note.textContent = labels.join(' · ');
+      card.append(note);
+    }
     if (item.historyKey) {
       const badge = document.createElement('p');
       badge.className = 'meta';
@@ -315,7 +329,8 @@ async function readScanPage(url, before, signal) {
   if (delay > 0) await pause(delay, signal);
   signal.throwIfAborted();
   lastScanAt = Date.now();
-  const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked }, signal);
+  const response = await api({ mode: 'scan', url, before, hideAdult: hideAdult.checked, hideAi: hideAi.checked,
+    includeDeleted: includeDeleted.checked }, signal);
   const value = await response.json();
   try {
     const keys = value.items.map(item => item.historyKey).filter(Boolean);
@@ -936,14 +951,15 @@ async function fetchImage(item, limit, signal, resume = false) {
 }
 
 const omissionReasons = {
-  deleted: 'Publicação excluída na origem.',
+  deleted: 'Publicação marcada como excluída na origem, sem original disponível para a Íris.',
+  deleted_available: 'Publicação marcada como excluída na origem. Ative a inclusão de excluídas para tentar baixar o original.',
   restricted: 'Publicação restrita na origem.',
   unknown_rating: 'Classificação desconhecida.',
   missing_original: 'A fonte não disponibilizou o arquivo original.',
   invalid_original: 'O endereço do original não é aceito pela Íris.',
   unsupported_format: 'O formato do original não é suportado.',
   adult_filter: 'Ocultada pelo filtro de conteúdo adulto ou sensível.',
-  ai_filter: 'Ocultada pelo filtro de conteúdo gerado por IA.',
+  ai_filter: 'Ocultada pelo filtro de ilustrações marcadas como IA na origem.',
   file_limit: 'O original excede o limite de 60 MB por arquivo.',
 };
 
@@ -1069,7 +1085,7 @@ function makeZipJob(rows, missingOnly) {
   return {
     id: crypto.randomUUID(), createdAt: Date.now(), next: 0, missingOnly,
     url: sourceUrl, label: collection.label, platform: collection.platform,
-    filters: { adult: hideAdult.checked, ai: hideAi.checked },
+    filters: { adult: hideAdult.checked, ai: hideAi.checked, deleted: includeDeleted.checked },
     hints: hintsField.value, canFavorite: collection.canFavoriteAtSource,
     favorite: favoriteSource.checked && collection.canFavoriteAtSource,
     rows: batch.map(row => {
@@ -1088,6 +1104,7 @@ async function restoreZipJob(job, signal) {
   sourceUrl = field.value = job.url;
   hideAdult.checked = job.filters.adult;
   hideAi.checked = job.filters.ai;
+  includeDeleted.checked = job.filters.deleted === true;
   showCollection({ label: job.label, platform: job.platform, items, canFavoriteAtSource: job.canFavorite });
   batch = job.rows.map(({ name, ...row }) => {
     selected.add(row.item.token);
@@ -1210,7 +1227,7 @@ async function prepareZip(rows, missingOnly = false, resumeId = null) {
             if (!remaining || item.size > remaining) throw new RangeError();
             if (!history.get(item.historyKey)?.favoritedAt) await saveHistory([item.historyKey], { favoritedAt: Date.now() });
             signal.throwIfAborted();
-            if (sourceFavorites && !history.get(item.historyKey)?.sourceAt) {
+            if (sourceFavorites && !item.sourceDeleted && !history.get(item.historyKey)?.sourceAt) {
               try {
                 await pause(Math.max(0, lastFavoriteAt + 1000 - Date.now()), signal);
                 lastFavoriteAt = Date.now();
@@ -1232,7 +1249,8 @@ async function prepareZip(rows, missingOnly = false, resumeId = null) {
               vistas_concordantes: suggestion?.views ?? null,
             } : null, autoria: item.credit || null, artistas: item.artists ?? [], personagens: item.characters ?? [],
             pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
-            classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null, bytes: blob.size };
+            classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null,
+            ...(item.sourceDeleted ? { excluida_na_origem: true } : {}), bytes: blob.size };
             entry = { index, name, blob, crc, metadata,
               unnamed: !custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive };
           } catch (error) {
@@ -1282,8 +1300,8 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   if (!active) scan(field.value.trim(), null);
 });
-for (const filter of [hideAdult, hideAi]) filter.addEventListener('change', () => {
-  following.refreshView();
+for (const filter of [hideAdult, hideAi, includeDeleted]) filter.addEventListener('change', () => {
+  if (filter !== includeDeleted) following.refreshView();
   if (!active && sourceUrl) {
     showCollection({ label: '', items: [], next: null });
     void scan(sourceUrl, null);
@@ -1307,6 +1325,7 @@ select.addEventListener('click', () => {
   else selectPages('all');
 });
 selectNew.addEventListener('click', () => selectPages('new'));
+selectDeleted.addEventListener('click', () => selectPages('deleted'));
 function selectPages(mode) {
   applySelectionMode(mode);
   if (moreDanbooru() && selected.size < maxZipItems) void scan(sourceUrl, collection.next, mode);
@@ -1317,8 +1336,9 @@ function applySelectionMode(mode) {
     applySelection(() => true);
     return;
   }
-  const newTokens = new Set(eligible().filter(item => !history.get(item.historyKey)?.downloadAt).map(item => item.token));
-  applySelection(token => newTokens.has(token));
+  const wanted = eligible().filter(item => mode === 'deleted' ? item.sourceDeleted : !history.get(item.historyKey)?.downloadAt);
+  const tokens = new Set(wanted.map(item => item.token));
+  applySelection(token => tokens.has(token));
 }
 function applySelection(wanted) {
   selected.clear();

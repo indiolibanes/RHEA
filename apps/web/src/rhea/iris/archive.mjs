@@ -1,7 +1,7 @@
 import { artistFolder } from '../pixiv.mjs';
 import { artistCredits } from './content.mjs';
 
-const reserved = /^(?:R18|AI|origens\.json|Artista não identificado|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:$|\.)/i;
+const reserved = /^(?:R18|AI|Para revisar|origens\.json|Artista não identificado|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:$|\.)/i;
 
 const encoder = new TextEncoder();
 
@@ -23,7 +23,7 @@ export function archiveFolders() {
   const folders = new Map();
   const names = new Set();
   return item => {
-    const category = [item.adult === true && 'R18', item.ai === true && 'AI'].filter(Boolean);
+    const category = [item.sourceDeleted === true && 'Para revisar', item.adult === true && 'R18', item.ai === true && 'AI'].filter(Boolean);
     let folder = 'Artista não identificado';
     const artists = artistCredits(item.artists?.length ? item.artists : item.credit)
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || (a.id ?? '').localeCompare(b.id ?? ''));
