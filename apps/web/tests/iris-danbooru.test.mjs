@@ -258,3 +258,38 @@ test('Danbooru follows request posts after the last seen ID without changing arc
     assert.equal(requests.length, 2);
   } finally { globalThis.fetch = old; }
 });
+
+test('a saved ZIP can finish after one hour only for the authenticated owner', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalClock = Date.now;
+  const start = Date.now();
+  let mediaRequests = 0;
+  globalThis.fetch = async href => {
+    if (new URL(href).hostname !== 'cdn.donmai.us') return Response.json([posts[0]]);
+    mediaRequests++;
+    return new Response(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9), { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  try {
+    const body = await (await scan()).json();
+    const token = body.items[0].token;
+    const file = { mode: 'file', token };
+    const check = { mode: 'archive-check', token };
+    Date.now = () => start + 2 * 60 * 60 * 1000;
+    assert.equal((await request(file)).status, 403);
+    assert.equal((await request(check, { sub: 'another-owner' })).status, 403);
+    assert.equal((await request({ ...file, resume: true }, { sub: 'another-owner' })).status, 403);
+    assert.equal(mediaRequests, 0);
+    assert.equal((await request(check)).status, 200);
+    const resumed = await request({ ...file, resume: true });
+    assert.equal(resumed.status, 200);
+    await resumed.arrayBuffer();
+    assert.equal(mediaRequests, 1);
+    Date.now = () => start + 8 * 24 * 60 * 60 * 1000;
+    assert.equal((await request(check)).status, 403);
+    assert.equal((await request({ ...file, resume: true })).status, 403);
+    assert.equal(mediaRequests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalClock;
+  }
+});

@@ -2,7 +2,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import time
 from zipfile import ZipFile
 import json
@@ -10,9 +10,17 @@ import json
 from playwright.sync_api import expect, sync_playwright
 
 
+close_original = Event()
+
+
 class QuietServer(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
+
+    def do_POST(self):
+        # Only the intercepted request for the original in flight reaches this server.
+        close_original.wait(timeout=25)
+        self.close_connection = True
 
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -39,11 +47,24 @@ file_calls = []
 watch_calls = []
 recovery_calls = []
 recoverable = set()
+large_calls = []
+pause_at_151 = True
 png = bytes.fromhex("89504e470d0a1a0a")
 
 
 def mock_iris(route):
     data = route.request.post_data_json
+    if data["mode"] == "archive-check":
+        route.fulfill(json={"ready": True})
+        return
+    if data["mode"] == "file" and data["token"].startswith("large-"):
+        index = int(data["token"].split("-")[1])
+        large_calls.append(index)
+        if pause_at_151 and index == 151:
+            route.continue_()  # Leave the original in flight in the loopback server until the tab closes.
+            return
+        route.fulfill(content_type="image/png", body=png + bytes([index]) * (512 * 1024))
+        return
     if data["mode"] == "file" and data["token"].startswith("recovery-"):
         token = data["token"]
         recovery_calls.append(token)
@@ -58,6 +79,12 @@ def mock_iris(route):
         return
     assert data["mode"] == "scan"
     query = data["url"].split("tags=")[-1]
+    if query == "large":
+        large = items(1, 161)
+        for item in large:
+            item["token"] = item["historyKey"] = "large-" + str(item["postId"])
+        route.fulfill(json={"platform": "danbooru", "label": "Danbooru · large", "next": None, "items": large})
+        return
     if query == "recovery":
         recovery = items(101, 104)
         for item in recovery:
@@ -181,6 +208,47 @@ with sync_playwright() as playwright:
     with ZipFile(download.value.path()) as archive:
         assert len(json.loads(archive.read("origens.json"))["arquivos"]) == 3
     expect(page.locator("#iris-batch-status")).to_contain_text("3 downloads solicitados")
+    # A separate browser session interrupts preparation just after 150 durable checkpoints.
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    large_page = context.new_page()
+    large_page.route("**/api/rhea/iris", mock_iris)
+    large_page.goto(base + "/rhea/iris/")
+    large_page.locator("#iris-url").fill("https://danbooru.donmai.us/posts?tags=large")
+    large_page.locator("#iris-scan").click()
+    expect(large_page.locator("#iris-grid > li")).to_have_count(160)
+    large_page.locator("#iris-select").click()
+    large_page.locator("#iris-rights").check()
+    large_page.locator("#iris-pack").click()
+    expect(large_page.locator("#iris-pack-status")).to_contain_text("Preparando arquivo 151 de 160", timeout=45_000)
+    expect(large_page.locator("#iris-resume-status")).to_contain_text("150 de 160 arquivos verificados")
+    assert large_calls[:150] == list(range(1, 151)), large_calls
+    attempted_151_before_close = len(large_calls) == 151
+    large_page.close()
+    close_original.set()
+
+    pause_at_151 = False
+    reopened = context.new_page()
+    reopened.route("**/api/rhea/iris", mock_iris)
+    reopened.goto(base + "/rhea/iris/")
+    expect(reopened.locator("#iris-resume-status")).to_contain_text("150 de 160 arquivos verificados")
+    reopened.locator("#iris-resume-zip").click()
+    expect(reopened.locator("#iris-pack-status")).to_contain_text("ZIP pronto com 160 arquivos", timeout=25_000)
+    assert large_calls == list(range(1, 151)) + ([151] if attempted_151_before_close else []) + list(range(151, 161)), large_calls
+    assert large_calls.count(150) == 1
+    with reopened.expect_download() as download:
+        reopened.locator("#iris-download").click()
+    with ZipFile(download.value.path()) as archive:
+        manifest = json.loads(archive.read("origens.json"))
+        assert len(manifest["arquivos"]) == 160
+        assert len(archive.namelist()) == 161
+        assert archive.testzip() is None
+        for index, entry in enumerate(manifest["arquivos"], start=1):
+            assert archive.read(entry["arquivo"]) == png + bytes([index]) * (512 * 1024)
+    reopened.reload()
+    expect(reopened.locator("#iris-resume-zip")).to_have_text("Abrir ZIP guardado")
+    reopened.locator("#iris-resume-zip").click()
+    expect(reopened.locator("#iris-pack-status")).to_contain_text("ZIP pronto com 160 arquivos")
+    assert len(large_calls) in [160, 161], large_calls
     browser.close()
 
 server.shutdown()

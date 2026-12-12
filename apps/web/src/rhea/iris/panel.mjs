@@ -1,7 +1,8 @@
-import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { host } from '../host.mjs';
 import { maxBundleBytes, maxFileBytes, maxZipItems, readBytes } from './limits.mjs';
 import { archiveFolders, safeName, zipEntryName } from './archive.mjs';
+import { blobCrc, storedZip } from './zip-blob.mjs';
+import { discardZipJob, loadZipJob, readZipJob, saveZipStep, startZipJob, withZipLock } from './zip-checkpoint.mjs';
 import { mergeHistory, readHistory, recordHistory } from './history.mjs';
 import { mountFollowing } from './following.mjs';
 import { mergeContent } from './content.mjs';
@@ -41,6 +42,10 @@ const batchList = find('batch-list');
 const downloadDetails = find('download-details');
 const retryAll = find('retry-all');
 const retryMissing = find('retry-missing');
+const resumePanel = find('resume-panel');
+const resumeStatus = find('resume-status');
+const resumeZip = find('resume-zip');
+const discardZip = find('discard-zip');
 const model = find('model');
 const tags = find('tags');
 const hintsField = find('hints');
@@ -67,6 +72,7 @@ let sourceUrl = '';
 let collection = null;
 let active = null;
 let batch = [];
+let savedZip;
 const archives = new Map();
 const history = new Map();
 const historyBadges = new Map();
@@ -130,13 +136,14 @@ function updateControls() {
   cancel.hidden = !busy || phase !== 'scan';
   pageCancel.hidden = cancel.hidden || !collection?.next;
   packCancel.hidden = !busy || phase === 'scan';
-  packCancel.textContent = { analyze: 'Cancelar análise', file: 'Cancelar download' }[phase] ?? 'Cancelar ZIP';
+  packCancel.textContent = { analyze: 'Cancelar análise', file: 'Cancelar download' }[phase] ?? 'Pausar ZIP';
   for (const [token, row] of nameFields) {
     row.input.disabled = row.teach.disabled = row.undo.disabled = busy;
     row.apply.disabled = busy || !candidates.has(token);
   }
   for (const control of controls.values()) control.disabled = busy;
   retryAll.disabled = retryMissing.disabled = busy || !rights.checked;
+  resumeZip.disabled = discardZip.disabled = busy;
   for (const button of batchList.querySelectorAll('button')) button.disabled = busy || !rights.checked;
   following.syncControls();
   updateSelection();
@@ -912,17 +919,11 @@ async function chosenName(item, blob, engine, signal) {
   return { custom: imageNameStem(suggestion.name), suggestion };
 }
 
-function addZipEntry(zip, name, bytes) {
-  const entry = new ZipPassThrough(name);
-  zip.add(entry);
-  entry.push(bytes, true);
-}
-
 // Server and network failures are often momentary: try again twice, a little later each time.
-async function fetchImage(item, limit, signal) {
+async function fetchImage(item, limit, signal, resume = false) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await api({ mode: 'file', token: item.token }, signal);
+      const response = await api({ mode: 'file', token: item.token, ...(resume ? { resume: true } : {}) }, signal);
       const mime = response.headers.get('Content-Type').split(';')[0].trim().toLowerCase();
       return { mime, blob: await readBytes(response, limit, signal) };
     } catch (error) {
@@ -1027,7 +1028,7 @@ async function downloadIndividual(row) {
   updateControls();
   batchStatus.textContent = 'Preparando ' + row.item.name + '…';
   try {
-    const { blob, mime } = await fetchImage(row.item, maxFileBytes, signal);
+    const { blob, mime } = await fetchImage(row.item, maxFileBytes, signal, true);
     if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
     signal.throwIfAborted();
     const link = document.createElement('a');
@@ -1053,147 +1054,227 @@ async function downloadIndividual(row) {
   }
 }
 
-async function prepareZip(rows, missingOnly = false) {
-  if (active || !rights.checked || !rows.length) return;
-  if (rows.length > maxZipItems) {
-    packStatus.textContent = 'Selecione até 500 imagens por ZIP.';
+function showSavedZip(job, message = '') {
+  savedZip = job;
+  resumePanel.hidden = !job && !message;
+  resumeZip.hidden = discardZip.hidden = !job;
+  resumeZip.textContent = job?.done ? 'Abrir ZIP guardado' : 'Retomar ZIP';
+  resumeStatus.textContent = message || (job
+    ? (job.done ? 'ZIP guardado neste navegador. ' : 'Preparação guardada. ') +
+      job.next + ' de ' + (job.total ?? job.indices.length) + ' arquivos verificados.'
+    : '');
+}
+
+function makeZipJob(rows, missingOnly) {
+  return {
+    id: crypto.randomUUID(), createdAt: Date.now(), next: 0, missingOnly,
+    url: sourceUrl, label: collection.label, platform: collection.platform,
+    filters: { adult: hideAdult.checked, ai: hideAi.checked },
+    hints: hintsField.value, canFavorite: collection.canFavoriteAtSource,
+    favorite: favoriteSource.checked && collection.canFavoriteAtSource,
+    rows: batch.map(row => {
+      const naming = nameFields.get(row.item.token);
+      return { item: row.item, started: row.started, entry: row.entry, reason: row.reason,
+        name: naming && { text: naming.input.value, edited: naming.edited, accepted: naming.accepted } };
+    }),
+    indices: rows.map(row => batch.indexOf(row)),
+  };
+}
+
+async function restoreZipJob(job, signal) {
+  await api({ mode: 'archive-check', token: job.rows[job.indices[0]].item.token }, signal);
+  const items = job.rows.map(row => row.item);
+  resetBatch();
+  sourceUrl = field.value = job.url;
+  hideAdult.checked = job.filters.adult;
+  hideAi.checked = job.filters.ai;
+  showCollection({ label: job.label, platform: job.platform, items, canFavoriteAtSource: job.canFavorite });
+  batch = job.rows.map(({ name, ...row }) => {
+    selected.add(row.item.token);
+    controls.get(row.item.token).checked = true;
+    const naming = nameFields.get(row.item.token);
+    if (naming && name) {
+      naming.input.value = name.text;
+      naming.edited = name.edited;
+      naming.accepted = name.accepted;
+    }
+    return row;
+  });
+  hintsField.value = job.hints;
+  favoriteSource.checked = Boolean(job.favorite);
+  rights.checked = true;
+  const keys = items.map(item => item.historyKey).filter(Boolean);
+  for (const [key, entry] of await readHistory(keys).catch(() => new Map())) {
+    history.set(key, mergeHistory(history.get(key), entry));
+    updateHistoryBadge(key);
+  }
+  for (const row of batch) row.started ||= (history.get(row.item.historyKey)?.downloadAt ?? 0) >= job.createdAt;
+}
+
+async function finishZip(job, rows, entries, signal) {
+  const files = entries.filter(entry => entry.blob);
+  const skipped = entries.filter(entry => entry.failure).map(entry => entry.failure);
+  if (job.blocked) {
+    const reason = 'Não solicitado. A tentativa foi interrompida pela resposta da fonte.';
+    for (const { item } of rows.slice(job.next)) skipped.push({ nome: item.name, pagina: item.page, motivo: reason });
+  }
+  if (!files.length) {
+    packStatus.textContent = job.blocked === 'danbooru_media_challenge'
+      ? 'O servidor de mídias do Danbooru bloqueou o download dos originais. Nenhum ZIP foi criado.'
+      : 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
+  } else {
+    const manifest = new Blob([JSON.stringify({
+      colecao: job.label, pagina: job.url, arquivos: files.map(entry => entry.metadata), ignorados: skipped,
+    }, null, 2)]);
+    const crc = await blobCrc(manifest, signal);
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(storedZip([...files, { name: 'origens.json', blob: manifest, crc }], job.createdAt));
+    const link = job.missingOnly ? downloadMissing : download;
+    clearArchive(link);
+    archives.set(link, { url, rows: files.map(entry => rows[entry.index]) });
+    link.href = url;
+    link.download = 'iris-' + safeName(job.label).slice(0, 80) + (job.missingOnly ? '-faltantes' : '') + '.zip';
+    link.hidden = false;
+    link.focus();
+    const unnamed = files.filter(entry => entry.unnamed).length;
+    packStatus.textContent = 'ZIP pronto com ' + count(files.length, 'arquivo', 'arquivos') + '.'
+      + (job.sourceFailures ? ' Alguns favoritos ficaram apenas na Íris.' : '')
+      + (skipped.length ? ' ' + count(skipped.length, 'arquivo faltante', 'arquivos faltantes') + '.' : '')
+      + (unnamed ? ' ' + unnamed + ' com o nome original'
+        + (job.taggerFailure ? ' (o modelo não abriu: ' + job.taggerFailure + ').' : '.') : '');
+  }
+  for (const [index, row] of rows.entries()) {
+    const entry = entries[index];
+    if (entry?.blob) {
+      row.entry = entry.name;
+      row.reason = '';
+    } else {
+      row.reason = entry?.failure?.motivo || 'Não solicitado após a interrupção da fonte.';
+    }
+    row.individualError = '';
+  }
+}
+
+async function prepareZip(rows, missingOnly = false, resumeId = null) {
+  if (active || (!resumeId && (!rights.checked || !rows.length))) return;
+  if (!resumeId && savedZip && !savedZip.done) {
+    showSavedZip(savedZip, 'Retome ou descarte o ZIP guardado antes de começar outro.');
+    resumeZip.focus();
     return;
   }
-  if (!missingOnly) batch = rows;
+  if (!resumeId && !missingOnly && rows !== batch) {
+    resetBatch();
+    batch = rows;
+  }
   const controller = new AbortController();
   const { signal } = controller;
-  const files = [];
-  const included = new Map();
-  const reasons = new Map();
-  const folderFor = archiveFolders();
-  const skipped = [];
-  const parts = [];
-  let zipError;
-  // Blob parts let the browser move finished data out of the page's memory.
-  const zip = new Zip((error, chunk) => {
-    if (error) zipError = error;
-    else parts.push(new Blob([chunk]));
-  });
-  const tagger = taggerSession(signal);
-  const engine = recognition({ signal, hints: parseHints(hintsField.value), loadTagger: tagger.load,
-    onThumbnail: (item, thumb) => showPreview(item.token, thumb) });
-  let unnamed = 0;
-  let size = 0;
-  let sourceFavorites = favoriteSource.checked && collection.canFavoriteAtSource;
-  let sourceFailures = 0;
-  let lastFavoriteAt = 0;
-  let pausedByMediaChallenge = false;
-  let published = false;
   active = controller;
   phase = 'pack';
   progress.setAttribute('aria-label', 'Preparação do ZIP');
-  progress.max = rows.length;
-  progress.value = 0;
   progress.hidden = false;
+  progress.value = 0;
+  progress.max = Math.max(1, rows.length);
+  packStatus.textContent = 'Abrindo a preparação do ZIP…';
   updateControls();
   try {
-    for (const [index, row] of rows.entries()) {
-      const { item } = row;
-      packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + rows.length + '…';
+    await withZipLock(async () => {
+      let job;
+      if (resumeId) {
+        ({ job } = await loadZipJob(resumeId));
+        await restoreZipJob(job, signal);
+        rows = job.indices.map(index => batch[index]);
+      } else {
+        job = makeZipJob(rows, missingOnly);
+        await startZipJob(job);
+      }
+      showSavedZip(job);
+      progress.max = rows.length;
+      progress.value = job.next;
+      const folderFor = archiveFolders();
+      const folders = rows.map(row => folderFor(row.item));
+      const tagger = taggerSession(signal);
+      const engine = recognition({ signal, hints: parseHints(job.hints), loadTagger: tagger.load });
+      let size = job.bytes ?? 0;
+      let sourceFavorites = job.favorite && !job.sourceFavoritesPaused;
+      let sourceFailures = job.sourceFailures ?? 0;
+      let lastFavoriteAt = 0;
       try {
-        const remaining = maxBundleBytes - size;
-        if (!remaining || item.size > remaining) throw new RangeError();
-        if (!history.get(item.historyKey)?.favoritedAt) await saveHistory([item.historyKey], { favoritedAt: Date.now() });
-        signal.throwIfAborted();
-        if (sourceFavorites && !history.get(item.historyKey)?.sourceAt) {
+        for (let index = job.next; index < rows.length && !job.blocked; index++) {
+          const { item } = rows[index];
+          signal.throwIfAborted();
+          packStatus.textContent = 'Preparando arquivo ' + (index + 1) + ' de ' + rows.length + '…';
+          let entry;
+          let blocked;
           try {
-            await pause(Math.max(0, lastFavoriteAt + 1000 - Date.now()), signal);
-            lastFavoriteAt = Date.now();
-            await api({ mode: 'favorite', token: item.token }, signal);
-            await saveHistory([item.historyKey], { sourceAt: Date.now() });
+            const remaining = maxBundleBytes - size;
+            if (!remaining || item.size > remaining) throw new RangeError();
+            if (!history.get(item.historyKey)?.favoritedAt) await saveHistory([item.historyKey], { favoritedAt: Date.now() });
+            signal.throwIfAborted();
+            if (sourceFavorites && !history.get(item.historyKey)?.sourceAt) {
+              try {
+                await pause(Math.max(0, lastFavoriteAt + 1000 - Date.now()), signal);
+                lastFavoriteAt = Date.now();
+                await api({ mode: 'favorite', token: item.token }, signal);
+                await saveHistory([item.historyKey], { sourceAt: Date.now() });
+              } catch (error) {
+                signal.throwIfAborted();
+                sourceFailures++;
+                if ([401, 403, 429].includes(error.status)) sourceFavorites = false;
+              }
+            }
+            const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal, true);
+            if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
+            const { custom, suggestion } = await chosenName(item, blob, engine, signal);
+            const name = zipEntryName(folders[index], index + 1, item, custom, mime);
+            const crc = await blobCrc(blob, signal);
+            const metadata = { arquivo: name, nome_original: item.name, identificacao: custom ? {
+              nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
+              vistas_concordantes: suggestion?.views ?? null,
+            } : null, autoria: item.credit || null, artistas: item.artists ?? [], personagens: item.characters ?? [],
+            pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
+            classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null, bytes: blob.size };
+            entry = { index, name, blob, crc, metadata,
+              unnamed: !custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive };
           } catch (error) {
             signal.throwIfAborted();
-            sourceFailures++;
-            if ([401, 403, 429].includes(error.status)) sourceFavorites = false;
+            entry = { index, failure: { nome: item.name, pagina: item.page, motivo: downloadReason(error) } };
+            if (error.code === 'danbooru_media_challenge' || [401, 429].includes(error.status)) {
+              blocked = error.code || String(error.status);
+            }
           }
+          signal.throwIfAborted();
+          size += entry.blob?.size ?? 0;
+          job = await saveZipStep(job, index + 1, entry, {
+            bytes: size, blocked, sourceFailures, sourceFavoritesPaused: job.favorite && !sourceFavorites,
+            taggerFailure: tagger.failure || job.taggerFailure,
+          });
+          progress.value = job.next;
+          showSavedZip(job);
         }
-        const { mime, blob } = await fetchImage(item, Math.min(remaining, maxFileBytes), signal);
-        if (!blob.size) throw new Error('A fonte retornou um arquivo vazio.');
-        const { custom, suggestion } = await chosenName(item, blob, engine, signal);
-        if (!custom && nameFields.has(item.token) && !nameFields.get(item.token).descriptive) unnamed++;
-        const name = zipEntryName(folderFor(item), index + 1, item, custom, mime);
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        signal.throwIfAborted();
-        addZipEntry(zip, name, bytes);
-        if (zipError) throw zipError;
-        size += bytes.byteLength;
-        included.set(row, name);
-        files.push({ arquivo: name, nome_original: item.name, identificacao: custom ? {
-          nome: custom, origem: suggestion?.kind || 'nome informado', pontuacao_modelo: suggestion?.score ?? null,
-          vistas_concordantes: suggestion?.views ?? null,
-        } : null, autoria: item.credit || null, artistas: item.artists ?? [], personagens: item.characters ?? [],
-        pagina: item.page, fonte: item.source, etiquetas: item.tags ?? [],
-        classificacao: item.rating ?? null, adulto_ou_sensivel: item.adult ?? null, ia: item.ai ?? null, bytes: bytes.byteLength });
-      } catch (error) {
-        signal.throwIfAborted();
-        if (zipError) throw zipError;
-        const reason = downloadReason(error);
-        reasons.set(row, reason);
-        skipped.push({ nome: item.name, pagina: item.page, motivo: reason });
-        pausedByMediaChallenge = error.code === 'danbooru_media_challenge';
-        if (pausedByMediaChallenge || [401, 429].includes(error.status)) {
-          const pendingReason = 'Não solicitado. A tentativa foi interrompida pela resposta da fonte.';
-          for (const pending of rows.slice(index + 1)) {
-            reasons.set(pending, pendingReason);
-            skipped.push({ nome: pending.item.name, pagina: pending.item.page, motivo: pendingReason });
-          }
-          break;
-        }
+        packStatus.textContent = 'Finalizando o ZIP…';
+        // Reload only the durable Blob handles. Keeping the original fetch Blobs would retain the batch in memory.
+        const { entries } = await loadZipJob(job.id, true);
+        await finishZip(job, rows, entries, signal);
+        if (!job.done) job = await saveZipStep(job, job.next, null, { done: true });
+        showSavedZip(job);
       } finally {
-        progress.value = index + 1;
+        await tagger.release();
       }
-    }
-    if (!files.length) {
-      packStatus.textContent = pausedByMediaChallenge
-        ? 'O servidor de mídias do Danbooru bloqueou o download dos originais. Nenhum ZIP foi criado.'
-        : 'Nenhum arquivo incluído. ' + (skipped[0]?.motivo || '');
-      return;
-    }
-    signal.throwIfAborted();
-    addZipEntry(zip, 'origens.json', strToU8(JSON.stringify({
-      colecao: collection.label, pagina: sourceUrl, arquivos: files, ignorados: skipped,
-    }, null, 2)));
-    zip.end();
-    if (zipError) throw zipError;
-    const url = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
-    const link = missingOnly ? downloadMissing : download;
-    clearArchive(link);
-    archives.set(link, { url, rows: [...included.keys()] });
-    link.href = url;
-    link.download = 'iris-' + safeName(collection.label).slice(0, 80) + (missingOnly ? '-faltantes' : '') + '.zip';
-    link.hidden = false;
-    link.focus();
-    published = true;
-    packStatus.textContent = 'ZIP pronto com ' + files.length + (files.length === 1 ? ' arquivo.' : ' arquivos.')
-      + (sourceFailures ? ' Alguns favoritos ficaram apenas na Íris.' : '')
-      + (skipped.length ? ' ' + count(skipped.length, 'arquivo faltante', 'arquivos faltantes') + '.' : '')
-      + (unnamed ? ' ' + unnamed + ' com o nome original' + (tagger.failure ? ' (o modelo não abriu: ' + tagger.failure + ').'
-        : ' (sem correspondência online nem na Shaft' + (modelFiles() ? ' e no modelo).' : ').')) : '');
+    });
   } catch (error) {
-    packStatus.textContent = signal.aborted ? 'Preparação cancelada.' : 'Não foi possível montar o ZIP. ' + (error.message || '');
+    const saved = await readZipJob().catch(() => null);
+    const message = signal.aborted ? 'Preparação pausada.' : error.name === 'QuotaExceededError'
+      ? 'O navegador ficou sem espaço para guardar o próximo arquivo.'
+      : error.message || 'O navegador não conseguiu guardar a preparação.';
+    showSavedZip(saved, message + (saved && !saved.done ? ' O progresso anterior foi preservado.' : ''));
+    packStatus.textContent = resumeStatus.textContent;
   } finally {
-    for (const row of rows) {
-      if (published && included.has(row)) {
-        row.entry = included.get(row);
-        row.reason = '';
-      } else {
-        row.reason = reasons.get(row) || (signal.aborted ? 'Preparação cancelada.' : 'Arquivo não incluído nesta tentativa.');
-      }
-      row.individualError = '';
-    }
-    zip.terminate();
-    await tagger.release();
     active = null;
     phase = '';
     progress.hidden = true;
     renderBatch();
     updateControls();
-    if (!published) find('batch-title').focus();
+    if (signal.aborted && savedZip) resumeZip.focus();
   }
 }
 
@@ -1271,13 +1352,23 @@ modelForget.addEventListener('click', async () => {
 });
 analyze.addEventListener('click', () => { if (!active) void analyzeNames(); });
 pack.addEventListener('click', () => {
-  if (!active && selected.size && rights.checked) {
-    resetBatch();
-    void prepareZip(eligible().filter(item => selected.has(item.token)).map(item => ({ item })));
-  }
+  if (!active) void prepareZip(eligible().filter(item => selected.has(item.token)).map(item => ({ item })));
 });
 retryAll.addEventListener('click', () => void prepareZip(batch));
 retryMissing.addEventListener('click', () => void prepareZip(missingRows(), true));
+resumeZip.addEventListener('click', () => {
+  if (savedZip) void prepareZip([], false, savedZip.id);
+});
+discardZip.addEventListener('click', async () => {
+  if (active || !savedZip || !window.confirm('Descartar o ZIP guardado neste navegador?')) return;
+  const id = savedZip.id;
+  try {
+    await withZipLock(() => discardZipJob(id));
+    resetBatch();
+    showSavedZip(await readZipJob());
+  } catch (error) { showSavedZip(savedZip, error.message); }
+});
+void readZipJob().then(job => { if (!active) showSavedZip(job); }).catch(() => {});
 for (const button of [cancel, pageCancel, packCancel]) button.addEventListener('click', () => active?.abort());
 window.addEventListener('pagehide', () => {
   active?.abort();
